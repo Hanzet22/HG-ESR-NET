@@ -9,6 +9,25 @@ attribution specifics.
 
 ---
 
+## V1.3.6
+
+**Fixed**
+- Commit attribution: the V1.3.4 commit was authored with the default agent
+  identity `Vibe Code <vibe@users.noreply.github.com>`, which GitHub resolves
+  to the unrelated personal account with username `vibe` - making a stranger
+  appear in the repository's contributor list. That commit is
+  machine-generated agent work co-credited to Hanzet22; the `vibe` account
+  holder has no involvement in and no access to this project.
+  - Added a root `.mailmap` mapping that identity to the correct agent
+    identity (`Vibe Nuage Agent <vibe@mistral.ai>`), so `git log`,
+    `git shortlog`, and `git blame` display it correctly.
+  - Added a commit-authorship note to `ATTRIBUTIONS.md` explaining the
+    coincidence. GitHub's web UI attribution derives from the raw commit
+    email and would only change via a history rewrite of `main`, which is
+    deliberately not done for a cosmetic issue.
+
+---
+
 ## V1.3.5
 
 **Changed**
