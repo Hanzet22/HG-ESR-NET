@@ -26,10 +26,21 @@ attribution specifics.
     redistributable).
   - Runs `test_universal_loader.py` (environment + archs2 registry), the same
     script against the real model (auto-detect + build + dummy forward), and
-    one end-to-end `inference_realesrgan.py` run over a generated 64x96 input,
-    asserting the upscaled output PNG exists.
-- Ignore `weights/`, `inputs/`, and `results/` in `.gitignore` so test
+    one end-to-end `inference_realesrgan.py` run (fp32, isolated `ci-smoke/`
+    directories so the repo's bundled demo images in `inputs/` are untouched)
+    over a generated 64x96 input, asserting the upscaled output PNG exists.
+- Ignore `weights/`, `results/`, and `ci-smoke/` in `.gitignore` so test
   artifacts can never be committed by accident.
+
+**Fixed**
+- `setup.py`: `get_version()` executed the generated `realesrgan/version.py`
+  with no explicit namespace and read the result back from `locals()` -
+  relying on CPython's undocumented exec-into-frame-locals behavior, which
+  PEP 667 removed in Python 3.13. Every `pip install` of the package
+  therefore failed on Python 3.13 and 3.14 with `KeyError: '__version__'`
+  (caught by the first run of the new test matrix; Python <= 3.12 was
+  unaffected). The exec now targets an explicit dict, and installs work
+  across the full 3.10-3.14 range.
 
 ---
 
