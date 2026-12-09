@@ -13,7 +13,7 @@
 
 [![License](https://img.shields.io/github/license/Hanzet22/HG-ESR-NET.svg)](LICENSE)
 [![Python](https://img.shields.io/badge/python-3.10%20%7C%203.11%20%7C%203.12%20%7C%203.13%20%7C%203.14-blue.svg)](#-dependencies-and-installation)
-[![Version](https://img.shields.io/badge/version-1.3.7-orange.svg)](VERSION.md)
+[![Version](https://img.shields.io/badge/version-1.3.8-orange.svg)](VERSION.md)
 [![Open issue](https://img.shields.io/github/issues/Hanzet22/HG-ESR-NET)](https://github.com/Hanzet22/HG-ESR-NET/issues)
 [![Closed issue](https://img.shields.io/github/issues-closed/Hanzet22/HG-ESR-NET)](https://github.com/Hanzet22/HG-ESR-NET/issues)
 
@@ -21,7 +21,7 @@
 
 **HG-ESR-NET** is a universal super-resolution inference engine, built on top
 of Real-ESRGAN's proven upscaling pipeline and extended with a hybrid
-architecture-detection layer that auto-loads **25+ SR/restoration
+architecture-detection layer that auto-loads **50+ SR/restoration
 architectures** from a single checkpoint file - no manual arch code required.
 
 Point it at any `.pth` / `.safetensors` / `.ckpt` model from OpenModelDB,
@@ -35,8 +35,9 @@ OmniSR, SwinIR, HAT, DAT, RealCUGAN, and everything else it supports.
 
 - **Universal model loader** (`realesrgan/universal_loader.py`) - hybrid
   detection: tries [Spandrel](https://github.com/chaiNNer-org/spandrel)
-  first (25+ architectures, auto hyperparameter inference from the raw
-  state_dict), falls back to a hand-written `archs2/` registry
+  first (42 architectures, 52 with `spandrel_extra_arches`, auto
+  hyperparameter inference from the raw state_dict), falls back to a
+  hand-written `archs2/` registry
   (RRDBNet, SRVGGCompact, RealCUGAN 2x/3x/4x, CARN, MSRN, EDSR,
   MDSR, SRCNN, FSRCNN, ESPCN, VDSR, DRRN, LapSRN, RDN, DDBPN, ECBSR,
   SRFBN, MetaSR, RFDN, IMDN, WDSR, DRLN) for anything
@@ -188,12 +189,14 @@ image - see [VERSION.md](VERSION.md) for details.
 
 ## 🏰 Supported architectures
 
-Handled automatically via Spandrel (no config needed): ESRGAN/RRDBNet,
-SRVGGCompact, SPAN, OmniSR, SAFMN, HAT, DAT, SwinIR, Swin2SR, SRFormer, RGT,
-DRCT, ATD, RealCUGAN (2x/2x_fast/3x/4x), PLKSR/RealPLKSR, RestoreFormer,
-RetinexFormer, SCUNet, GRL, DITN, SeemoRe, MoSR, MoESR, DCTLSA, and more -
-see [Spandrel's supported architectures](https://github.com/chaiNNer-org/spandrel#supported-architectures)
-for the current full list.
+Handled automatically via Spandrel (no config needed): 42 architectures
+out of the box, 52 with `spandrel_extra_arches` installed. That includes
+ESRGAN/RRDBNet, SRVGGCompact, SPAN, OmniSR, SAFMN, HAT, DAT, SwinIR,
+Swin2SR, SRFormer, RGT, DRCT, ATD, RealCUGAN (2x/2x_fast/3x/4x),
+PLKSR/RealPLKSR, RestoreFormer, RetinexFormer, SCUNet, GRL, DITN, SeemoRe,
+MoSR, MoESR, DCTLSA, and more. Run `python inference_realesrgan.py
+--list_archs` to print the complete, always-current list straight from the
+installed spandrel registry.
 
 Hand-written fallback (`archs2/`, used only if Spandrel doesn't recognize a
 checkpoint): RRDBNet, SRVGGCompact, RealCUGAN 2x/3x/4x, CARN (MIT, ECCV 2018),
