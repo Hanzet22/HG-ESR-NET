@@ -104,13 +104,42 @@ For the complete and current list of architectures Spandrel supports
 version of spandrel/spandrel_extra_arches you have installed), see:
 https://github.com/chaiNNer-org/spandrel#supported-architectures
 
+## Fallback architectures implemented in this fork (archs2/)
+
+The architectures below are NOT available in Spandrel, so this fork carries
+its own transcription in the `realesrgan/archs2/` fallback registry (used
+when Spandrel is not installed or cannot recognize a checkpoint). The layer
+definitions follow the official implementations as closely as possible -
+credit and licensing belong to the original authors.
+
+**CARN - Cascading Residual Network**
+Namhyuk Ahn, Byungkon Kang, Kyung-Ah Sohn - "Fast, Accurate, and Lightweight
+Super-Resolution with Cascading Residual Network" (ECCV 2018)
+https://github.com/nmhkahn/CARN-pytorch
+License: **MIT** (official implementation)
+Transcribed into `realesrgan/archs2/carn_arch.py`, keeping the official
+module/parameter names so released checkpoints load with strict key
+matching. Covers the x2/x3/x4/x8 single-scale models, the CARN-M
+grouped-convolution variant, and the official multi-scale model.
+
+**MSRN - Multi-scale Residual Network**
+Juncheng Li, Faming Fang, Kangfu Mei, Guixu Zhang - "Multi-scale Residual
+Network for Image Super-Resolution" (ECCV 2018)
+https://github.com/MIVRC/MSRN-PyTorch
+License: **MIT** (official implementation)
+Transcribed into `realesrgan/archs2/msrn_arch.py` (including the official
+`MeanShift`/`Upsampler` helpers), keeping the official module/parameter
+names. Covers the x2/x3/x4 DIV2K releases; feature width and block count are
+inferred from the checkpoint itself.
+
 ## This fork's own additions
 
 Written specifically for this fork, not derived from the projects above:
 - `realesrgan/universal_loader.py` - the hybrid loader that tries Spandrel
   first, falls back to `archs2/`, and adds a separate ONNXRuntime path.
 - `realesrgan/archs2/` - a small hand-written fallback registry (RRDBNet,
-  SRVGGCompact, RealCUGAN 2x/3x/4x) used only when Spandrel cannot
+  SRVGGCompact, RealCUGAN 2x/3x/4x, plus the CARN and MSRN transcriptions
+  described in their own section above) used only when Spandrel cannot
   recognize a checkpoint. Layer definitions here follow the reference
   implementations in BasicSR / the official bilibili/ailab RealCUGAN repo
   (credited above) as closely as possible; the RealCUGAN network classes
@@ -139,6 +168,10 @@ This fork mixes code and dependencies under **different licenses**:
 - BasicSR: Apache-2.0 (only needed for training, see `requirements.txt`'s
   `train` extra)
 - Spandrel: MIT
+- CARN (`realesrgan/archs2/carn_arch.py`): MIT - transcribed from the
+  official nmhkahn/CARN-pytorch implementation
+- MSRN (`realesrgan/archs2/msrn_arch.py`): MIT - transcribed from the
+  official MIVRC/MSRN-PyTorch implementation
 - spandrel_extra_arches: MIT package, but **bundles architecture code under
   restrictive / non-commercial licenses**. Review
   https://github.com/chaiNNer-org/spandrel/blob/main/libs/spandrel_extra_arches/README.md

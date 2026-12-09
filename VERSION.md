@@ -9,6 +9,26 @@ attribution specifics.
 
 ---
 
+## V1.3.2
+
+**Added**
+- Two new model types in the `archs2/` fallback registry, so their
+  checkpoints load even without spandrel installed:
+  - **CARN** (Cascading Residual Network, ECCV 2018 - official
+    nmhkahn/CARN-pytorch, MIT): x2/x3/x4/x8 single-scale, the CARN-M
+    grouped-convolution variant, and the official multi-scale model.
+  - **MSRN** (Multi-scale Residual Network, ECCV 2018 - official
+    MIVRC/MSRN-PyTorch, MIT): x2/x3/x4 with feature width and block count
+    auto-inferred from the checkpoint.
+- Both are transcribed from the official implementations with identical
+  parameter names, auto-detected from checkpoint state_dict signatures, and
+  listed by `--list_archs` (`--arch carn` / `--arch msrn` also work as
+  manual overrides).
+- `ATTRIBUTIONS.md` now credits both architectures with their licenses in a
+  dedicated "Fallback architectures implemented in this fork" section.
+
+---
+
 ## V1.3.1
 
 **Added**

@@ -12,7 +12,7 @@
 
 [![License](https://img.shields.io/github/license/Hanzet22/HG-ESR-NET.svg)](LICENSE)
 [![Python](https://img.shields.io/badge/python-3.11%20%7C%203.12%20%7C%203.13-blue.svg)](#-dependensi-dan-instalasi)
-[![Version](https://img.shields.io/badge/version-1.3.1-orange.svg)](VERSION.md)
+[![Version](https://img.shields.io/badge/version-1.3.2-orange.svg)](VERSION.md)
 [![Open issue](https://img.shields.io/github/issues/Hanzet22/HG-ESR-NET)](https://github.com/Hanzet22/HG-ESR-NET/issues)
 [![Closed issue](https://img.shields.io/github/issues-closed/Hanzet22/HG-ESR-NET)](https://github.com/Hanzet22/HG-ESR-NET/issues)
 
@@ -38,8 +38,8 @@ dan semua arsitektur lain yang didukungnya.
   hybrid: mencoba [Spandrel](https://github.com/chaiNNer-org/spandrel)
   terlebih dahulu (25+ arsitektur, hyperparameter otomatis terdeteksi
   langsung dari state_dict mentah), lalu fallback ke registry `archs2/`
-  yang ditulis manual (RRDBNet, SRVGGCompact, RealCUGAN 2x/3x/4x) untuk
-  checkpoint yang tidak dikenali Spandrel.
+  yang ditulis manual (RRDBNet, SRVGGCompact, RealCUGAN 2x/3x/4x, CARN,
+  MSRN) untuk checkpoint yang tidak dikenali Spandrel.
 - **`--model_path` + `--arch`** — muat model checkpoint *apapun* langsung,
   dengan opsi hint arsitektur untuk kasus ambigu. Tidak perlu lagi
   mengedit script inference secara manual tiap kali mau coba model baru
@@ -196,7 +196,8 @@ lainnya — lihat [daftar arsitektur Spandrel](https://github.com/chaiNNer-org/s
 untuk daftar terkini yang lengkap.
 
 Fallback tulisan tangan (`archs2/`, dipakai hanya kalau Spandrel tidak
-mengenali checkpoint): RRDBNet, SRVGGCompact, RealCUGAN 2x/3x/4x.
+mengenali checkpoint): RRDBNet, SRVGGCompact, RealCUGAN 2x/3x/4x, CARN (MIT,
+ECCV 2018), MSRN (MIT, ECCV 2018).
 
 Arsitektur dengan lisensi restriktif/non-komersial tersedia lewat package
 terpisah `spandrel_extra_arches` — baca catatan lisensi di
