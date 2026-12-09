@@ -17,8 +17,22 @@ import logging
 import os
 import re
 import urllib.request
+from urllib.parse import urlparse
 
 logger = logging.getLogger('realesrgan.model_url')
+
+
+def _url_host(url: str):
+    """Lowercased hostname of `url`, or '' if it can't be parsed.
+
+    Host matching must be done on the parsed hostname, never on substring
+    containment ('trusted.com' also matches https://evil.com/?x=trusted.com).
+    """
+    try:
+        return (urlparse(url).hostname or '').lower()
+    except ValueError:
+        return ''
+
 
 # Where downloaded-by-URL models are cached between runs, relative to the
 # project root - separate from weights/ (used for the 6 official -n models)
@@ -106,7 +120,7 @@ def _onedrive_direct_url(url: str):
     serves the file bytes directly. Already-direct api.onedrive.com links and
     non-share URLs return None.
     """
-    if 'api.onedrive.com' in url:
+    if _url_host(url) == 'api.onedrive.com':
         return None
     if not re.match(
             r'https?://(?:www\.)?(?:1drv\.ms|onedrive\.live\.com|'
@@ -117,7 +131,8 @@ def _onedrive_direct_url(url: str):
 
 
 def _is_mediafire_share(url: str):
-    return re.match(r'https?://(?:www\.)?mediafire\.com/(?:file|download)/\S+', url) is not None
+    return _url_host(url) in ('mediafire.com', 'www.mediafire.com') and urlparse(url).path.startswith(
+        ('/file/', '/download/'))
 
 
 def _extract_mediafire_direct(page_html: str):
@@ -177,7 +192,7 @@ def normalize_model_url(url: str) -> str:
         logger.info(f'[model_url] Normalized share link -> {converted}')
         return converted
 
-    if 'drive.google.com' in url:
+    if _url_host(url) in ('drive.google.com', 'drive.usercontent.google.com', 'docs.google.com'):
         file_id = _gdrive_file_id(url)
         if file_id is None:
             raise ModelURLError(f'This looks like a Google Drive link but no file ID could be extracted: {url}\n'
