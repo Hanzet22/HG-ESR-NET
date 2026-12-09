@@ -44,15 +44,72 @@ def _gdrive_file_id(url: str):
     return None
 
 
+def _hf_direct_url(url: str):
+    """Convert a HuggingFace web link to a direct-download link.
+
+    https://huggingface.co/<owner>/<repo>/blob/<revision>/<path>
+      -> https://huggingface.co/<owner>/<repo>/resolve/<revision>/<path>
+    Links already using /resolve/ pass through unchanged. Returns None for
+    anything that isn't a HuggingFace file link.
+    """
+    m = re.match(r'https?://huggingface\.co/(.+?)/(?:blob|resolve)/(.+)$', url)
+    if m:
+        return f'https://huggingface.co/{m.group(1)}/resolve/{m.group(2)}'
+    return None
+
+
+def _civitai_direct_url(url: str):
+    """Convert a CivitAI model page to its API download endpoint.
+
+    https://civitai.com/models/<id>[/slug][?modelVersionId=<vid>]
+      -> https://civitai.com/api/download/models/<vid>   (if version given)
+      -> https://civitai.com/api/download/models/<id>    (latest version)
+    Returns None for anything that isn't a CivitAI model link.
+    """
+    m = re.match(r'https?://(?:www\.)?civitai\.com/models/(\d+)(?:/[^/?]*)?(?:\?.*)?$', url)
+    if not m:
+        return None
+    version = re.search(r'[?&]modelVersionId=(\d+)', url)
+    target_id = version.group(1) if version else m.group(1)
+    return f'https://civitai.com/api/download/models/{target_id}'
+
+
+def _github_gitlab_direct_url(url: str):
+    """Convert a GitHub/GitLab web blob page to a raw download link.
+
+    https://github.com/<owner>/<repo>/blob/<ref>/<path>
+      -> https://raw.githubusercontent.com/<owner>/<repo>/<ref>/<path>
+    https://gitlab.com/<owner>/<repo>/-/blob/<ref>/<path>
+      -> https://gitlab.com/<owner>/<repo>/-/raw/<ref>/<path>
+    Returns None for anything that isn't a blob page (release/asset URLs are
+    already direct and pass through untouched).
+    """
+    m = re.match(r'https?://github\.com/([^/]+)/([^/]+)/blob/(.+)$', url)
+    if m:
+        return f'https://raw.githubusercontent.com/{m.group(1)}/{m.group(2)}/{m.group(3)}'
+    m = re.match(r'https?://(?:www\.)?gitlab\.com/(.+?)/-/blob/(.+)$', url)
+    if m:
+        return f'https://gitlab.com/{m.group(1)}/-/raw/{m.group(2)}'
+    return None
+
+
 def normalize_model_url(url: str) -> str:
     """Turn a user-facing share link into a direct-downloadable URL.
 
-    Currently handles:
-      - Google Drive share links (the overwhelming majority of OpenModelDB /
-        community checkpoint links) -> https://drive.google.com/uc?export=download&id=<id>
+    Handles the common share-link shapes (``--dfl`` / ``--model_url``):
+      - Google Drive share links -> drive.google.com/uc?export=download&id=<id>
+      - HuggingFace blob links   -> huggingface.co/.../resolve/...
+      - CivitAI model pages      -> civitai.com/api/download/models/<id>
+        (honors ?modelVersionId= for a specific version)
+      - GitHub / GitLab blob pages -> raw.githubusercontent.com / .../-/raw/...
       - Anything else is returned unchanged (assumed to already be a direct
         download link - GitHub releases, HuggingFace resolve/ URLs, etc.)
     """
+    converted = (_hf_direct_url(url) or _civitai_direct_url(url) or _github_gitlab_direct_url(url))
+    if converted:
+        logger.info(f'[model_url] Normalized share link -> {converted}')
+        return converted
+
     if 'drive.google.com' in url:
         file_id = _gdrive_file_id(url)
         if file_id is None:

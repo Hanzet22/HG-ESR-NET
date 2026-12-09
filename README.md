@@ -43,10 +43,9 @@ OmniSR, SwinIR, HAT, DAT, RealCUGAN, and everything else it supports.
   optional architecture hint for edge cases. No more hand-editing the
   inference script to add a new `nn.Module` every time you want to try a
   model from OpenModelDB.
-- **`--model_url`** - point at a link instead of a local file. Google Drive
-  share links (the most common way OpenModelDB/community checkpoints are
-  distributed) are automatically converted to direct downloads and cached
-  under `weights/from_url/` for reuse.
+- **`--model_url` / `--dfl`** - point at a link instead of a local file. Google
+  Drive, HuggingFace, CivitAI, and GitHub/GitLab share links are auto-converted
+  to direct downloads and cached under `weights/from_url/` for reuse.
 - **`.pth` / `.safetensors` / `.onnx` / `.ckpt`** support out of the box.
   ONNX models run through a separate ONNXRuntime session (see
   `load_onnx_model()`), since an ONNX graph isn't a PyTorch state_dict and
@@ -126,12 +125,23 @@ python inference_realesrgan.py --list_archs
 ### Using a model from a link (auto-download)
 
 ```bash
-python inference_realesrgan.py -i inputs/ --model_url "https://drive.google.com/file/d/XXXXX/view?usp=sharing" -o results/
+python inference_realesrgan.py -i inputs/ --dfl "https://drive.google.com/file/d/XXXXX/view?usp=sharing" -o results/
 ```
 
-Google Drive share links are automatically converted to direct downloads.
-The downloaded file is cached under `weights/from_url/`, so re-running with
-the same `--model_url` reuses it instead of downloading again.
+`--dfl` (short for *download from link*) is the short alias of `--model_url`.
+Share links are automatically converted to direct downloads - not just Google
+Drive, but also:
+
+- **HuggingFace** blob pages -> `.../resolve/...`
+  (`https://huggingface.co/<owner>/<repo>/blob/main/4x-UltraSharp.pth`)
+- **CivitAI** model pages -> API download endpoint
+  (`https://civitai.com/models/<id>`, honors `?modelVersionId=` for a
+  specific version)
+- **GitHub / GitLab** blob pages -> raw URLs
+
+Direct links (GitHub releases, HuggingFace `resolve/` URLs, any `https://...`
+file) work as-is. The downloaded file is cached under `weights/from_url/`, so
+re-running with the same URL reuses it instead of downloading again.
 
 ### Using an official Real-ESRGAN checkpoint (auto-downloaded)
 
@@ -142,14 +152,14 @@ python inference_realesrgan.py -n RealESRGAN_x4plus -i inputs --face_enhance
 ```console
 Usage: python inference_realesrgan.py -n MODEL_NAME -i infile -o outfile [options]...
    or: python inference_realesrgan.py --model_path PATH -i infile -o outfile [options]...
-   or: python inference_realesrgan.py --model_url URL -i infile -o outfile [options]...
+   or: python inference_realesrgan.py --dfl URL -i infile -o outfile [options]...
 
   -h                   show this help
   -i --input           Input image or folder. Default: inputs
   -o --output          Output folder. Default: results
   -n --model_name      Official model name (auto-downloaded). Ignored if --model_path/--model_url is set.
   --model_path         Path to any local .pth/.ckpt/.pt/.safetensors checkpoint.
-  --model_url           Download a model from a link (Google Drive share links auto-converted). Overrides --model_path/-n.
+  --model_url --dfl     Download a model from a link (Google Drive, HuggingFace, CivitAI, GitHub/GitLab share links auto-converted). Overrides --model_path/-n.
   --arch               Optional architecture hint for the archs2/ fallback.
   --scale              Upsampling scale. Usually auto-detected from the checkpoint.
   --list_archs         List archs2/ fallback architecture names and exit.

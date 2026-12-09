@@ -11,6 +11,16 @@ attribution specifics.
 
 ## V1.3.1
 
+**Added**
+- `--dfl` short alias for `--model_url` (*download from link*) - one short
+  flag to hand the engine any model link.
+- Share-link conversion is no longer Google Drive only. `--model_url`/`--dfl`
+  now also auto-converts HuggingFace blob pages (`/blob/` -> `/resolve/`),
+  CivitAI model pages (`civitai.com/models/<id>` -> the API download
+  endpoint, honoring `?modelVersionId=`), and GitHub/GitLab blob pages ->
+  raw URLs. Direct links (GitHub releases, HuggingFace `resolve/`, any
+  `https://...` file) continue to pass through unchanged.
+
 **Security**
 - `inference_realesrgan_video.py`: replaced `eval()` on the video's
   `avg_frame_rate` metadata with a safe fraction parser. A crafted video

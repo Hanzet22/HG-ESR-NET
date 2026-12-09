@@ -37,8 +37,8 @@
   则回退到手写的 `archs2/` 注册表（RRDBNet、SRVGGCompact、RealCUGAN 2x/3x/4x）。
 - **`--model_path` + `--arch`** —— 直接加载*任意*模型文件，并可选提供架构提示以处理边缘情况。
   不再需要每次尝试 OpenModelDB 上的新模型时手动修改推理脚本添加新的 `nn.Module`。
-- **`--model_url`** —— 直接通过链接下载模型，而不必先手动下载到本地。
-  Google Drive 分享链接（OpenModelDB/社区模型最常见的分发方式）会自动转换为
+- **`--model_url` / `--dfl`** —— 直接通过链接下载模型，而不必先手动下载到本地。
+  Google Drive、HuggingFace、CivitAI、GitHub/GitLab 分享链接都会自动转换为
   直接下载链接，并缓存在 `weights/from_url/` 目录下以便复用。
 - **`.pth` / `.safetensors` / `.onnx` / `.ckpt`** 开箱即用。ONNX 模型通过独立的
   ONNXRuntime 会话运行（见 `load_onnx_model()`），因为 ONNX 计算图并非 PyTorch
@@ -114,12 +114,20 @@ python inference_realesrgan.py --list_archs
 ### 通过链接使用模型（自动下载）
 
 ```bash
-python inference_realesrgan.py -i inputs/ --model_url "https://drive.google.com/file/d/XXXXX/view?usp=sharing" -o results/
+python inference_realesrgan.py -i inputs/ --dfl "https://drive.google.com/file/d/XXXXX/view?usp=sharing" -o results/
 ```
 
-Google Drive 分享链接会自动转换为直接下载链接。下载后的文件会缓存在
-`weights/from_url/` 目录下，因此使用相同的 `--model_url` 再次运行时会直接复用缓存，
-无需重复下载。
+`--dfl`（*download from link* 的缩写）是 `--model_url` 的简短别名。分享链接会自动
+转换为直接下载链接——不仅支持 Google Drive，还支持：
+
+- **HuggingFace** blob 页面 -> `.../resolve/...`
+- **CivitAI** 模型页面 -> API 下载端点
+  （`https://civitai.com/models/<id>`，支持 `?modelVersionId=` 指定特定版本）
+- **GitHub / GitLab** blob 页面 -> raw 链接
+
+直接下载链接（GitHub releases、HuggingFace `resolve/` URL、任意 `https://...` 文件）
+无需转换即可使用。下载后的文件会缓存在 `weights/from_url/` 目录下，
+使用相同的 URL 再次运行时会直接复用缓存，无需重复下载。
 
 ### 使用官方 Real-ESRGAN 模型（自动下载）
 
@@ -130,14 +138,14 @@ python inference_realesrgan.py -n RealESRGAN_x4plus -i inputs --face_enhance
 ```console
 用法：python inference_realesrgan.py -n 模型名称 -i 输入路径 -o 输出路径 [选项]...
   或：python inference_realesrgan.py --model_path 路径 -i 输入路径 -o 输出路径 [选项]...
-  或：python inference_realesrgan.py --model_url 链接 -i 输入路径 -o 输出路径 [选项]...
+  或：python inference_realesrgan.py --dfl 链接 -i 输入路径 -o 输出路径 [选项]...
 
   -h                   显示帮助信息
   -i --input           输入图片或文件夹。默认：inputs
   -o --output          输出文件夹。默认：results
   -n --model_name      官方模型名称（自动下载）。若设置了 --model_path/--model_url 则忽略此项。
   --model_path         任意本地 .pth/.ckpt/.pt/.safetensors 模型文件路径。
-  --model_url           通过链接下载模型（自动转换 Google Drive 分享链接）。优先级高于 --model_path/-n。
+  --model_url --dfl     通过链接下载模型（自动转换 Google Drive、HuggingFace、CivitAI、GitHub/GitLab 分享链接）。优先级高于 --model_path/-n。
   --arch               为 archs2/ 回退注册表提供的可选架构提示。
   --scale              放大倍数，通常从模型文件中自动检测。
   --list_archs         列出 archs2/ 回退注册表中的架构名称并退出。
