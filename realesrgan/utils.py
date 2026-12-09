@@ -28,6 +28,7 @@ except ImportError:
             download_url_to_file(url, dest, progress=progress)
         return dest
 
+
 ROOT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
@@ -78,7 +79,9 @@ class RealESRGANer():
         self.half = half
 
         # initialize device
-        if gpu_id:
+        # note: `is not None`, not truthiness - gpu_id=0 (the first GPU) must
+        # not silently fall through to the plain-'cuda' branch
+        if gpu_id is not None:
             self.device = torch.device(
                 f'cuda:{gpu_id}' if torch.cuda.is_available() else 'cpu') if device is None else device
         else:
@@ -126,10 +129,17 @@ class RealESRGANer():
                 assert len(model_path) == len(dni_weight), 'model_path and dni_weight should have the save length.'
                 model, meta_a = load_sr_model(model_path[0], arch_hint=arch, device='cpu')
                 sd_a = model.state_dict()
-                _, meta_b = load_sr_model(model_path[1], arch_hint=arch, device='cpu')
-                # re-load model_b's state_dict directly to interpolate weights
                 model_b, _ = load_sr_model(model_path[1], arch_hint=arch, device='cpu')
                 sd_b = model_b.state_dict()
+                if set(sd_a.keys()) != set(sd_b.keys()):
+                    raise ValueError(f'Cannot dni {model_path[0]} and {model_path[1]}: the two checkpoints have '
+                                     f'different state_dict keys ({len(sd_a)} vs {len(sd_b)} keys). Both models '
+                                     f'must share the exact same architecture for weight interpolation.')
+                missing = [k for k in sd_a if k not in sd_b or sd_a[k].shape != sd_b[k].shape]
+                if missing:
+                    raise ValueError(f'Cannot dni {model_path[0]} and {model_path[1]}: shape mismatch for keys '
+                                     f'like {missing[:3]}... The two checkpoints must be the same architecture '
+                                     f'with identical layer shapes for weight interpolation.')
                 interpolated = {k: dni_weight[0] * v + dni_weight[1] * sd_b[k] for k, v in sd_a.items()}
                 model.load_state_dict(interpolated, strict=True)
                 meta = meta_a
@@ -138,10 +148,10 @@ class RealESRGANer():
 
             if scale is None:
                 if meta.get('scale') is None:
-                    raise ValueError(
-                        f'Could not infer scale from checkpoint (backend={meta.get("backend")}, '
-                        f'arch={meta.get("arch")}). Pass scale= explicitly.'
-                    )
+                    backend_name = meta.get('backend')
+                    arch_name = meta.get('arch')
+                    raise ValueError(f'Could not infer scale from checkpoint (backend={backend_name}, '
+                                     f'arch={arch_name}). Pass scale= explicitly.')
                 self.scale = meta['scale']
             else:
                 self.scale = scale
@@ -157,8 +167,15 @@ class RealESRGANer():
 
         ``Paper: Deep Network Interpolation for Continuous Imagery Effect Transition``
         """
-        net_a = torch.load(net_a, map_location=torch.device(loc))
-        net_b = torch.load(net_b, map_location=torch.device(loc))
+        try:
+            net_a = torch.load(net_a, map_location=torch.device(loc), weights_only=True)
+            net_b = torch.load(net_b, map_location=torch.device(loc), weights_only=True)
+        except Exception as e:
+            logger.warning(f'[dni] weights_only=True load failed ({e}); retrying with '
+                           f'weights_only=False. Only do this for checkpoints from a source you '
+                           f'trust - full unpickling can execute arbitrary code.')
+            net_a = torch.load(net_a, map_location=torch.device(loc), weights_only=False)
+            net_b = torch.load(net_b, map_location=torch.device(loc), weights_only=False)
         for k, v_a in net_a[key].items():
             net_a[key][k] = dni_weight[0] * v_a + dni_weight[1] * net_b[key][k]
         return net_a
@@ -279,29 +296,23 @@ class RealESRGANer():
                 raise  # not an OOM - a real bug, don't swallow it into the retry path
             torch.cuda.empty_cache()
             if _depth >= self._MAX_OOM_RETRY_DEPTH:
-                raise RuntimeError(
-                    f'CUDA out of memory after {_depth} automatic retries at reduced sub-tile '
-                    f'size. This tile still does not fit in available VRAM even at the smallest '
-                    f'retry size. Reduce --tile further, use --fp32 off (fp16) if not already, '
-                    f'or use a GPU/runtime with more VRAM. Original error: {error}'
-                ) from error
+                raise RuntimeError(f'CUDA out of memory after {_depth} automatic retries at reduced sub-tile '
+                                   f'size. This tile still does not fit in available VRAM even at the smallest '
+                                   f'retry size. Reduce --tile further, use --fp32 off (fp16) if not already, '
+                                   f'or use a GPU/runtime with more VRAM. Original error: {error}') from error
 
             _, _, h, w = input_tile.shape
             if h <= 32 or w <= 32:
                 # Too small to usefully quarter further - fail clearly rather
                 # than loop toward a degenerate 0-size tensor.
-                raise RuntimeError(
-                    f'CUDA out of memory on a tile already reduced to {h}x{w} pixels - cannot '
-                    f'reduce further. This model/precision combination does not fit in available '
-                    f'VRAM even at minimal tile size. Original error: {error}'
-                ) from error
+                raise RuntimeError(f'CUDA out of memory on a tile already reduced to {h}x{w} pixels - cannot '
+                                   f'reduce further. This model/precision combination does not fit in available '
+                                   f'VRAM even at minimal tile size. Original error: {error}') from error
 
-            logger.warning(
-                f'[tile_process] CUDA OOM on a {h}x{w} tile (retry {_depth + 1}/'
-                f'{self._MAX_OOM_RETRY_DEPTH}) - splitting into quadrants and retrying. '
-                f'This will be slower for this tile; consider lowering --tile to avoid '
-                f'triggering this automatically next time.'
-            )
+            logger.warning(f'[tile_process] CUDA OOM on a {h}x{w} tile (retry {_depth + 1}/'
+                           f'{self._MAX_OOM_RETRY_DEPTH}) - splitting into quadrants and retrying. '
+                           f'This will be slower for this tile; consider lowering --tile to avoid '
+                           f'triggering this automatically next time.')
             mid_h, mid_w = h // 2, w // 2
             quadrants_in = [
                 input_tile[:, :, :mid_h, :mid_w],

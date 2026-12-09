@@ -19,9 +19,11 @@ from realesrgan import RealESRGANer
 _OFFICIAL_MODELS = {
     'RealESRGAN_x4plus': (4, ['https://github.com/xinntao/Real-ESRGAN/releases/download/v0.1.0/RealESRGAN_x4plus.pth']),
     'RealESRNet_x4plus': (4, ['https://github.com/xinntao/Real-ESRGAN/releases/download/v0.1.1/RealESRNet_x4plus.pth']),
-    'RealESRGAN_x4plus_anime_6B': (4, ['https://github.com/xinntao/Real-ESRGAN/releases/download/v0.2.2.4/RealESRGAN_x4plus_anime_6B.pth']),
+    'RealESRGAN_x4plus_anime_6B':
+    (4, ['https://github.com/xinntao/Real-ESRGAN/releases/download/v0.2.2.4/RealESRGAN_x4plus_anime_6B.pth']),
     'RealESRGAN_x2plus': (2, ['https://github.com/xinntao/Real-ESRGAN/releases/download/v0.2.1/RealESRGAN_x2plus.pth']),
-    'realesr-animevideov3': (4, ['https://github.com/xinntao/Real-ESRGAN/releases/download/v0.2.5.0/realesr-animevideov3.pth']),
+    'realesr-animevideov3':
+    (4, ['https://github.com/xinntao/Real-ESRGAN/releases/download/v0.2.5.0/realesr-animevideov3.pth']),
     'realesr-general-x4v3': (4, [
         'https://github.com/xinntao/Real-ESRGAN/releases/download/v0.2.5.0/realesr-general-wdn-x4v3.pth',
         'https://github.com/xinntao/Real-ESRGAN/releases/download/v0.2.5.0/realesr-general-x4v3.pth',
@@ -94,8 +96,10 @@ def main():
         default=None,
         help=('Network upsampling scale (2, 3, 4...). Usually auto-detected from the checkpoint '
               'when using --model_path; only needed if detection fails.'))
-    parser.add_argument('--list_archs', action='store_true',
-                         help='List architecture names known to the archs2/ fallback registry and exit.')
+    parser.add_argument(
+        '--list_archs',
+        action='store_true',
+        help='List architecture names known to the archs2/ fallback registry and exit.')
     parser.add_argument('--suffix', type=str, default='out', help='Suffix of the restored image')
     parser.add_argument('-t', '--tile', type=int, default=0, help='Tile size, 0 for no tile during testing')
     parser.add_argument('--tile_pad', type=int, default=10, help='Tile padding')
@@ -123,7 +127,8 @@ def main():
         help=('Logging verbosity for internal diagnostics (arch detection scores, OOM retry '
               'attempts, cache hits/misses, backend selection, etc). Default: info.'))
     parser.add_argument(
-        '--verbose', action='store_true',
+        '--verbose',
+        action='store_true',
         help='Shortcut for --log_level debug - show every internal decision, useful for troubleshooting.')
 
     args = parser.parse_args()
@@ -133,8 +138,8 @@ def main():
     logger = logging.getLogger('realesrgan.cli')
 
     if args.list_archs:
+        from realesrgan.archs2 import realcugan_arch, rrdbnet_arch, srvgg_arch  # noqa: F401  (trigger registration)
         from realesrgan.archs2.registry import ARCH2_REGISTRY
-        from realesrgan.archs2 import rrdbnet_arch, srvgg_arch, realcugan_arch  # noqa: F401  (trigger registration)
         print('archs2/ fallback registry (used only when spandrel does not recognize a checkpoint):')
         for name in ARCH2_REGISTRY.names():
             print(f'  - {name}')
@@ -149,7 +154,7 @@ def main():
     if args.model_url is not None:
         # URL path: download (or reuse cached download of) any model checkpoint
         # from a link, then hand off to the same universal-loader flow as --model_path.
-        from realesrgan.model_url import resolve_model_url, ModelURLError
+        from realesrgan.model_url import ModelURLError, resolve_model_url
         ROOT_DIR = os.path.dirname(os.path.abspath(__file__))
         logger.info(f'Resolving --model_url: {args.model_url}')
         try:
@@ -172,9 +177,8 @@ def main():
         if model_name not in _OFFICIAL_MODELS:
             raise ValueError(
                 f'Unknown --model_name "{model_name}" and no --model_path given. '
-                f'Official names: {", ".join(_OFFICIAL_MODELS.keys())}. '
-                f'For any other model (OpenModelDB/HuggingFace/custom), use --model_path instead.'
-            )
+                f'Official names: {', '.join(_OFFICIAL_MODELS.keys())}. '
+                f'For any other model (OpenModelDB/HuggingFace/custom), use --model_path instead.')
         netscale, file_url = _OFFICIAL_MODELS[model_name]
         model_path = os.path.join('weights', model_name + '.pth')
         if not os.path.isfile(model_path):
@@ -212,11 +216,20 @@ def main():
 
     if hasattr(upsampler, '_load_meta'):
         m = upsampler._load_meta
-        logger.info(f'Loaded model - backend: {m["backend"]}, arch: {m["arch"]}, scale: {upsampler.scale}, '
-                    f'precision: {"fp32" if args.fp32 else "fp16"}')
+        m_backend = m['backend']
+        m_arch = m['arch']
+        precision = 'fp32' if args.fp32 else 'fp16'
+        logger.info(f'Loaded model - backend: {m_backend}, arch: {m_arch}, scale: {upsampler.scale}, '
+                    f'precision: {precision}')
 
     if args.face_enhance:  # Use GFPGAN for face enhancement
-        from gfpgan import GFPGANer
+        try:
+            from gfpgan import GFPGANer
+        except ImportError:
+            logger.error('--face_enhance requires the gfpgan package, which is not installed. '
+                         'Install it with: pip install gfpgan facexlib (both were removed from '
+                         'requirements.txt because only the face-enhance demo path needs them).')
+            raise SystemExit(1)
         logger.info('Loading GFPGAN for --face_enhance...')
         face_enhancer = GFPGANer(
             model_path='https://github.com/TencentARC/GFPGAN/releases/download/v1.3.0/GFPGANv1.3.pth',
@@ -239,10 +252,9 @@ def main():
 
         img = cv2.imread(path, cv2.IMREAD_UNCHANGED)
         if img is None:
-            logger.warning(
-                f'Skipping {os.path.basename(path)}: not readable as an image by OpenCV '
-                f'(not an image file, or a format cv2 does not support - e.g. video files, '
-                f'some RAW formats, corrupted files).')
+            logger.warning(f'Skipping {os.path.basename(path)}: not readable as an image by OpenCV '
+                           f'(not an image file, or a format cv2 does not support - e.g. video files, '
+                           f'some RAW formats, corrupted files).')
             n_skipped += 1
             continue
         if len(img.shape) == 3 and img.shape[2] == 4:
