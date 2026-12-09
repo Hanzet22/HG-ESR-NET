@@ -38,7 +38,7 @@
 - **`--model_path` + `--arch`** —— 直接加载*任意*模型文件，并可选提供架构提示以处理边缘情况。
   不再需要每次尝试 OpenModelDB 上的新模型时手动修改推理脚本添加新的 `nn.Module`。
 - **`--model_url` / `--dfl`** —— 直接通过链接下载模型，而不必先手动下载到本地。
-  Google Drive、HuggingFace、CivitAI、GitHub/GitLab 分享链接都会自动转换为
+  Google Drive、HuggingFace、CivitAI、GitHub/GitLab、OneDrive/SharePoint、MediaFire 分享链接都会自动转换为
   直接下载链接，并缓存在 `weights/from_url/` 目录下以便复用。
 - **`.pth` / `.safetensors` / `.onnx` / `.ckpt`** 开箱即用。ONNX 模型通过独立的
   ONNXRuntime 会话运行（见 `load_onnx_model()`），因为 ONNX 计算图并非 PyTorch
@@ -124,6 +124,9 @@ python inference_realesrgan.py -i inputs/ --dfl "https://drive.google.com/file/d
 - **CivitAI** 模型页面 -> API 下载端点
   （`https://civitai.com/models/<id>`，支持 `?modelVersionId=` 指定特定版本）
 - **GitHub / GitLab** blob 页面 -> raw 链接
+- **OneDrive / SharePoint / 1drv.ms** 分享链接 -> OneDrive shares API
+- **MediaFire** 文件页面 -> 自动从分享页面提取 `downloadNNN.mediafire.com`
+  直链（文件被删除或有验证码时会给出明确错误）
 
 直接下载链接（GitHub releases、HuggingFace `resolve/` URL、任意 `https://...` 文件）
 无需转换即可使用。下载后的文件会缓存在 `weights/from_url/` 目录下，
@@ -145,7 +148,7 @@ python inference_realesrgan.py -n RealESRGAN_x4plus -i inputs --face_enhance
   -o --output          输出文件夹。默认：results
   -n --model_name      官方模型名称（自动下载）。若设置了 --model_path/--model_url 则忽略此项。
   --model_path         任意本地 .pth/.ckpt/.pt/.safetensors 模型文件路径。
-  --model_url --dfl     通过链接下载模型（自动转换 Google Drive、HuggingFace、CivitAI、GitHub/GitLab 分享链接）。优先级高于 --model_path/-n。
+  --model_url --dfl     通过链接下载模型（自动转换 Google Drive、HuggingFace、CivitAI、GitHub/GitLab、OneDrive/SharePoint、MediaFire 分享链接）。优先级高于 --model_path/-n。
   --arch               为 archs2/ 回退注册表提供的可选架构提示。
   --scale              放大倍数，通常从模型文件中自动检测。
   --list_archs         列出 archs2/ 回退注册表中的架构名称并退出。

@@ -10,10 +10,13 @@ This module only resolves a URL down to a local file path - it does NOT
 touch architecture detection or loading (that's universal_loader.py's job).
 """
 
+import base64
 import hashlib
+import html as html_mod
 import logging
 import os
 import re
+import urllib.request
 
 logger = logging.getLogger('realesrgan.model_url')
 
@@ -93,6 +96,64 @@ def _github_gitlab_direct_url(url: str):
     return None
 
 
+def _onedrive_direct_url(url: str):
+    """Convert a OneDrive / SharePoint / 1drv.ms share link to a direct
+    download via the OneDrive shares API.
+
+    Any share URL shaped like https://1drv.ms/..., https://onedrive.live.com/...
+    or https://<tenant>.sharepoint.com/... is encoded base64url, prefixed with
+    "u!" and passed to the API's /shares/{token}/root/content endpoint, which
+    serves the file bytes directly. Already-direct api.onedrive.com links and
+    non-share URLs return None.
+    """
+    if 'api.onedrive.com' in url:
+        return None
+    if not re.match(
+            r'https?://(?:www\.)?(?:1drv\.ms|onedrive\.live\.com|'
+            r'[a-z0-9-]+(?:\.[a-z0-9-]+)*\.sharepoint\.com)/', url, re.IGNORECASE):
+        return None
+    token = 'u!' + base64.urlsafe_b64encode(url.encode('utf-8')).decode('ascii').rstrip('=')
+    return f'https://api.onedrive.com/v1.0/shares/{token}/root/content'
+
+
+def _is_mediafire_share(url: str):
+    return re.match(r'https?://(?:www\.)?mediafire\.com/(?:file|download)/\S+', url) is not None
+
+
+def _extract_mediafire_direct(page_html: str):
+    """Pull the direct-download URL out of a MediaFire share page.
+
+    The page embeds the real download link on a downloadNNN.mediafire.com
+    host. Only links on *.mediafire.com are accepted - a crafted share page
+    must not be able to make this module fetch an arbitrary host.
+    Returns None if the page carries no (valid-host) download link, which is
+    also how MediaFire serves invalid/deleted/captcha pages.
+    """
+    candidates = re.findall(r'https://download[0-9]+\.mediafire\.com/[^"\'\s<>]+', page_html)
+    for candidate in candidates:
+        direct = html_mod.unescape(candidate)
+        if re.match(r'https://download[0-9]+\.mediafire\.com/', direct):
+            return direct
+    return None
+
+
+def _resolve_mediafire_url(share_url: str, timeout: float = 60):
+    """Fetch a MediaFire share page and return its direct-download URL."""
+    req = urllib.request.Request(
+        share_url, headers={'User-Agent': 'Mozilla/5.0 (compatible; HG-ESR-NET model downloader)'})
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            page_html = resp.read().decode('utf-8', 'replace')
+    except (urllib.error.URLError, OSError) as e:
+        raise ModelURLError(f'Could not fetch the MediaFire share page {share_url}: {e}') from e
+    direct = _extract_mediafire_direct(page_html)
+    if direct is None:
+        raise ModelURLError(f'No download link found on the MediaFire page {share_url}. The file may be '
+                            f'deleted, private, or gated behind a captcha/login.')
+    logger.info('[model_url] Resolved MediaFire share link -> direct download')
+    return direct
+
+
 def normalize_model_url(url: str) -> str:
     """Turn a user-facing share link into a direct-downloadable URL.
 
@@ -102,10 +163,16 @@ def normalize_model_url(url: str) -> str:
       - CivitAI model pages      -> civitai.com/api/download/models/<id>
         (honors ?modelVersionId= for a specific version)
       - GitHub / GitLab blob pages -> raw.githubusercontent.com / .../-/raw/...
+      - OneDrive / SharePoint / 1drv.ms share links -> the OneDrive shares API
+        (api.onedrive.com/.../root/content)
+      - MediaFire share pages need an extra HTTP fetch (the direct link is
+        embedded in the page HTML), so they are resolved in
+        resolve_model_url(), not here - they pass through unchanged.
       - Anything else is returned unchanged (assumed to already be a direct
         download link - GitHub releases, HuggingFace resolve/ URLs, etc.)
     """
-    converted = (_hf_direct_url(url) or _civitai_direct_url(url) or _github_gitlab_direct_url(url))
+    converted = (
+        _hf_direct_url(url) or _civitai_direct_url(url) or _github_gitlab_direct_url(url) or _onedrive_direct_url(url))
     if converted:
         logger.info(f'[model_url] Normalized share link -> {converted}')
         return converted
@@ -179,6 +246,11 @@ def resolve_model_url(url: str, root_dir: str, cache: bool = True) -> str:
     from .utils import load_file_from_url  # local import: avoids a circular import at module load time
 
     direct_url = normalize_model_url(url)
+    # MediaFire's direct link lives inside the share page's HTML, so it needs
+    # a page fetch + scrape (strictly restricted to *.mediafire.com hosts) -
+    # a pure string conversion like the other providers can't do this.
+    if _is_mediafire_share(url):
+        direct_url = _resolve_mediafire_url(url)
     file_id = _gdrive_file_id(url)
     cache_dir = os.path.join(root_dir, _URL_CACHE_SUBDIR)
     os.makedirs(cache_dir, exist_ok=True)

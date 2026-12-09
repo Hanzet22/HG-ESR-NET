@@ -81,10 +81,11 @@ def main():
               'direct download links (GitHub releases, HuggingFace resolve/ URLs) as well '
               'as share links that are auto-converted: Google Drive '
               '(drive.google.com/file/d/<ID>/view...), HuggingFace blob pages, CivitAI '
-              'model pages (honors ?modelVersionId=), and GitHub/GitLab blob pages. '
-              'Downloads are cached under weights/from_url/ so re-running with the same '
-              'URL reuses the cached file. Overrides --model_path and --model_name if '
-              'given. --dfl is a short alias for this flag.'))
+              'model pages (honors ?modelVersionId=), GitHub/GitLab blob pages, OneDrive '
+              '/ SharePoint / 1drv.ms shares, and MediaFire file pages. Downloads are '
+              'cached under weights/from_url/ so re-running with the same URL reuses the '
+              'cached file. Overrides --model_path and --model_name if given. --dfl is a '
+              'short alias for this flag.'))
     parser.add_argument(
         '--arch',
         type=str,

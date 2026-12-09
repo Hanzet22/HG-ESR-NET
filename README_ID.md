@@ -45,9 +45,9 @@ dan semua arsitektur lain yang didukungnya.
   mengedit script inference secara manual tiap kali mau coba model baru
   dari OpenModelDB.
 - **`--model_url` / `--dfl`** — arahkan ke sebuah link, bukan file lokal. Link
-  share Google Drive, HuggingFace, CivitAI, dan GitHub/GitLab otomatis
-  dikonversi jadi direct-download link dan disimpan cache di
-  `weights/from_url/` agar bisa dipakai ulang.
+  share Google Drive, HuggingFace, CivitAI, GitHub/GitLab, OneDrive/SharePoint,
+  dan MediaFire otomatis dikonversi jadi direct-download link dan disimpan
+  cache di `weights/from_url/` agar bisa dipakai ulang.
 - **`.pth` / `.safetensors` / `.onnx` / `.ckpt`** didukung langsung tanpa
   konfigurasi tambahan. Model ONNX berjalan lewat sesi ONNXRuntime terpisah
   (lihat `load_onnx_model()`), karena graph ONNX bukanlah state_dict
@@ -140,6 +140,10 @@ tidak cuma Google Drive, tapi juga:
   (`https://civitai.com/models/<id>`, menghormati `?modelVersionId=` untuk
   versi tertentu)
 - **GitHub / GitLab** halaman blob -> raw URL
+- **OneDrive / SharePoint / 1drv.ms** link share -> OneDrive shares API
+- **MediaFire** halaman file -> direct link `downloadNNN.mediafire.com`
+  diekstrak otomatis dari halaman share (file terhapus/kaptcha gagal dengan
+  pesan yang jelas)
 
 Link langsung (GitHub releases, URL `resolve/` HuggingFace, file
 `https://...` apapun) bisa langsung dipakai tanpa konversi. File yang
@@ -162,7 +166,7 @@ Cara pakai: python inference_realesrgan.py -n NAMA_MODEL -i infile -o outfile [o
   -o --output          Folder output. Default: results
   -n --model_name      Nama model resmi (auto-download). Diabaikan kalau --model_path/--model_url diset.
   --model_path         Path ke checkpoint lokal .pth/.ckpt/.pt/.safetensors apapun.
-  --model_url --dfl     Download model dari link (link share Google Drive, HuggingFace, CivitAI, GitHub/GitLab otomatis dikonversi). Prioritas di atas --model_path/-n.
+  --model_url --dfl     Download model dari link (link share Google Drive, HuggingFace, CivitAI, GitHub/GitLab, OneDrive/SharePoint, MediaFire otomatis dikonversi). Prioritas di atas --model_path/-n.
   --arch               Hint arsitektur opsional untuk fallback archs2/.
   --scale              Scale upsampling. Biasanya terdeteksi otomatis dari checkpoint.
   --list_archs         Tampilkan nama arsitektur fallback archs2/ lalu keluar.

@@ -17,9 +17,13 @@ attribution specifics.
 - Share-link conversion is no longer Google Drive only. `--model_url`/`--dfl`
   now also auto-converts HuggingFace blob pages (`/blob/` -> `/resolve/`),
   CivitAI model pages (`civitai.com/models/<id>` -> the API download
-  endpoint, honoring `?modelVersionId=`), and GitHub/GitLab blob pages ->
-  raw URLs. Direct links (GitHub releases, HuggingFace `resolve/`, any
-  `https://...` file) continue to pass through unchanged.
+  endpoint, honoring `?modelVersionId=`), GitHub/GitLab blob pages ->
+  raw URLs, OneDrive / SharePoint / 1drv.ms share links (via the OneDrive
+  shares API), and MediaFire file pages (the direct downloadNNN.mediafire.com
+  link is scraped from the share page - strictly restricted to *.mediafire.com
+  hosts, and deleted/captcha-gated files fail with a clear error). Direct
+  links (GitHub releases, HuggingFace `resolve/`, any `https://...` file)
+  continue to pass through unchanged.
 
 **Security**
 - `inference_realesrgan_video.py`: replaced `eval()` on the video's
