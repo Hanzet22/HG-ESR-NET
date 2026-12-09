@@ -1,7 +1,7 @@
 # --- Core ---
-torch>=2.2.0          # Python 3.14 needs torch 2.9+ (first release with cp314 wheels); 2.11+ recommended for full Python 3.13 wheel support (CUDA 13.0 by default)
-torchvision>=0.17.0
-numpy>=1.26.0          # first NumPy line with official 3.12 wheels
+torch>=2.4.0          # Python 3.14 needs torch 2.9+ (first release with cp314 wheels); 2.11+ recommended for full Python 3.13 wheel support (CUDA 13.0 by default)
+torchvision>=0.19.0
+numpy>=1.26.0          # first NumPy line with official 3.12 wheels; 2.x supported
 
 # --- Universal architecture loading (primary path) ---
 # spandrel auto-detects arch + hyperparams straight from raw state_dicts and
@@ -9,7 +9,7 @@ numpy>=1.26.0          # first NumPy line with official 3.12 wheels
 # SPAN, OmniSR, SAFMN, HAT, DAT, SwinIR, Swin2SR, SRFormer, RGT, DRCT, ATD,
 # RealCUGAN (UpCunet2x / 2x_fast / 3x / 4x), PLKSR / RealPLKSR,
 # RestoreFormer, RetinexFormer, SCUNet, and more.
-spandrel>=0.4.1
+spandrel>=0.4.2
 # spandrel_extra_arches holds architectures under non-commercial / more
 # restrictive licenses, kept as a SEPARATE opt-in package on purpose -
 # see README licensing notes before enabling this beyond personal/
@@ -17,7 +17,7 @@ spandrel>=0.4.1
 spandrel_extra_arches>=0.2.0
 
 # --- Multi-format checkpoint I/O (.pth / .safetensors / .onnx / .ckpt) ---
-safetensors>=0.4.2
+safetensors>=0.4.5
 onnx>=1.16.0
 onnxruntime-gpu>=1.18.0 ; sys_platform != "darwin"
 onnxruntime>=1.18.0 ; sys_platform == "darwin"

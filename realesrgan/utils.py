@@ -79,7 +79,9 @@ class RealESRGANer():
         self.half = half
 
         # initialize device
-        if gpu_id:
+        # note: `is not None`, not truthiness - gpu_id=0 (the first GPU) must
+        # not silently fall through to the plain-'cuda' branch
+        if gpu_id is not None:
             self.device = torch.device(
                 f'cuda:{gpu_id}' if torch.cuda.is_available() else 'cpu') if device is None else device
         else:
@@ -127,10 +129,17 @@ class RealESRGANer():
                 assert len(model_path) == len(dni_weight), 'model_path and dni_weight should have the save length.'
                 model, meta_a = load_sr_model(model_path[0], arch_hint=arch, device='cpu')
                 sd_a = model.state_dict()
-                _, meta_b = load_sr_model(model_path[1], arch_hint=arch, device='cpu')
-                # re-load model_b's state_dict directly to interpolate weights
                 model_b, _ = load_sr_model(model_path[1], arch_hint=arch, device='cpu')
                 sd_b = model_b.state_dict()
+                if set(sd_a.keys()) != set(sd_b.keys()):
+                    raise ValueError(f'Cannot dni {model_path[0]} and {model_path[1]}: the two checkpoints have '
+                                     f'different state_dict keys ({len(sd_a)} vs {len(sd_b)} keys). Both models '
+                                     f'must share the exact same architecture for weight interpolation.')
+                missing = [k for k in sd_a if k not in sd_b or sd_a[k].shape != sd_b[k].shape]
+                if missing:
+                    raise ValueError(f'Cannot dni {model_path[0]} and {model_path[1]}: shape mismatch for keys '
+                                     f'like {missing[:3]}... The two checkpoints must be the same architecture '
+                                     f'with identical layer shapes for weight interpolation.')
                 interpolated = {k: dni_weight[0] * v + dni_weight[1] * sd_b[k] for k, v in sd_a.items()}
                 model.load_state_dict(interpolated, strict=True)
                 meta = meta_a
@@ -139,8 +148,10 @@ class RealESRGANer():
 
             if scale is None:
                 if meta.get('scale') is None:
-                    raise ValueError(f'Could not infer scale from checkpoint (backend={meta.get("backend")}, '
-                                     f'arch={meta.get("arch")}). Pass scale= explicitly.')
+                    backend_name = meta.get('backend')
+                    arch_name = meta.get('arch')
+                    raise ValueError(f'Could not infer scale from checkpoint (backend={backend_name}, '
+                                     f'arch={arch_name}). Pass scale= explicitly.')
                 self.scale = meta['scale']
             else:
                 self.scale = scale
@@ -156,8 +167,15 @@ class RealESRGANer():
 
         ``Paper: Deep Network Interpolation for Continuous Imagery Effect Transition``
         """
-        net_a = torch.load(net_a, map_location=torch.device(loc))
-        net_b = torch.load(net_b, map_location=torch.device(loc))
+        try:
+            net_a = torch.load(net_a, map_location=torch.device(loc), weights_only=True)
+            net_b = torch.load(net_b, map_location=torch.device(loc), weights_only=True)
+        except Exception as e:
+            logger.warning(f'[dni] weights_only=True load failed ({e}); retrying with '
+                           f'weights_only=False. Only do this for checkpoints from a source you '
+                           f'trust - full unpickling can execute arbitrary code.')
+            net_a = torch.load(net_a, map_location=torch.device(loc), weights_only=False)
+            net_b = torch.load(net_b, map_location=torch.device(loc), weights_only=False)
         for k, v_a in net_a[key].items():
             net_a[key][k] = dni_weight[0] * v_a + dni_weight[1] * net_b[key][k]
         return net_a

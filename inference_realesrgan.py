@@ -245,11 +245,20 @@ def main():
 
     if hasattr(upsampler, '_load_meta'):
         m = upsampler._load_meta
-        logger.info(f'Loaded model - backend: {m["backend"]}, arch: {m["arch"]}, scale: {upsampler.scale}, '
-                    f'precision: {"fp32" if args.fp32 else "fp16"}')
+        m_backend = m['backend']
+        m_arch = m['arch']
+        precision = 'fp32' if args.fp32 else 'fp16'
+        logger.info(f'Loaded model - backend: {m_backend}, arch: {m_arch}, scale: {upsampler.scale}, '
+                    f'precision: {precision}')
 
     if args.face_enhance:  # Use GFPGAN for face enhancement
-        from gfpgan import GFPGANer
+        try:
+            from gfpgan import GFPGANer
+        except ImportError:
+            logger.error('--face_enhance requires the gfpgan package, which is not installed. '
+                         'Install it with: pip install gfpgan facexlib (both were removed from '
+                         'requirements.txt because only the face-enhance demo path needs them).')
+            raise SystemExit(1)
         logger.info('Loading GFPGAN for --face_enhance...')
         face_enhancer = GFPGANer(
             model_path='https://github.com/TencentARC/GFPGAN/releases/download/v1.3.0/GFPGANv1.3.pth',

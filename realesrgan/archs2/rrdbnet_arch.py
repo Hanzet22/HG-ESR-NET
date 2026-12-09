@@ -25,6 +25,7 @@ def _make_layer(block, n_layers, **kwargs):
 
 
 class ResidualDenseBlock(nn.Module):
+
     def __init__(self, num_feat=64, num_grow_ch=32):
         super().__init__()
         self.conv1 = nn.Conv2d(num_feat, num_grow_ch, 3, 1, 1)
@@ -44,6 +45,7 @@ class ResidualDenseBlock(nn.Module):
 
 
 class RRDB(nn.Module):
+
     def __init__(self, num_feat, num_grow_ch=32):
         super().__init__()
         self.rdb1 = ResidualDenseBlock(num_feat, num_grow_ch)
@@ -113,8 +115,8 @@ class RRDBNetArch(BaseSRArch):
     def detect(cls, state_dict):
         keys = state_dict.keys()
         # Strong signature: RRDB-specific key names unique to this family
-        has_core = all(k in keys for k in ('conv_first.weight', 'conv_body.weight',
-                                            'conv_up1.weight', 'conv_last.weight'))
+        has_core = all(
+            k in keys for k in ('conv_first.weight', 'conv_body.weight', 'conv_up1.weight', 'conv_last.weight'))
         if not has_core:
             return 0.0
         has_rdb = any(cls._RDB_KEY_RE.match(k) for k in keys)
@@ -149,8 +151,13 @@ class RRDBNetArch(BaseSRArch):
             scale = 4
             num_in_ch = conv_first_in
 
-        cfg = dict(num_in_ch=num_in_ch, num_out_ch=num_out_ch, scale=scale,
-                   num_feat=num_feat, num_block=num_block, num_grow_ch=num_grow_ch)
+        cfg = dict(
+            num_in_ch=num_in_ch,
+            num_out_ch=num_out_ch,
+            scale=scale,
+            num_feat=num_feat,
+            num_block=num_block,
+            num_grow_ch=num_grow_ch)
         cfg.update(overrides)  # manual overrides win
 
         model = RRDBNet(**cfg)

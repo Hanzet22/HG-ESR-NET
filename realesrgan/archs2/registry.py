@@ -41,6 +41,7 @@ class UnknownArchError(Exception):
 
 
 class ArchRegistry:
+
     def __init__(self):
         self._archs = {}  # name -> class
 
@@ -56,9 +57,7 @@ class ArchRegistry:
 
     def get(self, name):
         if name not in self._archs:
-            raise UnknownArchError(
-                f'Arch "{name}" is not registered. Available: {", ".join(self.names())}'
-            )
+            raise UnknownArchError(f'Arch "{name}" is not registered. Available: {", ".join(self.names())}')
         return self._archs[name]
 
     def detect_all(self, state_dict):
@@ -77,8 +76,13 @@ class ArchRegistry:
         scores.sort(key=lambda x: x[1], reverse=True)
         return scores
 
-    def load(self, state_dict, arch_hint=None, force=False, min_confidence=0.55,
-              ambiguity_margin=0.05, **build_overrides):
+    def load(self,
+             state_dict,
+             arch_hint=None,
+             force=False,
+             min_confidence=0.55,
+             ambiguity_margin=0.05,
+             **build_overrides):
         """Hybrid loader.
 
         Parameters
@@ -121,10 +125,8 @@ class ArchRegistry:
                 arch_cls = self.get(arch_hint)
                 model = arch_cls.build(sd, **build_overrides)
                 return model, arch_hint, 1.0
-            raise UnknownArchError(
-                'Could not auto-detect architecture and no --arch was given. '
-                f'Registered archs: {", ".join(self.names())}'
-            )
+            raise UnknownArchError('Could not auto-detect architecture and no --arch was given. '
+                                   f'Registered archs: {", ".join(self.names())}')
 
         top_name, top_score = scores[0]
         is_ambiguous = len(scores) > 1 and (top_score - scores[1][1]) < ambiguity_margin
@@ -133,23 +135,17 @@ class ArchRegistry:
         if (is_ambiguous or is_low_confidence):
             if arch_hint:
                 reason = 'ambiguous' if is_ambiguous else 'low-confidence'
-                logger.info(
-                    f'[archs2] Auto-detect {reason} (top candidates: '
-                    f'{scores[:3]}); using manual --arch {arch_hint}'
-                )
+                logger.info(f'[archs2] Auto-detect {reason} (top candidates: '
+                            f'{scores[:3]}); using manual --arch {arch_hint}')
                 arch_cls = self.get(arch_hint)
                 model = arch_cls.build(sd, **build_overrides)
                 return model, arch_hint, 1.0
             if is_ambiguous:
-                raise AmbiguousArchError(
-                    f'Multiple archs match with similar confidence: {scores[:3]}. '
-                    'Pass --arch to disambiguate.'
-                )
-            raise UnknownArchError(
-                f'Best auto-detect guess "{top_name}" only scored {top_score:.2f} '
-                f'(< {min_confidence}). Pass --arch to force it or pick manually. '
-                f'All candidates: {scores[:3]}'
-            )
+                raise AmbiguousArchError(f'Multiple archs match with similar confidence: {scores[:3]}. '
+                                         'Pass --arch to disambiguate.')
+            raise UnknownArchError(f'Best auto-detect guess "{top_name}" only scored {top_score:.2f} '
+                                   f'(< {min_confidence}). Pass --arch to force it or pick manually. '
+                                   f'All candidates: {scores[:3]}')
 
         # Confident, unambiguous auto-detect
         logger.info(f'[archs2] Auto-detected arch "{top_name}" (confidence {top_score:.2f})')

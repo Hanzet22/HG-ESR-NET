@@ -17,8 +17,10 @@ attribution specifics.
     `python_requires` is `>=3.10,<3.15`.
   - `requirements.txt` torch comment updated: Python 3.14 wheels (cp314)
     ship with torch 2.9.0+ (which is also the first torch release requiring
-    Python >= 3.10, so the `torch>=2.2.0` floor keeps working for 3.10–3.13
-    and pip resolves a cp314 build automatically on 3.14).
+    Python >= 3.10, so the `torch>=2.2.0` floor kept working for 3.10–3.13
+    and pip resolves a cp314 build automatically on 3.14; the floor was
+    later raised to `torch>=2.4.0` when the V1.3 dependency refresh below
+    was merged into this line).
   - README badges and dependency sections updated (EN / ID / CN).
 - No source changes were needed: the codebase uses no syntax newer than
   Python 3.10 (no `tomllib`, no PEP 701 f-string nesting, no `match`, and
@@ -180,6 +182,31 @@ JiahuiYu/wdsr_ntire2018, A2N, SAFMN.
 - `realesrgan/utils.py`: `model_path` given as an `http://` URL is now
   downloaded too (previously only `https://` was recognized and an http URL
   was treated as a local file path).
+## V1.3
+
+**Fixed**
+- `gpu_id=0` (the first GPU) was silently ignored because of a truthiness
+  check in `RealESRGANer.__init__` - multi-GPU users selecting GPU 0 got the
+  default device instead. The check now uses `gpu_id is not None`.
+- The universal-loader dni path (two-checkpoint weight interpolation, e.g.
+  `realesr-general-x4v3` + its WDN variant) loaded the second checkpoint
+  twice - the first load was built and immediately discarded, doubling load
+  time and peak memory for large models. It now loads the second checkpoint
+  exactly once, and fails with a clear error message when the two
+  checkpoints do not share identical state_dict keys/shapes instead of
+  crashing with a bare `KeyError`.
+- `dni()` now uses `weights_only=True` first (with a loud fallback warning),
+  consistent with the rest of the loader - untrusted checkpoints are no
+  longer fully unpickled by default on the legacy explicit-arch path.
+- `--face_enhance` without `gfpgan` installed now exits with a clear,
+  actionable message instead of a raw `ModuleNotFoundError` traceback.
+
+**Changed**
+- `torch>=2.4.0` / `torchvision>=0.19.0` minimums - first releases with
+  NumPy 2.x wheel support, so a fresh install can no longer mix a NumPy 2.x
+  wheel with a torch build compiled against NumPy 1.x.
+- `spandrel>=0.4.2`, `safetensors>=0.4.5` minimums refreshed to current
+  stable releases.
 
 ---
 

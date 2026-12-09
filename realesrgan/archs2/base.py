@@ -28,10 +28,10 @@ from abc import ABC, abstractmethod
 class BaseSRArch(ABC):
     """Abstract base every arch adapter in archs2/ must implement."""
 
-    ARCH_NAME: str = "base"
+    ARCH_NAME: str = 'base'
 
     # Rough family tag, purely informational (shown in logs / --list-archs).
-    FAMILY: str = "unknown"
+    FAMILY: str = 'unknown'
 
     @classmethod
     @abstractmethod
