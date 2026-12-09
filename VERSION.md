@@ -9,6 +9,41 @@ attribution specifics.
 
 ---
 
+## V1.3.7
+
+**Added**
+- A Python 3.10-3.14 test matrix (`.github/workflows/tests.yml`) that runs on
+  every push to / pull request against `main` (and on demand via
+  `workflow_dispatch`), keeping the cross-version support claim continuously
+  verified instead of relying on one-off manual checks:
+  - Installs CPU-only torch/torchvision wheels for speed, then the remaining
+    `requirements.txt`.
+  - Downloads one real OpenModelDB checkpoint - **8x-BoyMeBob-Redux** (an 8x
+    ESRGAN+ model by Joey, 64nf/23nb) - via the new dependency-free
+    `scripts/fetch_test_model.py`, which resolves the pCloud share link and
+    verifies the file's SHA-256 against OpenModelDB's published metadata; the
+    model is cached between runs and never committed (CC-BY-NC-SA-4.0, not
+    redistributable).
+  - Runs `test_universal_loader.py` (environment + archs2 registry), the same
+    script against the real model (auto-detect + build + dummy forward), and
+    one end-to-end `inference_realesrgan.py` run (fp32, isolated `ci-smoke/`
+    directories so the repo's bundled demo images in `inputs/` are untouched)
+    over a generated 64x96 input, asserting the upscaled output PNG exists.
+- Ignore `weights/`, `results/`, and `ci-smoke/` in `.gitignore` so test
+  artifacts can never be committed by accident.
+
+**Fixed**
+- `setup.py`: `get_version()` executed the generated `realesrgan/version.py`
+  with no explicit namespace and read the result back from `locals()` -
+  relying on CPython's undocumented exec-into-frame-locals behavior, which
+  PEP 667 removed in Python 3.13. Every `pip install` of the package
+  therefore failed on Python 3.13 and 3.14 with `KeyError: '__version__'`
+  (caught by the first run of the new test matrix; Python <= 3.12 was
+  unaffected). The exec now targets an explicit dict, and installs work
+  across the full 3.10-3.14 range.
+
+---
+
 ## V1.3.6
 
 **Fixed**
