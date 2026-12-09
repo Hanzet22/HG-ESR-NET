@@ -11,8 +11,8 @@
 [English](README.md) | [简体中文](README_CN.md) | [Bahasa Indonesia](README_ID.md)
 
 [![License](https://img.shields.io/github/license/Hanzet22/HG-ESR-NET.svg)](LICENSE)
-[![Python](https://img.shields.io/badge/python-3.11%20%7C%203.12%20%7C%203.13-blue.svg)](#-dependensi-dan-instalasi)
-[![Version](https://img.shields.io/badge/version-1.3.4-orange.svg)](VERSION.md)
+[![Python](https://img.shields.io/badge/python-3.10%20%7C%203.11%20%7C%203.12%20%7C%203.13%20%7C%203.14-blue.svg)](#-dependensi-dan-instalasi)
+[![Version](https://img.shields.io/badge/version-1.3.5-orange.svg)](VERSION.md)
 [![Open issue](https://img.shields.io/github/issues/Hanzet22/HG-ESR-NET)](https://github.com/Hanzet22/HG-ESR-NET/issues)
 [![Closed issue](https://img.shields.io/github/issues-closed/Hanzet22/HG-ESR-NET)](https://github.com/Hanzet22/HG-ESR-NET/issues)
 
@@ -63,7 +63,7 @@ dan semua arsitektur lain yang didukungnya.
 - **`--log_level` / `--verbose`** — logging terstruktur dengan timestamp,
   bisa diatur dari mode senyap (cuma error) sampai mode penuh detail
   (setiap skor deteksi arsitektur, cache hit, dan percobaan retry).
-- **Siap Python 3.11 / 3.12 / 3.13** — `requirements.txt` dan `setup.py`
+- **Siap Python 3.10 / 3.11 / 3.12 / 3.13 / 3.14** — `requirements.txt` dan `setup.py`
   sudah diperbarui; `basicsr` bukan lagi dependency wajib untuk inference
   (masih dipakai untuk pipeline training asli, sekarang jadi extra opsional
   lewat `pip install .[train]` — lihat [Training](docs/Training.md)).
@@ -80,7 +80,7 @@ Lihat **[VERSION.md](VERSION.md)** untuk riwayat versi lengkap.
 
 ## 🔧 Dependensi dan Instalasi
 
-- Python 3.11, 3.12, atau 3.13
+- Python 3.10, 3.11, 3.12, 3.13, atau 3.14
 - [PyTorch >= 2.2](https://pytorch.org/) (disarankan versi CUDA untuk inferensi GPU)
 
 ### Instalasi

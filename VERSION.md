@@ -9,6 +9,23 @@ attribution specifics.
 
 ---
 
+## V1.3.5
+
+**Changed**
+- Widened the supported Python range from 3.11–3.13 to **3.10–3.14**:
+  - `setup.py`: classifiers now list 3.10 / 3.11 / 3.12 / 3.13 / 3.14, and
+    `python_requires` is `>=3.10,<3.15`.
+  - `requirements.txt` torch comment updated: Python 3.14 wheels (cp314)
+    ship with torch 2.9.0+ (which is also the first torch release requiring
+    Python >= 3.10, so the `torch>=2.2.0` floor keeps working for 3.10–3.13
+    and pip resolves a cp314 build automatically on 3.14).
+  - README badges and dependency sections updated (EN / ID / CN).
+- No source changes were needed: the codebase uses no syntax newer than
+  Python 3.10 (no `tomllib`, no PEP 701 f-string nesting, no `match`, and
+  the PEP 604 unions it uses are runtime-valid on 3.10).
+
+---
+
 ## V1.3.4
 
 **Added**

@@ -11,8 +11,8 @@
 [English](README.md) | [简体中文](README_CN.md) | [Bahasa Indonesia](README_ID.md)
 
 [![License](https://img.shields.io/github/license/Hanzet22/HG-ESR-NET.svg)](LICENSE)
-[![Python](https://img.shields.io/badge/python-3.11%20%7C%203.12%20%7C%203.13-blue.svg)](#-依赖与安装)
-[![Version](https://img.shields.io/badge/version-1.3.4-orange.svg)](VERSION.md)
+[![Python](https://img.shields.io/badge/python-3.10%20%7C%203.11%20%7C%203.12%20%7C%203.13%20%7C%203.14-blue.svg)](#-依赖与安装)
+[![Version](https://img.shields.io/badge/version-1.3.5-orange.svg)](VERSION.md)
 [![Open issue](https://img.shields.io/github/issues/Hanzet22/HG-ESR-NET)](https://github.com/Hanzet22/HG-ESR-NET/issues)
 [![Closed issue](https://img.shields.io/github/issues-closed/Hanzet22/HG-ESR-NET)](https://github.com/Hanzet22/HG-ESR-NET/issues)
 
@@ -49,7 +49,7 @@
 - **`--log_level` / `--verbose`** —— 结构化、带时间戳的日志，
   可从安静模式（仅显示错误）调整到完全详细模式（显示每一次架构检测评分、
   缓存命中和重试记录）。
-- **支持 Python 3.11 / 3.12 / 3.13** —— `requirements.txt` 和 `setup.py` 均已更新；
+- **支持 Python 3.10 / 3.11 / 3.12 / 3.13 / 3.14** —— `requirements.txt` 和 `setup.py` 均已更新；
   `basicsr` 不再是推理所需的强制依赖（仅原始训练流程仍需要它，
   现作为可选的 `pip install .[train]` 附加项 —— 详见 [训练文档](docs/Training.md)）。
 - **`test_universal_loader.py`** —— 环境自检脚本：验证你的环境
@@ -64,7 +64,7 @@
 
 ## 🔧 依赖与安装
 
-- Python 3.11、3.12 或 3.13
+- Python 3.10、3.11、3.12、3.13 或 3.14
 - [PyTorch >= 2.2](https://pytorch.org/)（建议使用支持 CUDA 的版本以进行 GPU 推理）
 
 ### 安装
