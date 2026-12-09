@@ -14,7 +14,8 @@ Load order (hybrid, mirrors the --arch hybrid mode in archs2/registry.py):
        UnsupportedModelError) OR the caller passed --arch pointing at
        something only our own registry knows about, fall back to the
        hand-written archs2/ registry (RRDBNet, SRVGGCompact, RealCUGAN 2x,
-       CARN, MSRN - kept as a safety net, not the primary path anymore).
+       CARN, MSRN, EDSR, MDSR - kept as a safety net, not the primary path
+       anymore).
     4. If neither recognizes it, raise a clear combined error.
 
 ONNX note: spandrel and archs2/ both work on PyTorch state_dicts. .onnx
@@ -155,7 +156,7 @@ def load_sr_model(model_path: str, arch_hint: str = None, device='cpu', **archs2
 
     except ImportError:
         logger.warning('[universal_loader] spandrel is not installed - falling back to the '
-                       'built-in archs2/ registry only (RRDBNet, SRVGGCompact, RealCUGAN, CARN, MSRN). '
+                       'built-in archs2/ registry only (RRDBNet, SRVGGCompact, RealCUGAN, CARN, MSRN, EDSR, MDSR). '
                        'pip install spandrel to unlock 25+ architectures.')
     except Exception as e:
         # covers spandrel.UnsupportedModelError and any other load-time failure
@@ -164,7 +165,8 @@ def load_sr_model(model_path: str, arch_hint: str = None, device='cpu', **archs2
     # --- Fallback: archs2/ hand-written registry ---
     # ensure fallback archs are registered (import triggers their
     # ARCH2_REGISTRY.register(...) calls at module load time)
-    from .archs2 import carn_arch, msrn_arch, realcugan_arch, rrdbnet_arch, srvgg_arch  # noqa: F401
+    from .archs2 import rrdbnet_arch  # noqa: F401
+    from .archs2 import carn_arch, edsr_arch, mdsr_arch, msrn_arch, realcugan_arch, srvgg_arch  # noqa: F401
     from .archs2.registry import ARCH2_REGISTRY, AmbiguousArchError, UnknownArchError
 
     state_dict = _read_checkpoint(model_path, device=device)

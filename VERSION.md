@@ -9,6 +9,27 @@ attribution specifics.
 
 ---
 
+## V1.3.3
+
+**Added**
+- Two more model types in the `archs2/` fallback registry (both absent from
+  spandrel), transcribed from the official sanghyun-son/EDSR-PyTorch
+  implementation (MIT) with identical parameter names:
+  - **EDSR** (Enhanced Deep Residual Network, CVPRW 2017): single-scale
+    x2/x3/x4/x8, including the EDSR-baseline releases and community variants -
+    feature width, block count, and scale are auto-inferred from the
+    checkpoint.
+  - **MDSR** (Multi-scale Deep Super-Resolution, CVPRW 2017): one checkpoint
+    carries all trained scales (standard releases: x2/x3/x4), selected at run
+    time via `set_scale(index)`; the scale list is inferred from the
+    checkpoint.
+- Both auto-detect from state_dict signatures (`--arch edsr` / `--arch mdsr`
+  also work as manual overrides), are listed by `--list_archs`, and are
+  credited with their license in the "Fallback architectures implemented in
+  this fork" section of `ATTRIBUTIONS.md`.
+
+---
+
 ## V1.3.2
 
 **Added**

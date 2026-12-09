@@ -12,7 +12,7 @@
 
 [![License](https://img.shields.io/github/license/Hanzet22/HG-ESR-NET.svg)](LICENSE)
 [![Python](https://img.shields.io/badge/python-3.11%20%7C%203.12%20%7C%203.13-blue.svg)](#-依赖与安装)
-[![Version](https://img.shields.io/badge/version-1.3.2-orange.svg)](VERSION.md)
+[![Version](https://img.shields.io/badge/version-1.3.3-orange.svg)](VERSION.md)
 [![Open issue](https://img.shields.io/github/issues/Hanzet22/HG-ESR-NET)](https://github.com/Hanzet22/HG-ESR-NET/issues)
 [![Closed issue](https://img.shields.io/github/issues-closed/Hanzet22/HG-ESR-NET)](https://github.com/Hanzet22/HG-ESR-NET/issues)
 
@@ -34,7 +34,7 @@
 - **通用模型加载器**（`realesrgan/universal_loader.py`）—— 混合检测机制：
   优先尝试 [Spandrel](https://github.com/chaiNNer-org/spandrel)（25 种以上架构，
   直接从原始 state_dict 自动推断超参数），如果 Spandrel 无法识别，
-  则回退到手写的 `archs2/` 注册表（RRDBNet、SRVGGCompact、RealCUGAN 2x/3x/4x、CARN、MSRN）。
+  则回退到手写的 `archs2/` 注册表（RRDBNet、SRVGGCompact、RealCUGAN 2x/3x/4x、CARN、MSRN、EDSR、MDSR）。
 - **`--model_path` + `--arch`** —— 直接加载*任意*模型文件，并可选提供架构提示以处理边缘情况。
   不再需要每次尝试 OpenModelDB 上的新模型时手动修改推理脚本添加新的 `nn.Module`。
 - **`--model_url` / `--dfl`** —— 直接通过链接下载模型，而不必先手动下载到本地。
@@ -176,7 +176,7 @@ SCUNet、GRL、DITN、SeemoRe、MoSR、MoESR、DCTLSA 等等 —— 完整最新
 [Spandrel 支持的架构](https://github.com/chaiNNer-org/spandrel#supported-architectures)。
 
 手写回退注册表（`archs2/`，仅在 Spandrel 无法识别模型时使用）：RRDBNet、
-SRVGGCompact、RealCUGAN 2x/3x/4x、CARN（MIT，ECCV 2018）、MSRN（MIT，ECCV 2018）。
+SRVGGCompact、RealCUGAN 2x/3x/4x、CARN（MIT，ECCV 2018）、MSRN（MIT，ECCV 2018）、EDSR 与 MDSR（MIT，CVPRW 2017）。
 
 受限制/非商业许可证的架构可通过独立的 `spandrel_extra_arches` 包获取 ——
 在将其用于个人/非商业用途之外的场景前，请务必阅读

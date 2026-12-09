@@ -132,15 +132,30 @@ Transcribed into `realesrgan/archs2/msrn_arch.py` (including the official
 names. Covers the x2/x3/x4 DIV2K releases; feature width and block count are
 inferred from the checkpoint itself.
 
+**EDSR - Enhanced Deep Residual Network / MDSR - Multi-scale Deep
+Super-Resolution**
+Bee Lim, Sanghyun Son, Heewon Kim, Seungjun Nah, Kyoung Mu Lee - "Enhanced
+Deep Residual Networks for Single Image Super-Resolution" (CVPRW 2017)
+https://github.com/sanghyun-son/EDSR-PyTorch
+License: **MIT** (official implementation)
+Transcribed into `realesrgan/archs2/edsr_arch.py` (EDSR plus the shared
+`MeanShift`/`ResBlock`/`Upsampler` helpers) and `realesrgan/archs2/mdsr_arch.py`
+(MDSR), keeping the official module/parameter names. EDSR covers the official
+single-scale releases (edsr_x2/x3/x4, edsr_baseline_x2/x3/x4) and community
+variants trained with the same codebase - feature width, block count, and
+scale are inferred from the checkpoint. MDSR covers the multi-scale releases
+(mdsr, mdsr_baseline): one checkpoint carries all trained scales, selected at
+run time via `set_scale(index)`.
+
 ## This fork's own additions
 
 Written specifically for this fork, not derived from the projects above:
 - `realesrgan/universal_loader.py` - the hybrid loader that tries Spandrel
   first, falls back to `archs2/`, and adds a separate ONNXRuntime path.
 - `realesrgan/archs2/` - a small hand-written fallback registry (RRDBNet,
-  SRVGGCompact, RealCUGAN 2x/3x/4x, plus the CARN and MSRN transcriptions
-  described in their own section above) used only when Spandrel cannot
-  recognize a checkpoint. Layer definitions here follow the reference
+  SRVGGCompact, RealCUGAN 2x/3x/4x, plus the CARN, MSRN, EDSR, and MDSR
+  transcriptions described in their own section above) used only when
+  Spandrel cannot recognize a checkpoint. Layer definitions here follow the reference
   implementations in BasicSR / the official bilibili/ailab RealCUGAN repo
   (credited above) as closely as possible; the RealCUGAN network classes
   are transcribed from the official `upcunet_v3.py` source, keeping only

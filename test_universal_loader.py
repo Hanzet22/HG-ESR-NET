@@ -50,8 +50,9 @@ def check_imports():
 def check_registry():
     print('\n=== 2. archs2/ fallback registry check ===')
     try:
+        from realesrgan.archs2 import realcugan_arch  # noqa: F401
+        from realesrgan.archs2 import carn_arch, edsr_arch, mdsr_arch, msrn_arch, rrdbnet_arch, srvgg_arch  # noqa: F401
         from realesrgan.archs2.registry import ARCH2_REGISTRY
-        from realesrgan.archs2 import rrdbnet_arch, srvgg_arch, realcugan_arch  # noqa: F401
         names = ARCH2_REGISTRY.names()
         if not names:
             print('  FAIL  registry is empty - archs did not self-register')
@@ -103,10 +104,16 @@ def try_load_model(model_path, arch_hint=None):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument('--model_path', type=str, default=None,
-                         help='Optional: path to a .pth/.ckpt/.pt/.safetensors file to actually load and test.')
-    parser.add_argument('--arch', type=str, default=None,
-                         help='Optional arch hint, forwarded to the archs2/ fallback if spandrel misses.')
+    parser.add_argument(
+        '--model_path',
+        type=str,
+        default=None,
+        help='Optional: path to a .pth/.ckpt/.pt/.safetensors file to actually load and test.')
+    parser.add_argument(
+        '--arch',
+        type=str,
+        default=None,
+        help='Optional arch hint, forwarded to the archs2/ fallback if spandrel misses.')
     args = parser.parse_args()
 
     check_imports()
