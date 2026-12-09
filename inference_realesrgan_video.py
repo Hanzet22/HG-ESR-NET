@@ -7,20 +7,36 @@ import os
 import shutil
 import subprocess
 import torch
-from basicsr.archs.rrdbnet_arch import RRDBNet
-from basicsr.utils.download_util import load_file_from_url
 from os import path as osp
 from tqdm import tqdm
 
 from realesrgan import RealESRGANer
-from realesrgan.archs.srvgg_arch import SRVGGNetCompact
+from realesrgan.utils import load_file_from_url
 
 try:
     import ffmpeg
 except ImportError:
-    import pip
-    pip.main(['install', '--user', 'ffmpeg-python'])
-    import ffmpeg
+    raise ImportError('ffmpeg-python is required for video inference but is not installed. '
+                      'Install it with: pip install ffmpeg-python (and make sure the ffmpeg '
+                      'binary itself is on PATH, or pass --ffmpeg_bin).')
+
+
+def _parse_frame_rate(rate):
+    """Safely parse an ffmpeg frame-rate string ('30/1', '29.97', ...) to float.
+
+    Replaces the previous eval() on video metadata: a crafted video file could
+    carry arbitrary code in avg_frame_rate, and eval() would execute it.
+    Returns 0.0 for invalid or non-positive rates instead of crashing or
+    executing.
+    """
+    try:
+        num, _, den = str(rate).partition('/')
+        fps = float(num) / float(den) if den else float(num)
+    except (ValueError, ZeroDivisionError):
+        return 0.0
+    if not np.isfinite(fps) or fps <= 0:
+        return 0.0
+    return fps
 
 
 def get_video_meta_info(video_path):
@@ -28,9 +44,15 @@ def get_video_meta_info(video_path):
     probe = ffmpeg.probe(video_path)
     video_streams = [stream for stream in probe['streams'] if stream['codec_type'] == 'video']
     has_audio = any(stream['codec_type'] == 'audio' for stream in probe['streams'])
+    if not video_streams:
+        raise ValueError(f'No video stream found in {video_path}.')
     ret['width'] = video_streams[0]['width']
     ret['height'] = video_streams[0]['height']
-    ret['fps'] = eval(video_streams[0]['avg_frame_rate'])
+    ret['fps'] = _parse_frame_rate(video_streams[0].get('avg_frame_rate') or video_streams[0].get('r_frame_rate', 24))
+    if ret['fps'] == 0.0:
+        raise ValueError(f'Could not determine a valid frame rate for {video_path} '
+                         f'(avg_frame_rate={video_streams[0].get("avg_frame_rate")!r}). '
+                         f'Pass --fps explicitly to override.')
     ret['audio'] = ffmpeg.input(video_path).audio if has_audio else None
     ret['nb_frames'] = int(video_streams[0]['nb_frames'])
     return ret
@@ -45,12 +67,18 @@ def get_sub_video(args, num_process, process_idx):
     print(f'duration: {duration}, part_time: {part_time}')
     os.makedirs(osp.join(args.output, f'{args.video_name}_inp_tmp_videos'), exist_ok=True)
     out_path = osp.join(args.output, f'{args.video_name}_inp_tmp_videos', f'{process_idx:03d}.mp4')
-    cmd = [
-        args.ffmpeg_bin, f'-i {args.input}', '-ss', f'{part_time * process_idx}',
-        f'-to {part_time * (process_idx + 1)}' if process_idx != num_process - 1 else '', '-async 1', out_path, '-y'
-    ]
+    start_time = part_time * process_idx
+    end_time = part_time * (process_idx + 1)
+    cmd = [args.ffmpeg_bin, '-i', args.input, '-ss', str(start_time)]
+    # only pass -to when it is strictly after -ss (videos shorter than the
+    # worker count give part_time=0, and ffmpeg rejects -to <= -ss)
+    if end_time > start_time and process_idx != num_process - 1:
+        cmd += ['-to', str(end_time)]
+    cmd += ['-async', '1', out_path, '-y']
     print(' '.join(cmd))
-    subprocess.call(' '.join(cmd), shell=True)
+    # list-form, no shell: args.input is user-controlled and must never be
+    # re-parsed by a shell (command injection via crafted filenames)
+    subprocess.call(cmd)
     return out_path
 
 
@@ -109,9 +137,14 @@ class Reader:
         return self.nb_frames
 
     def get_frame_from_stream(self):
-        img_bytes = self.stream_reader.stdout.read(self.width * self.height * 3)  # 3 bytes for one pixel
+        frame_bytes = self.width * self.height * 3  # 3 bytes for one pixel
+        img_bytes = self.stream_reader.stdout.read(frame_bytes)
         if not img_bytes:
             return None
+        if len(img_bytes) != frame_bytes:
+            raise RuntimeError(f'Incomplete frame from the ffmpeg stream: got {len(img_bytes)} bytes, '
+                               f'expected {frame_bytes} ({self.width}x{self.height}x3). The source video '
+                               f'may be truncated or its resolution changed mid-stream.')
         img = np.frombuffer(img_bytes, np.uint8).reshape([self.height, self.width, 3])
         return img
 
@@ -172,34 +205,33 @@ class Writer:
 
 def inference_video(args, video_save_path, device=None, total_workers=1, worker_idx=0):
     # ---------------------- determine models according to model names ---------------------- #
+    # Same official-checkpoint table as inference_realesrgan.py. Models are
+    # loaded through the universal loader (RealESRGANer with model=None),
+    # which auto-detects the architecture - so basicsr is NOT required for
+    # video inference (it was removed as an inference dependency in V1.2,
+    # see README / requirements.txt).
     args.model_name = args.model_name.split('.pth')[0]
-    if args.model_name == 'RealESRGAN_x4plus':  # x4 RRDBNet model
-        model = RRDBNet(num_in_ch=3, num_out_ch=3, num_feat=64, num_block=23, num_grow_ch=32, scale=4)
-        netscale = 4
-        file_url = ['https://github.com/xinntao/Real-ESRGAN/releases/download/v0.1.0/RealESRGAN_x4plus.pth']
-    elif args.model_name == 'RealESRNet_x4plus':  # x4 RRDBNet model
-        model = RRDBNet(num_in_ch=3, num_out_ch=3, num_feat=64, num_block=23, num_grow_ch=32, scale=4)
-        netscale = 4
-        file_url = ['https://github.com/xinntao/Real-ESRGAN/releases/download/v0.1.1/RealESRNet_x4plus.pth']
-    elif args.model_name == 'RealESRGAN_x4plus_anime_6B':  # x4 RRDBNet model with 6 blocks
-        model = RRDBNet(num_in_ch=3, num_out_ch=3, num_feat=64, num_block=6, num_grow_ch=32, scale=4)
-        netscale = 4
-        file_url = ['https://github.com/xinntao/Real-ESRGAN/releases/download/v0.2.2.4/RealESRGAN_x4plus_anime_6B.pth']
-    elif args.model_name == 'RealESRGAN_x2plus':  # x2 RRDBNet model
-        model = RRDBNet(num_in_ch=3, num_out_ch=3, num_feat=64, num_block=23, num_grow_ch=32, scale=2)
-        netscale = 2
-        file_url = ['https://github.com/xinntao/Real-ESRGAN/releases/download/v0.2.1/RealESRGAN_x2plus.pth']
-    elif args.model_name == 'realesr-animevideov3':  # x4 VGG-style model (XS size)
-        model = SRVGGNetCompact(num_in_ch=3, num_out_ch=3, num_feat=64, num_conv=16, upscale=4, act_type='prelu')
-        netscale = 4
-        file_url = ['https://github.com/xinntao/Real-ESRGAN/releases/download/v0.2.5.0/realesr-animevideov3.pth']
-    elif args.model_name == 'realesr-general-x4v3':  # x4 VGG-style model (S size)
-        model = SRVGGNetCompact(num_in_ch=3, num_out_ch=3, num_feat=64, num_conv=32, upscale=4, act_type='prelu')
-        netscale = 4
-        file_url = [
+    _OFFICIAL_MODELS = {
+        'RealESRGAN_x4plus':
+        (4, ['https://github.com/xinntao/Real-ESRGAN/releases/download/v0.1.0/RealESRGAN_x4plus.pth']),
+        'RealESRNet_x4plus':
+        (4, ['https://github.com/xinntao/Real-ESRGAN/releases/download/v0.1.1/RealESRNet_x4plus.pth']),
+        'RealESRGAN_x4plus_anime_6B':
+        (4, ['https://github.com/xinntao/Real-ESRGAN/releases/download/v0.2.2.4/RealESRGAN_x4plus_anime_6B.pth']),
+        'RealESRGAN_x2plus':
+        (2, ['https://github.com/xinntao/Real-ESRGAN/releases/download/v0.2.1/RealESRGAN_x2plus.pth']),
+        'realesr-animevideov3':
+        (4, ['https://github.com/xinntao/Real-ESRGAN/releases/download/v0.2.5.0/realesr-animevideov3.pth']),
+        'realesr-general-x4v3': (4, [
             'https://github.com/xinntao/Real-ESRGAN/releases/download/v0.2.5.0/realesr-general-wdn-x4v3.pth',
             'https://github.com/xinntao/Real-ESRGAN/releases/download/v0.2.5.0/realesr-general-x4v3.pth'
-        ]
+        ]),
+    }
+    if args.model_name not in _OFFICIAL_MODELS:
+        raise ValueError(f'Unknown --model_name "{args.model_name}". Supported: {", ".join(_OFFICIAL_MODELS.keys())}. '
+                         f'For any other model, use the image pipeline (inference_realesrgan.py --model_path).')
+    netscale, file_url = _OFFICIAL_MODELS[args.model_name]
+    model = None  # universal loader: arch auto-detected from the checkpoint
 
     # ---------------------- determine model paths ---------------------- #
     model_path = os.path.join('weights', args.model_name + '.pth')
@@ -236,7 +268,11 @@ def inference_video(args, video_save_path, device=None, total_workers=1, worker_
         args.face_enhance = False
 
     if args.face_enhance:  # Use GFPGAN for face enhancement
-        from gfpgan import GFPGANer
+        try:
+            from gfpgan import GFPGANer
+        except ImportError:
+            raise ImportError('--face_enhance requires the gfpgan package, which is not installed. '
+                              'Install it with: pip install gfpgan facexlib.')
         face_enhancer = GFPGANer(
             model_path='https://github.com/TencentARC/GFPGAN/releases/download/v1.3.0/GFPGANv1.3.pth',
             upscale=args.outscale,
@@ -269,7 +305,8 @@ def inference_video(args, video_save_path, device=None, total_workers=1, worker_
         else:
             writer.write_frame(output)
 
-        torch.cuda.synchronize(device)
+        if torch.cuda.is_available():
+            torch.cuda.synchronize(device)
         pbar.update(1)
 
     reader.close()
@@ -283,11 +320,18 @@ def run(args):
     if args.extract_frame_first:
         tmp_frames_folder = osp.join(args.output, f'{args.video_name}_inp_tmp_frames')
         os.makedirs(tmp_frames_folder, exist_ok=True)
-        os.system(f'ffmpeg -i {args.input} -qscale:v 1 -qmin 1 -qmax 1 -vsync 0  {tmp_frames_folder}/frame%08d.png')
+        cmd = [
+            args.ffmpeg_bin, '-i', args.input, '-qscale:v', '1', '-qmin', '1', '-qmax', '1', '-vsync', '0',
+            osp.join(tmp_frames_folder, 'frame%08d.png')
+        ]
+        print(' '.join(cmd))
+        subprocess.call(cmd)
         args.input = tmp_frames_folder
 
     num_gpus = torch.cuda.device_count()
-    num_process = num_gpus * args.num_process_per_gpu
+    # CPU-only machines report 0 GPUs - clamp to a single worker instead of
+    # crashing on Pool(0) / modulo-by-zero below.
+    num_process = max(1, num_gpus * args.num_process_per_gpu)
     if num_process == 1:
         inference_video(args, video_save_path)
         return
@@ -298,9 +342,10 @@ def run(args):
     pbar = tqdm(total=num_process, unit='sub_video', desc='inference')
     for i in range(num_process):
         sub_video_save_path = osp.join(args.output, f'{args.video_name}_out_tmp_videos', f'{i:03d}.mp4')
+        worker_device = torch.device(f'cuda:{i % num_gpus}') if num_gpus > 0 else None
         pool.apply_async(
             inference_video,
-            args=(args, sub_video_save_path, torch.device(i % num_gpus), num_process, i),
+            args=(args, sub_video_save_path, worker_device, num_process, i),
             callback=lambda arg: pbar.update(1))
     pool.close()
     pool.join()
@@ -381,7 +426,9 @@ def main():
 
     if is_video and args.input.endswith('.flv'):
         mp4_path = args.input.replace('.flv', '.mp4')
-        os.system(f'ffmpeg -i {args.input} -codec copy {mp4_path}')
+        cmd = [args.ffmpeg_bin, '-i', args.input, '-codec', 'copy', mp4_path]
+        print(' '.join(cmd))
+        subprocess.call(cmd)
         args.input = mp4_path
 
     if args.extract_frame_first and not is_video:

@@ -32,10 +32,10 @@ def _gdrive_file_id(url: str):
     """Extract the file ID from any common Google Drive share-link shape.
     Returns None if `url` doesn't look like a Google Drive link at all."""
     patterns = [
-        r'drive\.google\.com/file/d/([a-zA-Z0-9_-]+)',      # .../file/d/<id>/view
-        r'drive\.google\.com/open\?id=([a-zA-Z0-9_-]+)',    # .../open?id=<id>
-        r'drive\.google\.com/uc\?id=([a-zA-Z0-9_-]+)',      # already a direct-ish link
-        r'[?&]id=([a-zA-Z0-9_-]+)',                          # any other ...?id=<id> variant
+        r'drive\.google\.com/file/d/([a-zA-Z0-9_-]+)',  # .../file/d/<id>/view
+        r'drive\.google\.com/open\?id=([a-zA-Z0-9_-]+)',  # .../open?id=<id>
+        r'drive\.google\.com/uc\?id=([a-zA-Z0-9_-]+)',  # already a direct-ish link
+        r'[?&]id=([a-zA-Z0-9_-]+)',  # any other ...?id=<id> variant
     ]
     for pattern in patterns:
         m = re.search(pattern, url)
@@ -56,11 +56,9 @@ def normalize_model_url(url: str) -> str:
     if 'drive.google.com' in url:
         file_id = _gdrive_file_id(url)
         if file_id is None:
-            raise ModelURLError(
-                f'This looks like a Google Drive link but no file ID could be extracted: {url}\n'
-                'Expected a link shaped like https://drive.google.com/file/d/<ID>/view?usp=sharing '
-                'or https://drive.google.com/open?id=<ID>.'
-            )
+            raise ModelURLError(f'This looks like a Google Drive link but no file ID could be extracted: {url}\n'
+                                'Expected a link shaped like https://drive.google.com/file/d/<ID>/view?usp=sharing '
+                                'or https://drive.google.com/open?id=<ID>.')
         direct = f'https://drive.google.com/uc?export=download&id={file_id}'
         logger.info(f'[model_url] Normalized Google Drive link -> {direct}')
         return direct
@@ -79,6 +77,26 @@ def _cache_filename(url: str, file_id: str = None) -> str:
     else:
         base = hashlib.sha256(url.encode('utf-8')).hexdigest()[:16]
     return base  # extension is unknown until headers/content are seen; appended by the downloader
+
+
+def _sniff_checkpoint_extension(path: str) -> str:
+    """Infer the checkpoint format from the file's magic bytes, not its name.
+
+    universal_loader dispatches on the file extension, and download URLs often
+    carry no useful filename (Google Drive serves everything as 'download'),
+    so the extension has to come from the content itself:
+      - ONNX protobuf: 'ONNX' magic at byte offset 4
+      - safetensors: 8-byte little-endian header length, then '{' (JSON)
+      - anything else (torch zip or legacy pickle .pth/.ckpt): '.pth',
+        which torch.load handles for both shapes
+    """
+    with open(path, 'rb') as f:
+        header = f.read(16)
+    if len(header) >= 8 and header[4:8] == b'ONNX':
+        return '.onnx'
+    if len(header) >= 9 and header[8:9] == b'{':
+        return '.safetensors'
+    return '.pth'
 
 
 def resolve_model_url(url: str, root_dir: str, cache: bool = True) -> str:
@@ -118,17 +136,19 @@ def resolve_model_url(url: str, root_dir: str, cache: bool = True) -> str:
                 return path
 
     logger.info(f'[model_url] Downloading model from {direct_url} ...')
-    downloaded_path = load_file_from_url(
-        url=direct_url, model_dir=cache_dir, progress=True, file_name=None)
+    # Always download under the deterministic cache name, never the URL's own
+    # basename: two different URLs can share a basename (e.g. Drive serves
+    # every file as 'download'; or .../get?id=1 vs .../get?id=2), and
+    # load_file_from_url skips downloading when its destination exists - so
+    # URL-based names would silently serve the WRONG cached model.
+    downloaded_path = load_file_from_url(url=direct_url, model_dir=cache_dir, progress=True, file_name=base_name)
 
-    # Google Drive's uc?export=download endpoint often serves the file
-    # without a useful Content-Disposition filename hint, so the downloaded
-    # file may not carry the right extension for universal_loader's
-    # extension-based dispatch (.pth/.safetensors/.onnx/.ckpt). Rename it to
-    # our deterministic cache name + whatever extension we can infer.
-    if file_id:
-        ext = os.path.splitext(downloaded_path)[1] or '.pth'
-        target = os.path.join(cache_dir, base_name + ext)
+    # The cache name carries no extension, and universal_loader dispatches on
+    # the extension (.pth/.safetensors/.onnx/.ckpt) - so append the extension
+    # inferred from the file's magic bytes.
+    ext = os.path.splitext(downloaded_path)[1]
+    if ext not in ('.pth', '.pt', '.ckpt', '.safetensors', '.onnx'):
+        target = os.path.join(cache_dir, base_name + _sniff_checkpoint_extension(downloaded_path))
         if downloaded_path != target:
             os.replace(downloaded_path, target)
             downloaded_path = target

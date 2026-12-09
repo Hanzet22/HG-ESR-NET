@@ -28,6 +28,7 @@ except ImportError:
             download_url_to_file(url, dest, progress=progress)
         return dest
 
+
 ROOT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
@@ -86,7 +87,7 @@ class RealESRGANer():
 
         # resolve model_path (download if it's a URL) before either load path below
         def _resolve(path):
-            if path.startswith('https://'):
+            if path.startswith(('https://', 'http://')):
                 return load_file_from_url(
                     url=path, model_dir=os.path.join(ROOT_DIR, 'weights'), progress=True, file_name=None)
             return path
@@ -138,10 +139,8 @@ class RealESRGANer():
 
             if scale is None:
                 if meta.get('scale') is None:
-                    raise ValueError(
-                        f'Could not infer scale from checkpoint (backend={meta.get("backend")}, '
-                        f'arch={meta.get("arch")}). Pass scale= explicitly.'
-                    )
+                    raise ValueError(f'Could not infer scale from checkpoint (backend={meta.get("backend")}, '
+                                     f'arch={meta.get("arch")}). Pass scale= explicitly.')
                 self.scale = meta['scale']
             else:
                 self.scale = scale
@@ -279,29 +278,23 @@ class RealESRGANer():
                 raise  # not an OOM - a real bug, don't swallow it into the retry path
             torch.cuda.empty_cache()
             if _depth >= self._MAX_OOM_RETRY_DEPTH:
-                raise RuntimeError(
-                    f'CUDA out of memory after {_depth} automatic retries at reduced sub-tile '
-                    f'size. This tile still does not fit in available VRAM even at the smallest '
-                    f'retry size. Reduce --tile further, use --fp32 off (fp16) if not already, '
-                    f'or use a GPU/runtime with more VRAM. Original error: {error}'
-                ) from error
+                raise RuntimeError(f'CUDA out of memory after {_depth} automatic retries at reduced sub-tile '
+                                   f'size. This tile still does not fit in available VRAM even at the smallest '
+                                   f'retry size. Reduce --tile further, use --fp32 off (fp16) if not already, '
+                                   f'or use a GPU/runtime with more VRAM. Original error: {error}') from error
 
             _, _, h, w = input_tile.shape
             if h <= 32 or w <= 32:
                 # Too small to usefully quarter further - fail clearly rather
                 # than loop toward a degenerate 0-size tensor.
-                raise RuntimeError(
-                    f'CUDA out of memory on a tile already reduced to {h}x{w} pixels - cannot '
-                    f'reduce further. This model/precision combination does not fit in available '
-                    f'VRAM even at minimal tile size. Original error: {error}'
-                ) from error
+                raise RuntimeError(f'CUDA out of memory on a tile already reduced to {h}x{w} pixels - cannot '
+                                   f'reduce further. This model/precision combination does not fit in available '
+                                   f'VRAM even at minimal tile size. Original error: {error}') from error
 
-            logger.warning(
-                f'[tile_process] CUDA OOM on a {h}x{w} tile (retry {_depth + 1}/'
-                f'{self._MAX_OOM_RETRY_DEPTH}) - splitting into quadrants and retrying. '
-                f'This will be slower for this tile; consider lowering --tile to avoid '
-                f'triggering this automatically next time.'
-            )
+            logger.warning(f'[tile_process] CUDA OOM on a {h}x{w} tile (retry {_depth + 1}/'
+                           f'{self._MAX_OOM_RETRY_DEPTH}) - splitting into quadrants and retrying. '
+                           f'This will be slower for this tile; consider lowering --tile to avoid '
+                           f'triggering this automatically next time.')
             mid_h, mid_w = h // 2, w // 2
             quadrants_in = [
                 input_tile[:, :, :mid_h, :mid_w],

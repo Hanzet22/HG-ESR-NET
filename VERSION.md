@@ -9,6 +9,60 @@ attribution specifics.
 
 ---
 
+## V1.3.1
+
+**Security**
+- `inference_realesrgan_video.py`: replaced `eval()` on the video's
+  `avg_frame_rate` metadata with a safe fraction parser. A crafted video
+  file could carry arbitrary Python in that metadata field, and `eval()`
+  executed it (arbitrary code execution from an input file).
+- `inference_realesrgan_video.py`: removed all `shell=True` / `os.system`
+  ffmpeg invocations (sub-video splitting, frame extraction, .flv
+  conversion). Filenames are user-controlled input and were previously
+  re-parsed by a shell - a filename containing shell metacharacters could
+  execute arbitrary commands. All ffmpeg calls are now list-form
+  `subprocess.call` with no shell involved.
+- `inference_realesrgan_video.py`: no longer runs `pip install` as an import
+  side-effect when `ffmpeg-python` is missing - it raises a clear error
+  instead (auto-installing packages on import is a supply-chain risk and
+  breaks in sandboxes/offline environments).
+- `model_url.py`: cache filenames are now the deterministic URL hash for
+  ALL downloads, not just Google Drive. Previously, two different URLs
+  sharing a basename (e.g. Drive serves every file as `download`, or
+  `.../get?id=1` vs `.../get?id=2`) collided in `weights/from_url/` and the
+  loader silently served the WRONG cached model. Extensions are now inferred
+  from the file's magic bytes (ONNX / safetensors / torch) instead of the
+  URL, so `.safetensors` downloads are no longer misnamed `.pth`.
+- `SECURITY.md`: replaced the upstream template with the project's actual
+  policy (supported versions, private vulnerability reporting, and an honest
+  list of security-relevant behaviors: untrusted checkpoints, URL downloads,
+  no telemetry).
+
+**Fixed**
+- `inference_realesrgan_video.py` no longer imports `basicsr` - it uses the
+  universal loader like the image pipeline, matching the documented V1.2
+  behavior (basicsr is an optional `train` extra, not an inference
+  dependency). The video script was broken on a plain inference install.
+- `inference_realesrgan_video.py`: `torch.cuda.synchronize()` is guarded so
+  CPU-only runs do not crash; truncated ffmpeg frame reads now fail with a
+  clear error instead of a confusing reshape error; GFPGAN import failure
+  reports install instructions; unknown `--model_name` fails with a clear
+  message instead of an `UnboundLocalError`.
+- `inference_realesrgan_video.py`: multi-GPU worker count is clamped to at
+  least 1 - on CPU-only machines `num_gpus * num_process_per_gpu` was 0 and
+  `multiprocessing.Pool(0)` crashed video inference entirely (found by an
+  end-to-end CPU test run). Sub-video splitting also no longer passes
+  `-to` timestamps at/before `-ss` when a video is shorter than the worker
+  count (ffmpeg rejected the command).
+- `cog_predict.py`: unknown version raises a clear error (previously
+  `AttributeError` on an unset upsampler), and a failed prediction no longer
+  raises `UnboundLocalError` on the return path.
+- `realesrgan/utils.py`: `model_path` given as an `http://` URL is now
+  downloaded too (previously only `https://` was recognized and an http URL
+  was treated as a local file path).
+
+---
+
 ## V1.2
 
 **Added**
