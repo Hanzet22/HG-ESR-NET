@@ -13,7 +13,7 @@
 
 [![License](https://img.shields.io/github/license/Hanzet22/HG-ESR-NET.svg)](LICENSE)
 [![Python](https://img.shields.io/badge/python-3.10%20%7C%203.11%20%7C%203.12%20%7C%203.13%20%7C%203.14-blue.svg)](#-dependencies-and-installation)
-[![Version](https://img.shields.io/badge/version-1.3.7-orange.svg)](VERSION.md)
+[![Version](https://img.shields.io/badge/version-1.3.9-orange.svg)](VERSION.md)
 [![Open issue](https://img.shields.io/github/issues/Hanzet22/HG-ESR-NET)](https://github.com/Hanzet22/HG-ESR-NET/issues)
 [![Closed issue](https://img.shields.io/github/issues-closed/Hanzet22/HG-ESR-NET)](https://github.com/Hanzet22/HG-ESR-NET/issues)
 
@@ -111,6 +111,9 @@ python test_universal_loader.py --model_path weights/your_model.pth
 ```bash
 python inference_realesrgan.py -i inputs/ --model_path weights/your_model.pth -o results/
 ```
+
+The repo does not bundle any demo images - put your own photos into
+`inputs/` (the folder is gitignored) or point `-i` at any path you like.
 
 Architecture and scale are auto-detected. If detection is ambiguous, force
 it manually:

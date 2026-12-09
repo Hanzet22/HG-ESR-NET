@@ -9,6 +9,21 @@ attribution specifics.
 
 ---
 
+## V1.3.9
+
+**Changed**
+- Removed the 9 bundled Real-ESRGAN demo images from `inputs/` (00003.png,
+  00017_gray.png, 0014.jpg, 0030.jpg, ADE_val_00000114.jpg, OST_009.png,
+  children-alpha.png, tree_alpha_16bit.png, wolf_gray.jpg) so the folder is
+  yours to fill: drop any photos in and run `-i inputs/`. `inputs/` is now
+  gitignored (like `weights/` and `results/`), so personal images never show
+  up in `git status` or risk being committed.
+- READMEs (EN/ID/CN) note that the repo no longer bundles demo images, and
+  the example command in `cog_predict.py` no longer references a deleted
+  demo file.
+
+---
+
 ## V1.3.7
 
 **Added**

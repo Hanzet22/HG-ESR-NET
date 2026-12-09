@@ -12,7 +12,7 @@
 
 [![License](https://img.shields.io/github/license/Hanzet22/HG-ESR-NET.svg)](LICENSE)
 [![Python](https://img.shields.io/badge/python-3.10%20%7C%203.11%20%7C%203.12%20%7C%203.13%20%7C%203.14-blue.svg)](#-依赖与安装)
-[![Version](https://img.shields.io/badge/version-1.3.7-orange.svg)](VERSION.md)
+[![Version](https://img.shields.io/badge/version-1.3.9-orange.svg)](VERSION.md)
 [![Open issue](https://img.shields.io/github/issues/Hanzet22/HG-ESR-NET)](https://github.com/Hanzet22/HG-ESR-NET/issues)
 [![Closed issue](https://img.shields.io/github/issues-closed/Hanzet22/HG-ESR-NET)](https://github.com/Hanzet22/HG-ESR-NET/issues)
 
@@ -98,6 +98,9 @@ python test_universal_loader.py --model_path weights/your_model.pth
 ```bash
 python inference_realesrgan.py -i inputs/ --model_path weights/your_model.pth -o results/
 ```
+
+仓库不再附带示例图片 - 请把你自己的照片放进 `inputs/`（该目录已被 gitignore），
+或将 `-i` 指向任意路径。
 
 架构和放大倍数会自动检测。如果检测结果不明确，可手动指定：
 
