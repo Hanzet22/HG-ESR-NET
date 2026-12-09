@@ -9,6 +9,34 @@ attribution specifics.
 
 ---
 
+## V1.3
+
+**Fixed**
+- `gpu_id=0` (the first GPU) was silently ignored because of a truthiness
+  check in `RealESRGANer.__init__` - multi-GPU users selecting GPU 0 got the
+  default device instead. The check now uses `gpu_id is not None`.
+- The universal-loader dni path (two-checkpoint weight interpolation, e.g.
+  `realesr-general-x4v3` + its WDN variant) loaded the second checkpoint
+  twice - the first load was built and immediately discarded, doubling load
+  time and peak memory for large models. It now loads the second checkpoint
+  exactly once, and fails with a clear error message when the two
+  checkpoints do not share identical state_dict keys/shapes instead of
+  crashing with a bare `KeyError`.
+- `dni()` now uses `weights_only=True` first (with a loud fallback warning),
+  consistent with the rest of the loader - untrusted checkpoints are no
+  longer fully unpickled by default on the legacy explicit-arch path.
+- `--face_enhance` without `gfpgan` installed now exits with a clear,
+  actionable message instead of a raw `ModuleNotFoundError` traceback.
+
+**Changed**
+- `torch>=2.4.0` / `torchvision>=0.19.0` minimums - first releases with
+  NumPy 2.x wheel support, so a fresh install can no longer mix a NumPy 2.x
+  wheel with a torch build compiled against NumPy 1.x.
+- `spandrel>=0.4.2`, `safetensors>=0.4.5` minimums refreshed to current
+  stable releases.
+
+---
+
 ## V1.2
 
 **Added**
