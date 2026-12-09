@@ -9,6 +9,30 @@ attribution specifics.
 
 ---
 
+## V1.3.7
+
+**Added**
+- A Python 3.10-3.14 test matrix (`.github/workflows/tests.yml`) that runs on
+  every push to / pull request against `main` (and on demand via
+  `workflow_dispatch`), keeping the cross-version support claim continuously
+  verified instead of relying on one-off manual checks:
+  - Installs CPU-only torch/torchvision wheels for speed, then the remaining
+    `requirements.txt`.
+  - Downloads one real OpenModelDB checkpoint - **8x-BoyMeBob-Redux** (an 8x
+    ESRGAN+ model by Joey, 64nf/23nb) - via the new dependency-free
+    `scripts/fetch_test_model.py`, which resolves the pCloud share link and
+    verifies the file's SHA-256 against OpenModelDB's published metadata; the
+    model is cached between runs and never committed (CC-BY-NC-SA-4.0, not
+    redistributable).
+  - Runs `test_universal_loader.py` (environment + archs2 registry), the same
+    script against the real model (auto-detect + build + dummy forward), and
+    one end-to-end `inference_realesrgan.py` run over a generated 64x96 input,
+    asserting the upscaled output PNG exists.
+- Ignore `weights/`, `inputs/`, and `results/` in `.gitignore` so test
+  artifacts can never be committed by accident.
+
+---
+
 ## V1.3.6
 
 **Fixed**

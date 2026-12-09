@@ -1,0 +1,67 @@
+# Real-model smoke tests across every supported Python version.
+#
+# Installs CPU-only torch builds to keep runs fast, downloads one real
+# OpenModelDB checkpoint (8x-BoyMeBob-Redux, an 8x ESRGAN+ model, fetched and
+# SHA-256-verified by scripts/fetch_test_model.py - never committed, see its
+# license note), and exercises the full path: environment checks, the
+# archs2/ fallback registry, universal loading of the real checkpoint, and
+# one end-to-end inference run through inference_realesrgan.py.
+name: Tests
+
+on:
+  push:
+    branches: [ 'main' ]
+  pull_request:
+    branches: [ 'main' ]
+  workflow_dispatch:
+
+jobs:
+  test:
+    name: Test (Python ${{ matrix.python-version }})
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: [ '3.10', '3.11', '3.12', '3.13', '3.14' ]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v6
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Cache the test model
+        uses: actions/cache@v4
+        with:
+          path: weights/test-models
+          key: test-model-8x-BoyMeBob-Redux-8631be6b
+
+      - name: Download the test model (8x-BoyMeBob-Redux, sha256-verified)
+        run: python scripts/fetch_test_model.py
+
+      - name: Install CPU builds of torch and torchvision
+        run: |
+          python -m pip install --upgrade pip
+          pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
+
+      - name: Install the package and remaining dependencies
+        run: |
+          pip install -r requirements.txt
+          pip install -e .
+
+      - name: Environment checks and archs2 registry
+        run: python test_universal_loader.py
+
+      - name: Load test with the real model
+        run: python test_universal_loader.py --model_path weights/test-models/8x-BoyMeBob-Redux.pth
+
+      - name: End-to-end inference smoke test
+        run: |
+          python -c "import numpy as np; from PIL import Image; rng = np.random.default_rng(0); Image.fromarray(rng.integers(0, 256, (64, 96, 3)).astype('uint8')).save('inputs/test.png')"
+          python inference_realesrgan.py --model_path weights/test-models/8x-BoyMeBob-Redux.pth -i inputs -o results --outscale 8
+          test -f results/test_out.png
+          echo "Inference output written to results/test_out.png"
