@@ -90,13 +90,14 @@ def main():
         '--arch',
         type=str,
         default=None,
-        help=(
-            'Optional architecture hint/override, used only if --model_path is given AND '
-            'spandrel cannot auto-detect the architecture (falls back to the archs2/ '
-            'registry: rrdbnet | srvgg_compact | realcugan | carn | msrn | edsr | mdsr). Run with --list_archs to see '
-            'all archs2/ fallback names. For the 25+ architectures spandrel supports '
-            'natively (SPAN, OmniSR, SAFMN, HAT, DAT, SwinIR, etc.), this is not needed - '
-            'spandrel detects them automatically.'))
+        help=('Optional architecture hint/override, used only if --model_path is given AND '
+              'spandrel cannot auto-detect the architecture (falls back to the archs2/ '
+              'registry: rrdbnet | srvgg_compact | realcugan | carn | msrn | edsr | mdsr | srcnn | fsrcnn | espcn | '
+              'vdsr | drrn | lapsrn | rdn | ddbpn | ecbsr | srfbn | metasr | rfdn | imdn | wdsr | drln). Run with '
+              '--list_archs to see '
+              'all archs2/ fallback names. For the 25+ architectures spandrel supports '
+              'natively (SPAN, OmniSR, SAFMN, HAT, DAT, SwinIR, etc.), this is not needed - '
+              'spandrel detects them automatically.'))
     parser.add_argument(
         '--scale',
         type=int,
@@ -145,8 +146,28 @@ def main():
     logger = logging.getLogger('realesrgan.cli')
 
     if args.list_archs:
+        from realesrgan.archs2 import carn_arch  # noqa: F401
+        from realesrgan.archs2 import ddbpn_arch  # noqa: F401
+        from realesrgan.archs2 import drln_arch  # noqa: F401
+        from realesrgan.archs2 import drrn_arch  # noqa: F401
+        from realesrgan.archs2 import ecbsr_arch  # noqa: F401
+        from realesrgan.archs2 import edsr_arch  # noqa: F401
+        from realesrgan.archs2 import espcn_arch  # noqa: F401
+        from realesrgan.archs2 import fsrcnn_arch  # noqa: F401
+        from realesrgan.archs2 import imdn_arch  # noqa: F401
+        from realesrgan.archs2 import lapsrn_arch  # noqa: F401
+        from realesrgan.archs2 import mdsr_arch  # noqa: F401
+        from realesrgan.archs2 import metasr_arch  # noqa: F401
+        from realesrgan.archs2 import msrn_arch  # noqa: F401
+        from realesrgan.archs2 import rdn_arch  # noqa: F401
         from realesrgan.archs2 import realcugan_arch  # noqa: F401
-        from realesrgan.archs2 import carn_arch, edsr_arch, mdsr_arch, msrn_arch, rrdbnet_arch, srvgg_arch  # noqa: F401
+        from realesrgan.archs2 import rfdn_arch  # noqa: F401
+        from realesrgan.archs2 import rrdbnet_arch  # noqa: F401
+        from realesrgan.archs2 import srcnn_arch  # noqa: F401
+        from realesrgan.archs2 import srfbn_arch  # noqa: F401
+        from realesrgan.archs2 import srvgg_arch  # noqa: F401
+        from realesrgan.archs2 import vdsr_arch  # noqa: F401
+        from realesrgan.archs2 import wdsr_arch  # noqa: F401
         from realesrgan.archs2.registry import ARCH2_REGISTRY
         print('archs2/ fallback registry (used only when spandrel does not recognize a checkpoint):')
         for name in ARCH2_REGISTRY.names():

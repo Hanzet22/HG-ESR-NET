@@ -13,7 +13,7 @@
 
 [![License](https://img.shields.io/github/license/Hanzet22/HG-ESR-NET.svg)](LICENSE)
 [![Python](https://img.shields.io/badge/python-3.11%20%7C%203.12%20%7C%203.13-blue.svg)](#-dependencies-and-installation)
-[![Version](https://img.shields.io/badge/version-1.3.3-orange.svg)](VERSION.md)
+[![Version](https://img.shields.io/badge/version-1.3.4-orange.svg)](VERSION.md)
 [![Open issue](https://img.shields.io/github/issues/Hanzet22/HG-ESR-NET)](https://github.com/Hanzet22/HG-ESR-NET/issues)
 [![Closed issue](https://img.shields.io/github/issues-closed/Hanzet22/HG-ESR-NET)](https://github.com/Hanzet22/HG-ESR-NET/issues)
 
@@ -38,7 +38,8 @@ OmniSR, SwinIR, HAT, DAT, RealCUGAN, and everything else it supports.
   first (25+ architectures, auto hyperparameter inference from the raw
   state_dict), falls back to a hand-written `archs2/` registry
   (RRDBNet, SRVGGCompact, RealCUGAN 2x/3x/4x, CARN, MSRN, EDSR,
-  MDSR) for anything
+  MDSR, SRCNN, FSRCNN, ESPCN, VDSR, DRRN, LapSRN, RDN, DDBPN, ECBSR,
+  SRFBN, MetaSR, RFDN, IMDN, WDSR, DRLN) for anything
   Spandrel doesn't recognize.
 - **`--model_path` + `--arch`** - load *any* checkpoint directly, with an
   optional architecture hint for edge cases. No more hand-editing the
@@ -196,7 +197,9 @@ for the current full list.
 
 Hand-written fallback (`archs2/`, used only if Spandrel doesn't recognize a
 checkpoint): RRDBNet, SRVGGCompact, RealCUGAN 2x/3x/4x, CARN (MIT, ECCV 2018),
-MSRN (MIT, ECCV 2018), EDSR and MDSR (MIT, CVPRW 2017).
+MSRN (MIT, ECCV 2018), EDSR and MDSR (MIT, CVPRW 2017), SRCNN, FSRCNN, ESPCN
+(Apache-2.0), VDSR, RDN, DDBPN (MIT), LapSRN (Apache-2.0), DRRN, ECBSR,
+SRFBN, RFDN, IMDN, WDSR, DRLN (MIT), MetaSR (Apache-2.0).
 
 Architectures under restrictive/non-commercial licenses are available via
 the separate `spandrel_extra_arches` package - see the licensing note in

@@ -9,6 +9,54 @@ attribution specifics.
 
 ---
 
+## V1.3.4
+
+**Added**
+- Fifteen more model types in the `archs2/` fallback registry (all absent from
+  spandrel 0.4.2), each transcribed from a permissively-licensed
+  implementation with identical parameter names so released checkpoints load
+  with strict key matching:
+  - **SRCNN** (ECCV 2014) and **ESPCN** (CVPR 2016), from the
+    Lornatang/SRCNN-PyTorch and Lornatang/ESPCN-PyTorch implementations
+    (Apache-2.0; the original repos are unlicensed).
+  - **FSRCNN** (ECCV 2016), from Lornatang/FSRCNN-PyTorch (Apache-2.0). The
+    deconvolution stride (scale) is not recoverable from a checkpoint and
+    defaults to 4.
+  - **VDSR** (CVPR 2016), **RDN** (CVPR 2018), and **DDBPN** (CVPR 2018),
+    from the official sanghyun-son/EDSR-PyTorch model files (MIT).
+  - **DRRN** (CVPR 2017), from jt827859032/DRRN-pytorch (MIT).
+  - **LapSRN** (CVPR 2017), from Lornatang/LapSRN-PyTorch (Apache-2.0, copy
+    of the MIT original); returns the highest-resolution pyramid output and
+    infers x2/x4/x8 from the number of levels present.
+  - **ECBSR** (ACM MM 2021), from the official xindongzhang/ECBSR
+    (Apache-2.0); eval-mode inference uses the official branch
+    re-parameterization.
+  - **SRFBN** (CVPR 2019), from the official Paper99/SRFBN_CVPR19 (MIT); the
+    official `.cuda()` hardcode is replaced with device-aware allocation and
+    only the final feedback step is returned.
+  - **MetaSR** (CVPR 2019), from Lornatang/MetaSR-PyTorch (Apache-2.0);
+    builds the weight-prediction pos_matrix internally (default x4, integer
+    magnifications).
+  - **RFDN** (ECCV 2020 Workshops), from the official njulj/RFDN (MIT).
+  - **IMDN** (ACM MM 2019), from the official author's ofsoundof/IMDN (MIT;
+    the better-known Zheng222 mirror is unlicensed).
+  - **WDSR** (ECCV 2018), from ychfan/wdsr (MIT); `weight_norm` is re-applied
+    at build time so the weight_g/weight_v decomposition loads strictly.
+  - **DRLN** (2019), from the official saeed-anwar/DRLN (MIT), reusing the
+    identical CARN helper blocks.
+- All fifteen auto-detect from state_dict signatures (each name also works as
+  a manual `--arch` override), are listed by `--list_archs`, and are credited
+  with their license in `ATTRIBUTIONS.md`.
+- Full cross-detection coverage: every new arch scores 1.0 on its own
+  synthetic checkpoints and 0.0 on all other registered archs, including
+  `params_ema`-wrapped and `module.`-prefixed variants.
+
+**Deliberately excluded** (still unlicensed upstream): MemNet, the
+Zheng222/IMDN mirror, yjn870/FSRCNN-pytorch, leftthomas/ESPCN,
+JiahuiYu/wdsr_ntire2018, A2N, SAFMN.
+
+---
+
 ## V1.3.3
 
 **Added**

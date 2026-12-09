@@ -50,8 +50,28 @@ def check_imports():
 def check_registry():
     print('\n=== 2. archs2/ fallback registry check ===')
     try:
+        from realesrgan.archs2 import carn_arch  # noqa: F401
+        from realesrgan.archs2 import ddbpn_arch  # noqa: F401
+        from realesrgan.archs2 import drln_arch  # noqa: F401
+        from realesrgan.archs2 import drrn_arch  # noqa: F401
+        from realesrgan.archs2 import ecbsr_arch  # noqa: F401
+        from realesrgan.archs2 import edsr_arch  # noqa: F401
+        from realesrgan.archs2 import espcn_arch  # noqa: F401
+        from realesrgan.archs2 import fsrcnn_arch  # noqa: F401
+        from realesrgan.archs2 import imdn_arch  # noqa: F401
+        from realesrgan.archs2 import lapsrn_arch  # noqa: F401
+        from realesrgan.archs2 import mdsr_arch  # noqa: F401
+        from realesrgan.archs2 import metasr_arch  # noqa: F401
+        from realesrgan.archs2 import msrn_arch  # noqa: F401
+        from realesrgan.archs2 import rdn_arch  # noqa: F401
         from realesrgan.archs2 import realcugan_arch  # noqa: F401
-        from realesrgan.archs2 import carn_arch, edsr_arch, mdsr_arch, msrn_arch, rrdbnet_arch, srvgg_arch  # noqa: F401
+        from realesrgan.archs2 import rfdn_arch  # noqa: F401
+        from realesrgan.archs2 import rrdbnet_arch  # noqa: F401
+        from realesrgan.archs2 import srcnn_arch  # noqa: F401
+        from realesrgan.archs2 import srfbn_arch  # noqa: F401
+        from realesrgan.archs2 import srvgg_arch  # noqa: F401
+        from realesrgan.archs2 import vdsr_arch  # noqa: F401
+        from realesrgan.archs2 import wdsr_arch  # noqa: F401
         from realesrgan.archs2.registry import ARCH2_REGISTRY
         names = ARCH2_REGISTRY.names()
         if not names:
