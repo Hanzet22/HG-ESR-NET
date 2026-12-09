@@ -347,3 +347,22 @@ This fork mixes code and dependencies under **different licenses**:
 If you redistribute this fork, keep this file and check the license terms
 of any architecture your users' checkpoints might trigger, particularly if
 `spandrel_extra_arches` is installed.
+
+## Commit authorship note
+
+All machine-assisted commits in this fork's history (V1.3.1 onward) were
+produced by the Vibe coding agent working under the repository owner's
+direction, and carry `Co-authored-by: Hanzet22` in their commit message.
+The V1.3.4 commit ("Add 15 model types to the archs2 fallback registry")
+was written with the default agent identity
+`Vibe Code <vibe@users.noreply.github.com>`. Because
+`username@users.noreply.github.com` emails resolve to the account holding
+that username, GitHub attributes that single commit to the unrelated
+personal account `vibe` - that account holder is not a contributor to this
+project and has no access to it.
+
+The root `.mailmap` maps that identity to the correct agent identity
+(`Vibe Nuage Agent <vibe@mistral.ai>`), so `git log`, `git shortlog`, and
+`git blame` display it correctly. GitHub's web UI commit attribution is
+derived from the raw commit email and would only change through a history
+rewrite of `main`, which is deliberately not done for a cosmetic issue.
