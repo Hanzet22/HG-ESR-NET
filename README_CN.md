@@ -11,8 +11,8 @@
 [English](README.md) | [简体中文](README_CN.md) | [Bahasa Indonesia](README_ID.md)
 
 [![License](https://img.shields.io/github/license/Hanzet22/HG-ESR-NET.svg)](LICENSE)
-[![Python](https://img.shields.io/badge/python-3.11%20%7C%203.12%20%7C%203.13-blue.svg)](#-依赖与安装)
-[![Version](https://img.shields.io/badge/version-1.3.0-orange.svg)](VERSION.md)
+[![Python](https://img.shields.io/badge/python-3.10%20%7C%203.11%20%7C%203.12%20%7C%203.13%20%7C%203.14-blue.svg)](#-依赖与安装)
+[![Version](https://img.shields.io/badge/version-1.3.5-orange.svg)](VERSION.md)
 [![Open issue](https://img.shields.io/github/issues/Hanzet22/HG-ESR-NET)](https://github.com/Hanzet22/HG-ESR-NET/issues)
 [![Closed issue](https://img.shields.io/github/issues-closed/Hanzet22/HG-ESR-NET)](https://github.com/Hanzet22/HG-ESR-NET/issues)
 
@@ -34,11 +34,11 @@
 - **通用模型加载器**（`realesrgan/universal_loader.py`）—— 混合检测机制：
   优先尝试 [Spandrel](https://github.com/chaiNNer-org/spandrel)（25 种以上架构，
   直接从原始 state_dict 自动推断超参数），如果 Spandrel 无法识别，
-  则回退到手写的 `archs2/` 注册表（RRDBNet、SRVGGCompact、RealCUGAN 2x/3x/4x）。
+  则回退到手写的 `archs2/` 注册表（RRDBNet、SRVGGCompact、RealCUGAN 2x/3x/4x、CARN、MSRN、EDSR、MDSR、SRCNN、FSRCNN、ESPCN、VDSR、DRRN、LapSRN、RDN、DDBPN、ECBSR、SRFBN、MetaSR、RFDN、IMDN、WDSR、DRLN）。
 - **`--model_path` + `--arch`** —— 直接加载*任意*模型文件，并可选提供架构提示以处理边缘情况。
   不再需要每次尝试 OpenModelDB 上的新模型时手动修改推理脚本添加新的 `nn.Module`。
-- **`--model_url`** —— 直接通过链接下载模型，而不必先手动下载到本地。
-  Google Drive 分享链接（OpenModelDB/社区模型最常见的分发方式）会自动转换为
+- **`--model_url` / `--dfl`** —— 直接通过链接下载模型，而不必先手动下载到本地。
+  Google Drive、HuggingFace、CivitAI、GitHub/GitLab、OneDrive/SharePoint、MediaFire 分享链接都会自动转换为
   直接下载链接，并缓存在 `weights/from_url/` 目录下以便复用。
 - **`.pth` / `.safetensors` / `.onnx` / `.ckpt`** 开箱即用。ONNX 模型通过独立的
   ONNXRuntime 会话运行（见 `load_onnx_model()`），因为 ONNX 计算图并非 PyTorch
@@ -49,7 +49,7 @@
 - **`--log_level` / `--verbose`** —— 结构化、带时间戳的日志，
   可从安静模式（仅显示错误）调整到完全详细模式（显示每一次架构检测评分、
   缓存命中和重试记录）。
-- **支持 Python 3.11 / 3.12 / 3.13** —— `requirements.txt` 和 `setup.py` 均已更新；
+- **支持 Python 3.10 / 3.11 / 3.12 / 3.13 / 3.14** —— `requirements.txt` 和 `setup.py` 均已更新；
   `basicsr` 不再是推理所需的强制依赖（仅原始训练流程仍需要它，
   现作为可选的 `pip install .[train]` 附加项 —— 详见 [训练文档](docs/Training.md)）。
 - **`test_universal_loader.py`** —— 环境自检脚本：验证你的环境
@@ -64,7 +64,7 @@
 
 ## 🔧 依赖与安装
 
-- Python 3.11、3.12 或 3.13
+- Python 3.10、3.11、3.12、3.13 或 3.14
 - [PyTorch >= 2.2](https://pytorch.org/)（建议使用支持 CUDA 的版本以进行 GPU 推理）
 
 ### 安装
@@ -114,12 +114,23 @@ python inference_realesrgan.py --list_archs
 ### 通过链接使用模型（自动下载）
 
 ```bash
-python inference_realesrgan.py -i inputs/ --model_url "https://drive.google.com/file/d/XXXXX/view?usp=sharing" -o results/
+python inference_realesrgan.py -i inputs/ --dfl "https://drive.google.com/file/d/XXXXX/view?usp=sharing" -o results/
 ```
 
-Google Drive 分享链接会自动转换为直接下载链接。下载后的文件会缓存在
-`weights/from_url/` 目录下，因此使用相同的 `--model_url` 再次运行时会直接复用缓存，
-无需重复下载。
+`--dfl`（*download from link* 的缩写）是 `--model_url` 的简短别名。分享链接会自动
+转换为直接下载链接——不仅支持 Google Drive，还支持：
+
+- **HuggingFace** blob 页面 -> `.../resolve/...`
+- **CivitAI** 模型页面 -> API 下载端点
+  （`https://civitai.com/models/<id>`，支持 `?modelVersionId=` 指定特定版本）
+- **GitHub / GitLab** blob 页面 -> raw 链接
+- **OneDrive / SharePoint / 1drv.ms** 分享链接 -> OneDrive shares API
+- **MediaFire** 文件页面 -> 自动从分享页面提取 `downloadNNN.mediafire.com`
+  直链（文件被删除或有验证码时会给出明确错误）
+
+直接下载链接（GitHub releases、HuggingFace `resolve/` URL、任意 `https://...` 文件）
+无需转换即可使用。下载后的文件会缓存在 `weights/from_url/` 目录下，
+使用相同的 URL 再次运行时会直接复用缓存，无需重复下载。
 
 ### 使用官方 Real-ESRGAN 模型（自动下载）
 
@@ -130,14 +141,14 @@ python inference_realesrgan.py -n RealESRGAN_x4plus -i inputs --face_enhance
 ```console
 用法：python inference_realesrgan.py -n 模型名称 -i 输入路径 -o 输出路径 [选项]...
   或：python inference_realesrgan.py --model_path 路径 -i 输入路径 -o 输出路径 [选项]...
-  或：python inference_realesrgan.py --model_url 链接 -i 输入路径 -o 输出路径 [选项]...
+  或：python inference_realesrgan.py --dfl 链接 -i 输入路径 -o 输出路径 [选项]...
 
   -h                   显示帮助信息
   -i --input           输入图片或文件夹。默认：inputs
   -o --output          输出文件夹。默认：results
   -n --model_name      官方模型名称（自动下载）。若设置了 --model_path/--model_url 则忽略此项。
   --model_path         任意本地 .pth/.ckpt/.pt/.safetensors 模型文件路径。
-  --model_url           通过链接下载模型（自动转换 Google Drive 分享链接）。优先级高于 --model_path/-n。
+  --model_url --dfl     通过链接下载模型（自动转换 Google Drive、HuggingFace、CivitAI、GitHub/GitLab、OneDrive/SharePoint、MediaFire 分享链接）。优先级高于 --model_path/-n。
   --arch               为 archs2/ 回退注册表提供的可选架构提示。
   --scale              放大倍数，通常从模型文件中自动检测。
   --list_archs         列出 archs2/ 回退注册表中的架构名称并退出。
@@ -165,7 +176,7 @@ SCUNet、GRL、DITN、SeemoRe、MoSR、MoESR、DCTLSA 等等 —— 完整最新
 [Spandrel 支持的架构](https://github.com/chaiNNer-org/spandrel#supported-architectures)。
 
 手写回退注册表（`archs2/`，仅在 Spandrel 无法识别模型时使用）：RRDBNet、
-SRVGGCompact、RealCUGAN 2x/3x/4x。
+SRVGGCompact、RealCUGAN 2x/3x/4x、CARN（MIT，ECCV 2018）、MSRN（MIT，ECCV 2018）、EDSR 与 MDSR（MIT，CVPRW 2017）、SRCNN、FSRCNN、ESPCN（Apache-2.0）、VDSR、RDN、DDBPN（MIT）、LapSRN（Apache-2.0）、DRRN、ECBSR、SRFBN、RFDN、IMDN、WDSR、DRLN（MIT）、MetaSR（Apache-2.0）。
 
 受限制/非商业许可证的架构可通过独立的 `spandrel_extra_arches` 包获取 ——
 在将其用于个人/非商业用途之外的场景前，请务必阅读

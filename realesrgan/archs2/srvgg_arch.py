@@ -94,7 +94,7 @@ class SRVGGNetCompactArch(BaseSRArch):
         out_and_scale = last_w.shape[0]  # num_out_ch * upscale^2
         # infer act type by presence of PReLU weight (1D, matches num_feat) between conv layers
         has_prelu = any(v.dim() == 1 and v.shape[0] == num_feat for k, v in state_dict.items()
-                         if re.match(r'^body\.\d+\.weight$', k))
+                        if re.match(r'^body\.\d+\.weight$', k))
         act_type = overrides.pop('act_type', 'prelu' if has_prelu else 'leakyrelu')
 
         # num_conv = number of interior conv layers (exclude first + last conv indices' layer count)
@@ -113,8 +113,13 @@ class SRVGGNetCompactArch(BaseSRArch):
             if upscale is None:
                 upscale = 4  # fallback default
 
-        cfg = dict(num_in_ch=num_in_ch, num_out_ch=num_out_ch, num_feat=num_feat,
-                   num_conv=num_conv, upscale=upscale, act_type=act_type)
+        cfg = dict(
+            num_in_ch=num_in_ch,
+            num_out_ch=num_out_ch,
+            num_feat=num_feat,
+            num_conv=num_conv,
+            upscale=upscale,
+            act_type=act_type)
         cfg.update(overrides)
 
         model = SRVGGNetCompact(**cfg)

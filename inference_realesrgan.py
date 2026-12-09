@@ -72,21 +72,29 @@ def main():
               'auto-detected. Overrides --model_name if both are given.'))
     parser.add_argument(
         '--model_url',
+        '--dfl',
+        '-dfl',
+        dest='model_url',
         type=str,
         default=None,
         help=('Download a model from a URL instead of pointing at a local file. Accepts '
               'direct download links (GitHub releases, HuggingFace resolve/ URLs) as well '
-              'as Google Drive share links (https://drive.google.com/file/d/<ID>/view...), '
-              'which are automatically converted to a direct-download link. Downloads are '
-              'cached under weights/from_url/ so re-running with the same --model_url reuses '
-              'the cached file. Overrides --model_path and --model_name if given.'))
+              'as share links that are auto-converted: Google Drive '
+              '(drive.google.com/file/d/<ID>/view...), HuggingFace blob pages, CivitAI '
+              'model pages (honors ?modelVersionId=), GitHub/GitLab blob pages, OneDrive '
+              '/ SharePoint / 1drv.ms shares, and MediaFire file pages. Downloads are '
+              'cached under weights/from_url/ so re-running with the same URL reuses the '
+              'cached file. Overrides --model_path and --model_name if given. --dfl is a '
+              'short alias for this flag.'))
     parser.add_argument(
         '--arch',
         type=str,
         default=None,
         help=('Optional architecture hint/override, used only if --model_path is given AND '
               'spandrel cannot auto-detect the architecture (falls back to the archs2/ '
-              'registry: rrdbnet | srvgg_compact | realcugan). Run with --list_archs to see '
+              'registry: rrdbnet | srvgg_compact | realcugan | carn | msrn | edsr | mdsr | srcnn | fsrcnn | espcn | '
+              'vdsr | drrn | lapsrn | rdn | ddbpn | ecbsr | srfbn | metasr | rfdn | imdn | wdsr | drln). Run with '
+              '--list_archs to see '
               'all archs2/ fallback names. For the 25+ architectures spandrel supports '
               'natively (SPAN, OmniSR, SAFMN, HAT, DAT, SwinIR, etc.), this is not needed - '
               'spandrel detects them automatically.'))
@@ -138,7 +146,28 @@ def main():
     logger = logging.getLogger('realesrgan.cli')
 
     if args.list_archs:
-        from realesrgan.archs2 import realcugan_arch, rrdbnet_arch, srvgg_arch  # noqa: F401  (trigger registration)
+        from realesrgan.archs2 import carn_arch  # noqa: F401
+        from realesrgan.archs2 import ddbpn_arch  # noqa: F401
+        from realesrgan.archs2 import drln_arch  # noqa: F401
+        from realesrgan.archs2 import drrn_arch  # noqa: F401
+        from realesrgan.archs2 import ecbsr_arch  # noqa: F401
+        from realesrgan.archs2 import edsr_arch  # noqa: F401
+        from realesrgan.archs2 import espcn_arch  # noqa: F401
+        from realesrgan.archs2 import fsrcnn_arch  # noqa: F401
+        from realesrgan.archs2 import imdn_arch  # noqa: F401
+        from realesrgan.archs2 import lapsrn_arch  # noqa: F401
+        from realesrgan.archs2 import mdsr_arch  # noqa: F401
+        from realesrgan.archs2 import metasr_arch  # noqa: F401
+        from realesrgan.archs2 import msrn_arch  # noqa: F401
+        from realesrgan.archs2 import rdn_arch  # noqa: F401
+        from realesrgan.archs2 import realcugan_arch  # noqa: F401
+        from realesrgan.archs2 import rfdn_arch  # noqa: F401
+        from realesrgan.archs2 import rrdbnet_arch  # noqa: F401
+        from realesrgan.archs2 import srcnn_arch  # noqa: F401
+        from realesrgan.archs2 import srfbn_arch  # noqa: F401
+        from realesrgan.archs2 import srvgg_arch  # noqa: F401
+        from realesrgan.archs2 import vdsr_arch  # noqa: F401
+        from realesrgan.archs2 import wdsr_arch  # noqa: F401
         from realesrgan.archs2.registry import ARCH2_REGISTRY
         print('archs2/ fallback registry (used only when spandrel does not recognize a checkpoint):')
         for name in ARCH2_REGISTRY.names():
@@ -152,8 +181,9 @@ def main():
 
     # --- Determine model_path + scale ---
     if args.model_url is not None:
-        # URL path: download (or reuse cached download of) any model checkpoint
-        # from a link, then hand off to the same universal-loader flow as --model_path.
+        # URL path (--model_url or its short alias --dfl): download (or reuse a
+        # cached download of) any model checkpoint from a link, then hand off to
+        # the same universal-loader flow as --model_path.
         from realesrgan.model_url import ModelURLError, resolve_model_url
         ROOT_DIR = os.path.dirname(os.path.abspath(__file__))
         logger.info(f'Resolving --model_url: {args.model_url}')
@@ -175,10 +205,9 @@ def main():
         # Official-name path (backward compatible with the original script)
         model_name = (args.model_name or 'RealESRGAN_x4plus').split('.')[0]
         if model_name not in _OFFICIAL_MODELS:
-            raise ValueError(
-                f'Unknown --model_name "{model_name}" and no --model_path given. '
-                f'Official names: {', '.join(_OFFICIAL_MODELS.keys())}. '
-                f'For any other model (OpenModelDB/HuggingFace/custom), use --model_path instead.')
+            raise ValueError(f'Unknown --model_name "{model_name}" and no --model_path given. '
+                             f'Official names: {", ".join(_OFFICIAL_MODELS.keys())}. '
+                             f'For any other model (OpenModelDB/HuggingFace/custom), use --model_path instead.')
         netscale, file_url = _OFFICIAL_MODELS[model_name]
         model_path = os.path.join('weights', model_name + '.pth')
         if not os.path.isfile(model_path):

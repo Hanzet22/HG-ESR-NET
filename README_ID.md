@@ -11,8 +11,8 @@
 [English](README.md) | [简体中文](README_CN.md) | [Bahasa Indonesia](README_ID.md)
 
 [![License](https://img.shields.io/github/license/Hanzet22/HG-ESR-NET.svg)](LICENSE)
-[![Python](https://img.shields.io/badge/python-3.11%20%7C%203.12%20%7C%203.13-blue.svg)](#-dependensi-dan-instalasi)
-[![Version](https://img.shields.io/badge/version-1.3.0-orange.svg)](VERSION.md)
+[![Python](https://img.shields.io/badge/python-3.10%20%7C%203.11%20%7C%203.12%20%7C%203.13%20%7C%203.14-blue.svg)](#-dependensi-dan-instalasi)
+[![Version](https://img.shields.io/badge/version-1.3.5-orange.svg)](VERSION.md)
 [![Open issue](https://img.shields.io/github/issues/Hanzet22/HG-ESR-NET)](https://github.com/Hanzet22/HG-ESR-NET/issues)
 [![Closed issue](https://img.shields.io/github/issues-closed/Hanzet22/HG-ESR-NET)](https://github.com/Hanzet22/HG-ESR-NET/issues)
 
@@ -38,16 +38,18 @@ dan semua arsitektur lain yang didukungnya.
   hybrid: mencoba [Spandrel](https://github.com/chaiNNer-org/spandrel)
   terlebih dahulu (25+ arsitektur, hyperparameter otomatis terdeteksi
   langsung dari state_dict mentah), lalu fallback ke registry `archs2/`
-  yang ditulis manual (RRDBNet, SRVGGCompact, RealCUGAN 2x/3x/4x) untuk
-  checkpoint yang tidak dikenali Spandrel.
+  yang ditulis manual (RRDBNet, SRVGGCompact, RealCUGAN 2x/3x/4x, CARN,
+  MSRN, EDSR, MDSR, SRCNN, FSRCNN, ESPCN, VDSR, DRRN, LapSRN, RDN, DDBPN,
+  ECBSR, SRFBN, MetaSR, RFDN, IMDN, WDSR, DRLN) untuk checkpoint yang tidak
+  dikenali Spandrel.
 - **`--model_path` + `--arch`** — muat model checkpoint *apapun* langsung,
   dengan opsi hint arsitektur untuk kasus ambigu. Tidak perlu lagi
   mengedit script inference secara manual tiap kali mau coba model baru
   dari OpenModelDB.
-- **`--model_url`** — arahkan ke sebuah link, bukan file lokal. Link share
-  Google Drive (cara paling umum model OpenModelDB/komunitas didistribusikan)
-  otomatis dikonversi jadi direct-download link dan disimpan cache di
-  `weights/from_url/` agar bisa dipakai ulang.
+- **`--model_url` / `--dfl`** — arahkan ke sebuah link, bukan file lokal. Link
+  share Google Drive, HuggingFace, CivitAI, GitHub/GitLab, OneDrive/SharePoint,
+  dan MediaFire otomatis dikonversi jadi direct-download link dan disimpan
+  cache di `weights/from_url/` agar bisa dipakai ulang.
 - **`.pth` / `.safetensors` / `.onnx` / `.ckpt`** didukung langsung tanpa
   konfigurasi tambahan. Model ONNX berjalan lewat sesi ONNXRuntime terpisah
   (lihat `load_onnx_model()`), karena graph ONNX bukanlah state_dict
@@ -61,7 +63,7 @@ dan semua arsitektur lain yang didukungnya.
 - **`--log_level` / `--verbose`** — logging terstruktur dengan timestamp,
   bisa diatur dari mode senyap (cuma error) sampai mode penuh detail
   (setiap skor deteksi arsitektur, cache hit, dan percobaan retry).
-- **Siap Python 3.11 / 3.12 / 3.13** — `requirements.txt` dan `setup.py`
+- **Siap Python 3.10 / 3.11 / 3.12 / 3.13 / 3.14** — `requirements.txt` dan `setup.py`
   sudah diperbarui; `basicsr` bukan lagi dependency wajib untuk inference
   (masih dipakai untuk pipeline training asli, sekarang jadi extra opsional
   lewat `pip install .[train]` — lihat [Training](docs/Training.md)).
@@ -78,7 +80,7 @@ Lihat **[VERSION.md](VERSION.md)** untuk riwayat versi lengkap.
 
 ## 🔧 Dependensi dan Instalasi
 
-- Python 3.11, 3.12, atau 3.13
+- Python 3.10, 3.11, 3.12, 3.13, atau 3.14
 - [PyTorch >= 2.2](https://pytorch.org/) (disarankan versi CUDA untuk inferensi GPU)
 
 ### Instalasi
@@ -128,13 +130,27 @@ python inference_realesrgan.py --list_archs
 ### Menggunakan model dari link (auto-download)
 
 ```bash
-python inference_realesrgan.py -i inputs/ --model_url "https://drive.google.com/file/d/XXXXX/view?usp=sharing" -o results/
+python inference_realesrgan.py -i inputs/ --dfl "https://drive.google.com/file/d/XXXXX/view?usp=sharing" -o results/
 ```
 
-Link share Google Drive otomatis dikonversi jadi direct-download link. File
-yang terdownload disimpan cache di `weights/from_url/`, jadi kalau
-dijalankan ulang dengan `--model_url` yang sama, langsung pakai cache tanpa
-download ulang.
+`--dfl` (singkatan *download from link*) adalah alias pendek dari
+`--model_url`. Link share otomatis dikonversi jadi direct-download link —
+tidak cuma Google Drive, tapi juga:
+
+- **HuggingFace** halaman blob -> `.../resolve/...`
+- **CivitAI** halaman model -> endpoint download API
+  (`https://civitai.com/models/<id>`, menghormati `?modelVersionId=` untuk
+  versi tertentu)
+- **GitHub / GitLab** halaman blob -> raw URL
+- **OneDrive / SharePoint / 1drv.ms** link share -> OneDrive shares API
+- **MediaFire** halaman file -> direct link `downloadNNN.mediafire.com`
+  diekstrak otomatis dari halaman share (file terhapus/kaptcha gagal dengan
+  pesan yang jelas)
+
+Link langsung (GitHub releases, URL `resolve/` HuggingFace, file
+`https://...` apapun) bisa langsung dipakai tanpa konversi. File yang
+terdownload disimpan cache di `weights/from_url/`, jadi kalau dijalankan
+ulang dengan URL yang sama, langsung pakai cache tanpa download ulang.
 
 ### Menggunakan checkpoint resmi Real-ESRGAN (auto-download)
 
@@ -145,14 +161,14 @@ python inference_realesrgan.py -n RealESRGAN_x4plus -i inputs --face_enhance
 ```console
 Cara pakai: python inference_realesrgan.py -n NAMA_MODEL -i infile -o outfile [opsi]...
        atau: python inference_realesrgan.py --model_path PATH -i infile -o outfile [opsi]...
-       atau: python inference_realesrgan.py --model_url URL -i infile -o outfile [opsi]...
+       atau: python inference_realesrgan.py --dfl URL -i infile -o outfile [opsi]...
 
   -h                   tampilkan bantuan ini
   -i --input           Gambar atau folder input. Default: inputs
   -o --output          Folder output. Default: results
   -n --model_name      Nama model resmi (auto-download). Diabaikan kalau --model_path/--model_url diset.
   --model_path         Path ke checkpoint lokal .pth/.ckpt/.pt/.safetensors apapun.
-  --model_url           Download model dari link (link share Google Drive otomatis dikonversi). Prioritas di atas --model_path/-n.
+  --model_url --dfl     Download model dari link (link share Google Drive, HuggingFace, CivitAI, GitHub/GitLab, OneDrive/SharePoint, MediaFire otomatis dikonversi). Prioritas di atas --model_path/-n.
   --arch               Hint arsitektur opsional untuk fallback archs2/.
   --scale              Scale upsampling. Biasanya terdeteksi otomatis dari checkpoint.
   --list_archs         Tampilkan nama arsitektur fallback archs2/ lalu keluar.
@@ -182,7 +198,10 @@ lainnya — lihat [daftar arsitektur Spandrel](https://github.com/chaiNNer-org/s
 untuk daftar terkini yang lengkap.
 
 Fallback tulisan tangan (`archs2/`, dipakai hanya kalau Spandrel tidak
-mengenali checkpoint): RRDBNet, SRVGGCompact, RealCUGAN 2x/3x/4x.
+mengenali checkpoint): RRDBNet, SRVGGCompact, RealCUGAN 2x/3x/4x, CARN (MIT,
+ECCV 2018), MSRN (MIT, ECCV 2018), EDSR dan MDSR (MIT, CVPRW 2017), SRCNN,
+FSRCNN, ESPCN (Apache-2.0), VDSR, RDN, DDBPN (MIT), LapSRN (Apache-2.0),
+DRRN, ECBSR, SRFBN, RFDN, IMDN, WDSR, DRLN (MIT), MetaSR (Apache-2.0).
 
 Arsitektur dengan lisensi restriktif/non-komersial tersedia lewat package
 terpisah `spandrel_extra_arches` — baca catatan lisensi di

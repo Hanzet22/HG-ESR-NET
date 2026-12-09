@@ -13,8 +13,10 @@ Load order (hybrid, mirrors the --arch hybrid mode in archs2/registry.py):
     3. If spandrel doesn't recognize the checkpoint (raises
        UnsupportedModelError) OR the caller passed --arch pointing at
        something only our own registry knows about, fall back to the
-       hand-written archs2/ registry (RRDBNet, SRVGGCompact, RealCUGAN 2x -
-       kept as a safety net, not the primary path anymore).
+       hand-written archs2/ registry (RRDBNet, SRVGGCompact, RealCUGAN 2x,
+       CARN, MSRN, EDSR, MDSR, SRCNN, FSRCNN, ESPCN, VDSR, DRRN, LapSRN, RDN,
+       DDBPN, ECBSR, SRFBN, MetaSR, RFDN, IMDN, WDSR, DRLN - kept as a safety
+       net, not the primary path anymore).
     4. If neither recognizes it, raise a clear combined error.
 
 ONNX note: spandrel and archs2/ both work on PyTorch state_dicts. .onnx
@@ -26,7 +28,6 @@ would be unreliable and dishonest.
 
 import logging
 import os
-
 import torch
 
 # Module-level guard so spandrel_extra_arches.install() (which errors if
@@ -44,6 +45,7 @@ class UniversalLoadError(Exception):
 # ---------------------------------------------------------------------------
 # Step 1: raw file -> state_dict, for every supported extension
 # ---------------------------------------------------------------------------
+
 
 def _read_checkpoint(model_path: str, device='cpu'):
     """Read a .pth/.ckpt/.pt/.safetensors file into a raw state_dict (dict[str, Tensor]).
@@ -65,24 +67,21 @@ def _read_checkpoint(model_path: str, device='cpu'):
         try:
             return torch.load(model_path, map_location=device, weights_only=True)
         except Exception as e:
-            logger.warning(
-                f'[universal_loader] weights_only=True load failed for {model_path} '
-                f'({e}); retrying with weights_only=False. Only do this for '
-                f'checkpoints from a source you trust - full unpickling can '
-                f'execute arbitrary code.'
-            )
+            logger.warning(f'[universal_loader] weights_only=True load failed for {model_path} '
+                           f'({e}); retrying with weights_only=False. Only do this for '
+                           f'checkpoints from a source you trust - full unpickling can '
+                           f'execute arbitrary code.')
             return torch.load(model_path, map_location=device, weights_only=False)
 
-    raise UniversalLoadError(
-        f'Unsupported checkpoint extension "{ext}" for state_dict loading. '
-        f'Supported: .pth, .ckpt, .pt, .safetensors. Use load_onnx_model() '
-        f'for .onnx files instead.'
-    )
+    raise UniversalLoadError(f'Unsupported checkpoint extension "{ext}" for state_dict loading. '
+                             f'Supported: .pth, .ckpt, .pt, .safetensors. Use load_onnx_model() '
+                             f'for .onnx files instead.')
 
 
 # ---------------------------------------------------------------------------
 # Step 2/3: hybrid load - spandrel primary, archs2/ fallback
 # ---------------------------------------------------------------------------
+
 
 def load_sr_model(model_path: str, arch_hint: str = None, device='cpu', **archs2_overrides):
     """Load any supported PyTorch super-resolution checkpoint.
@@ -118,6 +117,7 @@ def load_sr_model(model_path: str, arch_hint: str = None, device='cpu', **archs2
     # --- Try spandrel first ---
     try:
         from spandrel import ImageModelDescriptor, ModelLoader
+
         # Registering spandrel_extra_arches must happen exactly once per
         # process (calling .install() twice raises), so guard with a module
         # global instead of relying on import machinery alone.
@@ -128,62 +128,84 @@ def load_sr_model(model_path: str, arch_hint: str = None, device='cpu', **archs2
                 spandrel_extra_arches.install()
                 _EXTRA_ARCHES_INSTALLED = True
                 logger.info('[universal_loader] spandrel_extra_arches installed - '
-                             'restrictive/non-commercial-licensed architectures now available.')
+                            'restrictive/non-commercial-licensed architectures now available.')
             except ImportError:
                 _EXTRA_ARCHES_INSTALLED = True  # nothing to retry - avoid re-checking every call
-                logger.info(
-                    '[universal_loader] spandrel_extra_arches not installed - '
-                    'architectures under non-commercial/restrictive licenses '
-                    'will not be available. pip install spandrel_extra_arches '
-                    'to enable them (review their licenses first).'
-                )
+                logger.info('[universal_loader] spandrel_extra_arches not installed - '
+                            'architectures under non-commercial/restrictive licenses '
+                            'will not be available. pip install spandrel_extra_arches '
+                            'to enable them (review their licenses first).')
 
         descriptor = ModelLoader(device=device).load_from_file(model_path)
         if not isinstance(descriptor, ImageModelDescriptor):
-            raise UniversalLoadError(
-                f'{model_path} loaded via spandrel but is not an image-to-image '
-                f'model (got {type(descriptor).__name__}) - not usable for '
-                f'upscaling in this pipeline.'
-            )
+            raise UniversalLoadError(f'{model_path} loaded via spandrel but is not an image-to-image '
+                                     f'model (got {type(descriptor).__name__}) - not usable for '
+                                     f'upscaling in this pipeline.')
         model = descriptor.model
         meta = {
-            'backend': 'spandrel',
-            'arch': descriptor.architecture.name if hasattr(descriptor.architecture, 'name')
-                    else str(descriptor.architecture),
-            'scale': getattr(descriptor, 'scale', None),
-            'confidence': 1.0,  # spandrel's detection is exact-match based, not scored
+            'backend':
+            'spandrel',
+            'arch':
+            descriptor.architecture.name if hasattr(descriptor.architecture, 'name') else str(descriptor.architecture),
+            'scale':
+            getattr(descriptor, 'scale', None),
+            'confidence':
+            1.0,  # spandrel's detection is exact-match based, not scored
         }
         logger.info(f'[universal_loader] Loaded via spandrel: arch={meta["arch"]}, scale={meta["scale"]}')
         return model, meta
 
     except ImportError:
-        logger.warning(
-            '[universal_loader] spandrel is not installed - falling back to the '
-            'built-in archs2/ registry only (RRDBNet, SRVGGCompact, RealCUGAN 2x). '
-            'pip install spandrel to unlock 25+ architectures.'
-        )
+        logger.warning('[universal_loader] spandrel is not installed - falling back to the '
+                       'built-in archs2/ registry only (RRDBNet, SRVGGCompact, RealCUGAN, CARN, MSRN, EDSR, MDSR, '
+                       'SRCNN, FSRCNN, ESPCN, VDSR, DRRN, LapSRN, RDN, DDBPN, ECBSR, SRFBN, MetaSR, RFDN, IMDN, WDSR, '
+                       'DRLN). '
+                       'pip install spandrel to unlock 25+ architectures.')
     except Exception as e:
         # covers spandrel.UnsupportedModelError and any other load-time failure
         logger.info(f'[universal_loader] spandrel could not load {model_path} ({e}); trying archs2/ fallback.')
 
     # --- Fallback: archs2/ hand-written registry ---
-    from .archs2.registry import ARCH2_REGISTRY, AmbiguousArchError, UnknownArchError
     # ensure fallback archs are registered (import triggers their
     # ARCH2_REGISTRY.register(...) calls at module load time)
-    from .archs2 import rrdbnet_arch, srvgg_arch, realcugan_arch  # noqa: F401
+    from .archs2 import carn_arch  # noqa: F401
+    from .archs2 import ddbpn_arch  # noqa: F401
+    from .archs2 import drln_arch  # noqa: F401
+    from .archs2 import drrn_arch  # noqa: F401
+    from .archs2 import ecbsr_arch  # noqa: F401
+    from .archs2 import edsr_arch  # noqa: F401
+    from .archs2 import espcn_arch  # noqa: F401
+    from .archs2 import fsrcnn_arch  # noqa: F401
+    from .archs2 import imdn_arch  # noqa: F401
+    from .archs2 import lapsrn_arch  # noqa: F401
+    from .archs2 import mdsr_arch  # noqa: F401
+    from .archs2 import metasr_arch  # noqa: F401
+    from .archs2 import msrn_arch  # noqa: F401
+    from .archs2 import rdn_arch  # noqa: F401
+    from .archs2 import realcugan_arch  # noqa: F401
+    from .archs2 import rfdn_arch  # noqa: F401
+    from .archs2 import rrdbnet_arch  # noqa: F401
+    from .archs2 import srcnn_arch  # noqa: F401
+    from .archs2 import srfbn_arch  # noqa: F401
+    from .archs2 import srvgg_arch  # noqa: F401
+    from .archs2 import vdsr_arch  # noqa: F401
+    from .archs2 import wdsr_arch  # noqa: F401
+    from .archs2.registry import ARCH2_REGISTRY, AmbiguousArchError, UnknownArchError
 
     state_dict = _read_checkpoint(model_path, device=device)
     try:
         model, arch_name, confidence = ARCH2_REGISTRY.load(state_dict, arch_hint=arch_hint, **archs2_overrides)
     except (AmbiguousArchError, UnknownArchError) as e:
-        raise UniversalLoadError(
-            f'Could not load {model_path}: neither spandrel nor the archs2/ '
-            f'fallback recognized this checkpoint. archs2/ error: {e}'
-        ) from e
+        raise UniversalLoadError(f'Could not load {model_path}: neither spandrel nor the archs2/ '
+                                 f'fallback recognized this checkpoint. archs2/ error: {e}') from e
 
     model.to(device)
-    meta = {'backend': 'archs2', 'arch': arch_name, 'scale': getattr(model, 'scale', None) or getattr(model, 'upscale', None),
-            'confidence': confidence}
+    meta = {
+        'backend': 'archs2',
+        'arch': arch_name,
+        'scale': getattr(model, 'scale', None) or getattr(model, 'upscale', None),
+        'confidence': confidence
+    }
     logger.info(f'[universal_loader] Loaded via archs2/ fallback: arch={arch_name} (confidence={confidence:.2f})')
     return model, meta
 
@@ -191,6 +213,7 @@ def load_sr_model(model_path: str, arch_hint: str = None, device='cpu', **archs2
 # ---------------------------------------------------------------------------
 # ONNX path - separate, honest about being a different runtime
 # ---------------------------------------------------------------------------
+
 
 def load_onnx_model(model_path: str, providers=None):
     """Load a .onnx super-resolution model as an ONNXRuntime InferenceSession.

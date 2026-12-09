@@ -9,6 +9,179 @@ attribution specifics.
 
 ---
 
+## V1.3.5
+
+**Changed**
+- Widened the supported Python range from 3.11–3.13 to **3.10–3.14**:
+  - `setup.py`: classifiers now list 3.10 / 3.11 / 3.12 / 3.13 / 3.14, and
+    `python_requires` is `>=3.10,<3.15`.
+  - `requirements.txt` torch comment updated: Python 3.14 wheels (cp314)
+    ship with torch 2.9.0+ (which is also the first torch release requiring
+    Python >= 3.10, so the `torch>=2.2.0` floor kept working for 3.10–3.13
+    and pip resolves a cp314 build automatically on 3.14; the floor was
+    later raised to `torch>=2.4.0` when the V1.3 dependency refresh below
+    was merged into this line).
+  - README badges and dependency sections updated (EN / ID / CN).
+- No source changes were needed: the codebase uses no syntax newer than
+  Python 3.10 (no `tomllib`, no PEP 701 f-string nesting, no `match`, and
+  the PEP 604 unions it uses are runtime-valid on 3.10).
+
+---
+
+## V1.3.4
+
+**Added**
+- Fifteen more model types in the `archs2/` fallback registry (all absent from
+  spandrel 0.4.2), each transcribed from a permissively-licensed
+  implementation with identical parameter names so released checkpoints load
+  with strict key matching:
+  - **SRCNN** (ECCV 2014) and **ESPCN** (CVPR 2016), from the
+    Lornatang/SRCNN-PyTorch and Lornatang/ESPCN-PyTorch implementations
+    (Apache-2.0; the original repos are unlicensed).
+  - **FSRCNN** (ECCV 2016), from Lornatang/FSRCNN-PyTorch (Apache-2.0). The
+    deconvolution stride (scale) is not recoverable from a checkpoint and
+    defaults to 4.
+  - **VDSR** (CVPR 2016), **RDN** (CVPR 2018), and **DDBPN** (CVPR 2018),
+    from the official sanghyun-son/EDSR-PyTorch model files (MIT).
+  - **DRRN** (CVPR 2017), from jt827859032/DRRN-pytorch (MIT).
+  - **LapSRN** (CVPR 2017), from Lornatang/LapSRN-PyTorch (Apache-2.0, copy
+    of the MIT original); returns the highest-resolution pyramid output and
+    infers x2/x4/x8 from the number of levels present.
+  - **ECBSR** (ACM MM 2021), from the official xindongzhang/ECBSR
+    (Apache-2.0); eval-mode inference uses the official branch
+    re-parameterization.
+  - **SRFBN** (CVPR 2019), from the official Paper99/SRFBN_CVPR19 (MIT); the
+    official `.cuda()` hardcode is replaced with device-aware allocation and
+    only the final feedback step is returned.
+  - **MetaSR** (CVPR 2019), from Lornatang/MetaSR-PyTorch (Apache-2.0);
+    builds the weight-prediction pos_matrix internally (default x4, integer
+    magnifications).
+  - **RFDN** (ECCV 2020 Workshops), from the official njulj/RFDN (MIT).
+  - **IMDN** (ACM MM 2019), from the official author's ofsoundof/IMDN (MIT;
+    the better-known Zheng222 mirror is unlicensed).
+  - **WDSR** (ECCV 2018), from ychfan/wdsr (MIT); `weight_norm` is re-applied
+    at build time so the weight_g/weight_v decomposition loads strictly.
+  - **DRLN** (2019), from the official saeed-anwar/DRLN (MIT), reusing the
+    identical CARN helper blocks.
+- All fifteen auto-detect from state_dict signatures (each name also works as
+  a manual `--arch` override), are listed by `--list_archs`, and are credited
+  with their license in `ATTRIBUTIONS.md`.
+- Full cross-detection coverage: every new arch scores 1.0 on its own
+  synthetic checkpoints and 0.0 on all other registered archs, including
+  `params_ema`-wrapped and `module.`-prefixed variants.
+
+**Deliberately excluded** (still unlicensed upstream): MemNet, the
+Zheng222/IMDN mirror, yjn870/FSRCNN-pytorch, leftthomas/ESPCN,
+JiahuiYu/wdsr_ntire2018, A2N, SAFMN.
+
+---
+
+## V1.3.3
+
+**Added**
+- Two more model types in the `archs2/` fallback registry (both absent from
+  spandrel), transcribed from the official sanghyun-son/EDSR-PyTorch
+  implementation (MIT) with identical parameter names:
+  - **EDSR** (Enhanced Deep Residual Network, CVPRW 2017): single-scale
+    x2/x3/x4/x8, including the EDSR-baseline releases and community variants -
+    feature width, block count, and scale are auto-inferred from the
+    checkpoint.
+  - **MDSR** (Multi-scale Deep Super-Resolution, CVPRW 2017): one checkpoint
+    carries all trained scales (standard releases: x2/x3/x4), selected at run
+    time via `set_scale(index)`; the scale list is inferred from the
+    checkpoint.
+- Both auto-detect from state_dict signatures (`--arch edsr` / `--arch mdsr`
+  also work as manual overrides), are listed by `--list_archs`, and are
+  credited with their license in the "Fallback architectures implemented in
+  this fork" section of `ATTRIBUTIONS.md`.
+
+---
+
+## V1.3.2
+
+**Added**
+- Two new model types in the `archs2/` fallback registry, so their
+  checkpoints load even without spandrel installed:
+  - **CARN** (Cascading Residual Network, ECCV 2018 - official
+    nmhkahn/CARN-pytorch, MIT): x2/x3/x4/x8 single-scale, the CARN-M
+    grouped-convolution variant, and the official multi-scale model.
+  - **MSRN** (Multi-scale Residual Network, ECCV 2018 - official
+    MIVRC/MSRN-PyTorch, MIT): x2/x3/x4 with feature width and block count
+    auto-inferred from the checkpoint.
+- Both are transcribed from the official implementations with identical
+  parameter names, auto-detected from checkpoint state_dict signatures, and
+  listed by `--list_archs` (`--arch carn` / `--arch msrn` also work as
+  manual overrides).
+- `ATTRIBUTIONS.md` now credits both architectures with their licenses in a
+  dedicated "Fallback architectures implemented in this fork" section.
+
+---
+
+## V1.3.1
+
+**Added**
+- `--dfl` short alias for `--model_url` (*download from link*) - one short
+  flag to hand the engine any model link.
+- Share-link conversion is no longer Google Drive only. `--model_url`/`--dfl`
+  now also auto-converts HuggingFace blob pages (`/blob/` -> `/resolve/`),
+  CivitAI model pages (`civitai.com/models/<id>` -> the API download
+  endpoint, honoring `?modelVersionId=`), GitHub/GitLab blob pages ->
+  raw URLs, OneDrive / SharePoint / 1drv.ms share links (via the OneDrive
+  shares API), and MediaFire file pages (the direct downloadNNN.mediafire.com
+  link is scraped from the share page - strictly restricted to *.mediafire.com
+  hosts, and deleted/captcha-gated files fail with a clear error). Direct
+  links (GitHub releases, HuggingFace `resolve/`, any `https://...` file)
+  continue to pass through unchanged.
+
+**Security**
+- `inference_realesrgan_video.py`: replaced `eval()` on the video's
+  `avg_frame_rate` metadata with a safe fraction parser. A crafted video
+  file could carry arbitrary Python in that metadata field, and `eval()`
+  executed it (arbitrary code execution from an input file).
+- `inference_realesrgan_video.py`: removed all `shell=True` / `os.system`
+  ffmpeg invocations (sub-video splitting, frame extraction, .flv
+  conversion). Filenames are user-controlled input and were previously
+  re-parsed by a shell - a filename containing shell metacharacters could
+  execute arbitrary commands. All ffmpeg calls are now list-form
+  `subprocess.call` with no shell involved.
+- `inference_realesrgan_video.py`: no longer runs `pip install` as an import
+  side-effect when `ffmpeg-python` is missing - it raises a clear error
+  instead (auto-installing packages on import is a supply-chain risk and
+  breaks in sandboxes/offline environments).
+- `model_url.py`: cache filenames are now the deterministic URL hash for
+  ALL downloads, not just Google Drive. Previously, two different URLs
+  sharing a basename (e.g. Drive serves every file as `download`, or
+  `.../get?id=1` vs `.../get?id=2`) collided in `weights/from_url/` and the
+  loader silently served the WRONG cached model. Extensions are now inferred
+  from the file's magic bytes (ONNX / safetensors / torch) instead of the
+  URL, so `.safetensors` downloads are no longer misnamed `.pth`.
+- `SECURITY.md`: replaced the upstream template with the project's actual
+  policy (supported versions, private vulnerability reporting, and an honest
+  list of security-relevant behaviors: untrusted checkpoints, URL downloads,
+  no telemetry).
+
+**Fixed**
+- `inference_realesrgan_video.py` no longer imports `basicsr` - it uses the
+  universal loader like the image pipeline, matching the documented V1.2
+  behavior (basicsr is an optional `train` extra, not an inference
+  dependency). The video script was broken on a plain inference install.
+- `inference_realesrgan_video.py`: `torch.cuda.synchronize()` is guarded so
+  CPU-only runs do not crash; truncated ffmpeg frame reads now fail with a
+  clear error instead of a confusing reshape error; GFPGAN import failure
+  reports install instructions; unknown `--model_name` fails with a clear
+  message instead of an `UnboundLocalError`.
+- `inference_realesrgan_video.py`: multi-GPU worker count is clamped to at
+  least 1 - on CPU-only machines `num_gpus * num_process_per_gpu` was 0 and
+  `multiprocessing.Pool(0)` crashed video inference entirely (found by an
+  end-to-end CPU test run). Sub-video splitting also no longer passes
+  `-to` timestamps at/before `-ss` when a video is shorter than the worker
+  count (ffmpeg rejected the command).
+- `cog_predict.py`: unknown version raises a clear error (previously
+  `AttributeError` on an unset upsampler), and a failed prediction no longer
+  raises `UnboundLocalError` on the return path.
+- `realesrgan/utils.py`: `model_path` given as an `http://` URL is now
+  downloaded too (previously only `https://` was recognized and an http URL
+  was treated as a local file path).
 ## V1.3
 
 **Fixed**

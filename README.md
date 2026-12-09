@@ -12,8 +12,8 @@
 [English](README.md) | [简体中文](README_CN.md) | [Bahasa Indonesia](README_ID.md)
 
 [![License](https://img.shields.io/github/license/Hanzet22/HG-ESR-NET.svg)](LICENSE)
-[![Python](https://img.shields.io/badge/python-3.11%20%7C%203.12%20%7C%203.13-blue.svg)](#-dependencies-and-installation)
-[![Version](https://img.shields.io/badge/version-1.3.0-orange.svg)](VERSION.md)
+[![Python](https://img.shields.io/badge/python-3.10%20%7C%203.11%20%7C%203.12%20%7C%203.13%20%7C%203.14-blue.svg)](#-dependencies-and-installation)
+[![Version](https://img.shields.io/badge/version-1.3.5-orange.svg)](VERSION.md)
 [![Open issue](https://img.shields.io/github/issues/Hanzet22/HG-ESR-NET)](https://github.com/Hanzet22/HG-ESR-NET/issues)
 [![Closed issue](https://img.shields.io/github/issues-closed/Hanzet22/HG-ESR-NET)](https://github.com/Hanzet22/HG-ESR-NET/issues)
 
@@ -37,15 +37,17 @@ OmniSR, SwinIR, HAT, DAT, RealCUGAN, and everything else it supports.
   detection: tries [Spandrel](https://github.com/chaiNNer-org/spandrel)
   first (25+ architectures, auto hyperparameter inference from the raw
   state_dict), falls back to a hand-written `archs2/` registry
-  (RRDBNet, SRVGGCompact, RealCUGAN 2x/3x/4x) for anything Spandrel doesn't
-  recognize.
+  (RRDBNet, SRVGGCompact, RealCUGAN 2x/3x/4x, CARN, MSRN, EDSR,
+  MDSR, SRCNN, FSRCNN, ESPCN, VDSR, DRRN, LapSRN, RDN, DDBPN, ECBSR,
+  SRFBN, MetaSR, RFDN, IMDN, WDSR, DRLN) for anything
+  Spandrel doesn't recognize.
 - **`--model_path` + `--arch`** - load *any* checkpoint directly, with an
   optional architecture hint for edge cases. No more hand-editing the
   inference script to add a new `nn.Module` every time you want to try a
   model from OpenModelDB.
-- **`--model_url`** - point at a link instead of a local file. Google Drive
-  share links (the most common way OpenModelDB/community checkpoints are
-  distributed) are automatically converted to direct downloads and cached
+- **`--model_url` / `--dfl`** - point at a link instead of a local file. Google
+  Drive, HuggingFace, CivitAI, GitHub/GitLab, OneDrive/SharePoint, and
+  MediaFire share links are auto-converted to direct downloads and cached
   under `weights/from_url/` for reuse.
 - **`.pth` / `.safetensors` / `.onnx` / `.ckpt`** support out of the box.
   ONNX models run through a separate ONNXRuntime session (see
@@ -59,7 +61,7 @@ OmniSR, SwinIR, HAT, DAT, RealCUGAN, and everything else it supports.
 - **`--log_level` / `--verbose`** - structured, timestamped logging you can
   tune from quiet (errors only) to fully verbose (every architecture
   detection score, cache hit, and retry attempt).
-- **Python 3.11 / 3.12 / 3.13 ready** - `requirements.txt` and `setup.py`
+- **Python 3.10 / 3.11 / 3.12 / 3.13 / 3.14 ready** - `requirements.txt` and `setup.py`
   updated; `basicsr` is no longer a hard dependency for inference (it's
   still used for the original training pipeline, now an optional
   `pip install .[train]` extra - see [Training](docs/Training.md)).
@@ -75,7 +77,7 @@ See **[VERSION.md](VERSION.md)** for the full version history.
 
 ## 🔧 Dependencies and Installation
 
-- Python 3.11, 3.12, or 3.13
+- Python 3.10, 3.11, 3.12, 3.13, or 3.14
 - [PyTorch >= 2.2](https://pytorch.org/) (CUDA build recommended for GPU inference)
 
 ### Installation
@@ -126,12 +128,27 @@ python inference_realesrgan.py --list_archs
 ### Using a model from a link (auto-download)
 
 ```bash
-python inference_realesrgan.py -i inputs/ --model_url "https://drive.google.com/file/d/XXXXX/view?usp=sharing" -o results/
+python inference_realesrgan.py -i inputs/ --dfl "https://drive.google.com/file/d/XXXXX/view?usp=sharing" -o results/
 ```
 
-Google Drive share links are automatically converted to direct downloads.
-The downloaded file is cached under `weights/from_url/`, so re-running with
-the same `--model_url` reuses it instead of downloading again.
+`--dfl` (short for *download from link*) is the short alias of `--model_url`.
+Share links are automatically converted to direct downloads - not just Google
+Drive, but also:
+
+- **HuggingFace** blob pages -> `.../resolve/...`
+  (`https://huggingface.co/<owner>/<repo>/blob/main/4x-UltraSharp.pth`)
+- **CivitAI** model pages -> API download endpoint
+  (`https://civitai.com/models/<id>`, honors `?modelVersionId=` for a
+  specific version)
+- **GitHub / GitLab** blob pages -> raw URLs
+- **OneDrive / SharePoint / 1drv.ms** share links -> OneDrive shares API
+- **MediaFire** file pages -> resolved from the share page (the direct
+  `downloadNNN.mediafire.com` link is extracted automatically; deleted or
+  captcha-gated files fail with a clear error)
+
+Direct links (GitHub releases, HuggingFace `resolve/` URLs, any `https://...`
+file) work as-is. The downloaded file is cached under `weights/from_url/`, so
+re-running with the same URL reuses it instead of downloading again.
 
 ### Using an official Real-ESRGAN checkpoint (auto-downloaded)
 
@@ -142,14 +159,14 @@ python inference_realesrgan.py -n RealESRGAN_x4plus -i inputs --face_enhance
 ```console
 Usage: python inference_realesrgan.py -n MODEL_NAME -i infile -o outfile [options]...
    or: python inference_realesrgan.py --model_path PATH -i infile -o outfile [options]...
-   or: python inference_realesrgan.py --model_url URL -i infile -o outfile [options]...
+   or: python inference_realesrgan.py --dfl URL -i infile -o outfile [options]...
 
   -h                   show this help
   -i --input           Input image or folder. Default: inputs
   -o --output          Output folder. Default: results
   -n --model_name      Official model name (auto-downloaded). Ignored if --model_path/--model_url is set.
   --model_path         Path to any local .pth/.ckpt/.pt/.safetensors checkpoint.
-  --model_url           Download a model from a link (Google Drive share links auto-converted). Overrides --model_path/-n.
+  --model_url --dfl     Download a model from a link (Google Drive, HuggingFace, CivitAI, GitHub/GitLab, OneDrive/SharePoint, MediaFire share links auto-converted). Overrides --model_path/-n.
   --arch               Optional architecture hint for the archs2/ fallback.
   --scale              Upsampling scale. Usually auto-detected from the checkpoint.
   --list_archs         List archs2/ fallback architecture names and exit.
@@ -179,7 +196,10 @@ see [Spandrel's supported architectures](https://github.com/chaiNNer-org/spandre
 for the current full list.
 
 Hand-written fallback (`archs2/`, used only if Spandrel doesn't recognize a
-checkpoint): RRDBNet, SRVGGCompact, RealCUGAN 2x/3x/4x.
+checkpoint): RRDBNet, SRVGGCompact, RealCUGAN 2x/3x/4x, CARN (MIT, ECCV 2018),
+MSRN (MIT, ECCV 2018), EDSR and MDSR (MIT, CVPRW 2017), SRCNN, FSRCNN, ESPCN
+(Apache-2.0), VDSR, RDN, DDBPN (MIT), LapSRN (Apache-2.0), DRRN, ECBSR,
+SRFBN, RFDN, IMDN, WDSR, DRLN (MIT), MetaSR (Apache-2.0).
 
 Architectures under restrictive/non-commercial licenses are available via
 the separate `spandrel_extra_arches` package - see the licensing note in

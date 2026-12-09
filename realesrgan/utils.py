@@ -89,7 +89,7 @@ class RealESRGANer():
 
         # resolve model_path (download if it's a URL) before either load path below
         def _resolve(path):
-            if path.startswith('https://'):
+            if path.startswith(('https://', 'http://')):
                 return load_file_from_url(
                     url=path, model_dir=os.path.join(ROOT_DIR, 'weights'), progress=True, file_name=None)
             return path

@@ -70,6 +70,8 @@ class Predictor(BasePredictor):
             model_path = 'weights/realesr-animevideov3.pth'
             self.upsampler = RealESRGANer(
                 scale=4, model_path=model_path, model=model, tile=tile, tile_pad=10, pre_pad=0, half=half)
+        else:
+            raise ValueError(f'Unknown version: {version}')
 
         self.face_enhancer = GFPGANer(
             model_path='weights/GFPGANv1.4.pth',
@@ -93,6 +95,7 @@ class Predictor(BasePredictor):
             'Tile size. Default is 0, that is no tile. When encountering the out-of-GPU-memory issue, please specify it, e.g., 400 or 200',
             default=0)
     ) -> Path:
+        out_path = None
         if tile <= 100 or tile is None:
             tile = 0
         print(f'img: {img}. version: {version}. scale: {scale}. face_enhance: {face_enhance}. tile: {tile}.')

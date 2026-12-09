@@ -104,14 +104,200 @@ For the complete and current list of architectures Spandrel supports
 version of spandrel/spandrel_extra_arches you have installed), see:
 https://github.com/chaiNNer-org/spandrel#supported-architectures
 
+## Fallback architectures implemented in this fork (archs2/)
+
+The architectures below are NOT available in Spandrel, so this fork carries
+its own transcription in the `realesrgan/archs2/` fallback registry (used
+when Spandrel is not installed or cannot recognize a checkpoint). The layer
+definitions follow the official implementations as closely as possible -
+credit and licensing belong to the original authors.
+
+**CARN - Cascading Residual Network**
+Namhyuk Ahn, Byungkon Kang, Kyung-Ah Sohn - "Fast, Accurate, and Lightweight
+Super-Resolution with Cascading Residual Network" (ECCV 2018)
+https://github.com/nmhkahn/CARN-pytorch
+License: **MIT** (official implementation)
+Transcribed into `realesrgan/archs2/carn_arch.py`, keeping the official
+module/parameter names so released checkpoints load with strict key
+matching. Covers the x2/x3/x4/x8 single-scale models, the CARN-M
+grouped-convolution variant, and the official multi-scale model.
+
+**MSRN - Multi-scale Residual Network**
+Juncheng Li, Faming Fang, Kangfu Mei, Guixu Zhang - "Multi-scale Residual
+Network for Image Super-Resolution" (ECCV 2018)
+https://github.com/MIVRC/MSRN-PyTorch
+License: **MIT** (official implementation)
+Transcribed into `realesrgan/archs2/msrn_arch.py` (including the official
+`MeanShift`/`Upsampler` helpers), keeping the official module/parameter
+names. Covers the x2/x3/x4 DIV2K releases; feature width and block count are
+inferred from the checkpoint itself.
+
+**EDSR - Enhanced Deep Residual Network / MDSR - Multi-scale Deep
+Super-Resolution**
+Bee Lim, Sanghyun Son, Heewon Kim, Seungjun Nah, Kyoung Mu Lee - "Enhanced
+Deep Residual Networks for Single Image Super-Resolution" (CVPRW 2017)
+https://github.com/sanghyun-son/EDSR-PyTorch
+License: **MIT** (official implementation)
+Transcribed into `realesrgan/archs2/edsr_arch.py` (EDSR plus the shared
+`MeanShift`/`ResBlock`/`Upsampler` helpers) and `realesrgan/archs2/mdsr_arch.py`
+(MDSR), keeping the official module/parameter names. EDSR covers the official
+single-scale releases (edsr_x2/x3/x4, edsr_baseline_x2/x3/x4) and community
+variants trained with the same codebase - feature width, block count, and
+scale are inferred from the checkpoint. MDSR covers the multi-scale releases
+(mdsr, mdsr_baseline): one checkpoint carries all trained scales, selected at
+run time via `set_scale(index)`.
+
+**SRCNN - Super-Resolution Convolutional Neural Network**
+Chao Dong, Chen Change Loy, Kaiming He, Xiaoou Tang - "Learning a Deep
+Convolutional Network for Image Super-Resolution" (ECCV 2014)
+https://github.com/Lornatang/SRCNN-PyTorch
+License: **Apache-2.0** (transcription source; original repo unlicensed)
+Transcribed into `realesrgan/archs2/srcnn_arch.py` (features / map /
+reconstruction). A pre-upsample model: feed an already bicubic-upscaled
+image, the output keeps its size.
+
+**FSRCNN - Fast Super-Resolution Convolutional Neural Network**
+Chao Dong, Chen Change Loy, Xiaoou Tang - "Accelerating the Super-Resolution
+Convolutional Neural Network" (ECCV 2016)
+https://github.com/Lornatang/FSRCNN-PyTorch
+License: **Apache-2.0** (transcription source; original repo unlicensed)
+Transcribed into `realesrgan/archs2/fsrcnn_arch.py` (feature_extraction /
+shrink / map / expand / deconv). The deconvolution stride (scale) is not
+recoverable from a checkpoint and defaults to 4.
+
+**ESPCN - Efficient Sub-Pixel Convolutional Neural Network**
+Chao Dong, Chen Change Loy, Kaiming He, Xiaoou Tang - "Efficient Sub-Pixel
+Convolutional Neural Network" (CVPR 2016)
+https://github.com/Lornatang/ESPCN-PyTorch
+License: **Apache-2.0** (transcription source; original repo unlicensed)
+Transcribed into `realesrgan/archs2/espcn_arch.py` (feature_maps + sub-pixel
+conv + PixelShuffle); the official output clamping to [0, 1] is kept.
+
+**VDSR - Very Deep Super-Resolution**
+Jiwon Kim, Jungwon Lee, Kyoung Mu Lee - "Accurate Image Super-Resolution Using
+Very Deep Convolutional Networks" (CVPR 2016)
+https://github.com/sanghyun-son/EDSR-PyTorch (src/model/vdsr.py)
+License: **MIT** (official implementation)
+Transcribed into `realesrgan/archs2/vdsr_arch.py` (sub_mean / add_mean / body
+of conv+ReLU blocks). Scale-agnostic via global residual learning.
+
+**DRRN - Deeply-Recursive Convolutional Network**
+Ying Tai, Jian Yang, Xiaoming Liu - "Image Super-Resolution via Deep Recursive
+Residual Network" (CVPR 2017)
+https://github.com/jt827859032/DRRN-pytorch
+License: **MIT** (official implementation)
+Transcribed into `realesrgan/archs2/drrn_arch.py` (input / conv1 / conv2 /
+output, all bias-free). The recursion depth defaults to the official 25 and
+is overridable. The reference model is grayscale.
+
+**LapSRN - Laplacian Pyramid Super-Resolution Network**
+Wei-Sheng Lai, Jia-Bin Huang, Narendra Ahuja, Ming-Hsuan Yang - "Deep
+Laplacian Pyramid Networks for Fast and Accurate Super-Resolution" (CVPR 2017)
+https://github.com/Lornatang/LapSRN-PyTorch (copy of
+https://github.com/twtygqyy/pytorch-LapSRN)
+License: **Apache-2.0** (transcription source; original MIT)
+Transcribed into `realesrgan/archs2/lapsrn_arch.py` (conv1 +
+laplacian_pyramid_conv1..9). The official forward returns one output per
+pyramid level; this transcription returns the highest-resolution output. The
+scale follows from the number of pyramid levels present (x2/x4/x8).
+
+**RDN - Residual Dense Network**
+Yulun Zhang, Yapeng Tian, Yu Kong, Bineng Zhong, Yun Fu - "Residual Dense
+Network for Image Super-Resolution" (CVPR 2018)
+https://github.com/sanghyun-son/EDSR-PyTorch (src/model/rdn.py)
+License: **MIT** (official implementation)
+Transcribed into `realesrgan/archs2/rdn_arch.py` (SFENet1 / SFENet2 / RDBs /
+GFF / UPNet). Covers the official RDNconfig A and B presets and any
+compatible configuration - all sizes are inferred from the checkpoint.
+
+**DDBPN - Deep Back-Projection Network**
+Muhammad Haris, Gregory Shakhnarovich, Norikazu Otani - "Deep Back-Projection
+Networks for Super-Resolution" (CVPR 2018)
+https://github.com/sanghyun-son/EDSR-PyTorch (src/model/ddbpn.py)
+License: **MIT** (official implementation)
+Transcribed into `realesrgan/archs2/ddbpn_arch.py` (sub_mean / initial /
+upmodules / downmodules / reconstruction / add_mean). The scale is recovered
+from the projection kernel size (6/8/12 -> x2/x4/x8); the DIV2K RGB mean of
+the official code is hardcoded in its mean-shift layers.
+
+**ECBSR - Edge-oriented Convolution Block for Super-Resolution**
+Xindong Zhang, Xintao Wang, Chao Dong, Ying Shan - "Edge-oriented Convolution
+Block for Real-time Super Resolution on Mobile Devices" (ACM MM 2021)
+https://github.com/xindongzhang/ECBSR (models/ecbsr.py + models/ecb.py)
+License: **Apache-2.0** (official implementation)
+Transcribed into `realesrgan/archs2/ecbsr_arch.py` (backbone of ECB blocks +
+PixelShuffle upsampler). Eval-mode inference re-parameterizes each ECB's five
+branches into a single 3x3 conv, exactly as in the official code.
+
+**SRFBN - Feedback Network for Image Super-Resolution**
+Yawei Li, Zhenyang Zhang, et al. - "Feedback Network for Image
+Super-Resolution" (CVPR 2019)
+https://github.com/Paper99/SRFBN_CVPR19 (models/srfbn_arch.py + blocks.py)
+License: **MIT** (official implementation)
+Transcribed into `realesrgan/archs2/srfbn_arch.py`. The official
+`FeedbackBlock.forward` hardcodes `.cuda()`; this transcription allocates on
+the input tensor's device. The official forward returns one output per
+feedback step; only the final step is returned. Steps default to 4; scale
+follows the projection kernel (6/7/8/12 -> x2/x3/x4/x8).
+
+**MetaSR - Meta-Upscale Super-Resolution**
+Xuecai Hu, Haoyu Mu, Xiangyu Zhang, Zihua Wang, Leijian Huang, Yong Liu -
+"Meta-SR: A Magnification-Arbitrary Network for Super-Resolution" (CVPR 2019)
+https://github.com/Lornatang/MetaSR-PyTorch
+License: **Apache-2.0** (transcription source)
+Transcribed into `realesrgan/archs2/metasr_arch.py` (conv1 / conv2 / trunk /
+global_feature_fusion / pos_to_weight). Unlike the other archs, MetaSR
+predicts its upsampling kernels from sub-pixel coordinates at run time;
+forward(x) builds the weight-prediction matrix internally (default x4). Only
+integer magnifications are supported, and inputs/outputs use the [0, 1]
+range.
+
+**RFDN - Residual Feature Distillation Network**
+Jie Liu, Jie Tang, Gangshan Wu - "Residual Feature Distillation Network for
+Lightweight Image Super-Resolution" (ECCV 2020 Workshops)
+https://github.com/njulj/RFDN (RFDN.py + block.py)
+License: **MIT** (official implementation)
+Transcribed into `realesrgan/archs2/rfdn_arch.py` (fea_conv / B1..Bn RFDBs /
+c / LR_conv / upsampler with ESA attention).
+
+**IMDN - Information Multi-Distillation Network**
+Zheng Hui, Xinbo Gao, Yunchu Yang, Xiumei Wang - "Lightweight Image
+Super-Resolution with Information Multi-distillation Network" (ACM MM 2019)
+https://github.com/ofsoundof/IMDN (models/IMDN.py + basicblock.py)
+License: **MIT** (official author's implementation; the better-known
+Zheng222/IMDN mirror is unlicensed)
+Transcribed into `realesrgan/archs2/imdn_arch.py` (model.0 head, model.1.sub
+IMDBlocks, model.2.0 PixelShuffle conv).
+
+**WDSR - Wide Activation for Efficient Super-Resolution**
+Jiahui Yu, Yuhang He, Oscal T.-C. Chen - "Wide Activation for Efficient and
+Accurate Image Super-Resolution" (ECCV 2018)
+https://github.com/ychfan/wdsr (models/wdsr.py)
+License: **MIT** (transcription source; the NTIRE18 repo is unlicensed)
+Transcribed into `realesrgan/archs2/wdsr_arch.py` (body / skip / shuf with
+weight-normalized convolutions; weight_norm is re-applied at build time so
+the weight_g/weight_v decomposition loads strictly).
+
+**DRLN - Densely Residual Learning Network**
+Saeed Anwar, Nick Barnes - "DRLN: Densely Residual Learning for Image
+Super-Resolution" (2019)
+https://github.com/saeed-anwar/DRLN (TestCode/code/model/drln.py + ops.py)
+License: **MIT** (official implementation)
+Transcribed into `realesrgan/archs2/drln_arch.py` (sub_mean.shifter / head /
+b1..b20 / c1..c20 / upsample.up / tail), reusing the CARN helpers whose
+layouts are identical; the dilation-based channel-attention convolutions are
+declared locally.
+
 ## This fork's own additions
 
 Written specifically for this fork, not derived from the projects above:
 - `realesrgan/universal_loader.py` - the hybrid loader that tries Spandrel
   first, falls back to `archs2/`, and adds a separate ONNXRuntime path.
 - `realesrgan/archs2/` - a small hand-written fallback registry (RRDBNet,
-  SRVGGCompact, RealCUGAN 2x/3x/4x) used only when Spandrel cannot
-  recognize a checkpoint. Layer definitions here follow the reference
+  SRVGGCompact, RealCUGAN 2x/3x/4x, plus the CARN, MSRN, EDSR, MDSR, SRCNN,
+  FSRCNN, ESPCN, VDSR, DRRN, LapSRN, RDN, DDBPN, ECBSR, SRFBN, MetaSR, RFDN,
+  IMDN, WDSR, and DRLN transcriptions described in their own section above)
+  used only when Spandrel cannot recognize a checkpoint. Layer definitions here follow the reference
   implementations in BasicSR / the official bilibili/ailab RealCUGAN repo
   (credited above) as closely as possible; the RealCUGAN network classes
   are transcribed from the official `upcunet_v3.py` source, keeping only
@@ -139,6 +325,18 @@ This fork mixes code and dependencies under **different licenses**:
 - BasicSR: Apache-2.0 (only needed for training, see `requirements.txt`'s
   `train` extra)
 - Spandrel: MIT
+- CARN (`realesrgan/archs2/carn_arch.py`): MIT - transcribed from the
+  official nmhkahn/CARN-pytorch implementation
+- MSRN (`realesrgan/archs2/msrn_arch.py`): MIT - transcribed from the
+  official MIVRC/MSRN-PyTorch implementation
+- SRCNN / FSRCNN / ESPCN / LapSRN / MetaSR
+  (`realesrgan/archs2/{srcnn,fsrcnn,espcn,lapsrn,metasr}_arch.py`):
+  Apache-2.0 - transcribed from the Lornatang implementations
+- VDSR / RDN / DDBPN (`realesrgan/archs2/{vdsr,rdn,ddbpn}_arch.py`): MIT -
+  transcribed from the official sanghyun-son/EDSR-PyTorch model files
+- DRRN / ECBSR / SRFBN / RFDN / IMDN / WDSR / DRLN
+  (`realesrgan/archs2/{drrn,ecbsr,srfbn,rfdn,imdn,wdsr,drln}_arch.py`):
+  MIT - transcribed from their respective official implementations
 - spandrel_extra_arches: MIT package, but **bundles architecture code under
   restrictive / non-commercial licenses**. Review
   https://github.com/chaiNNer-org/spandrel/blob/main/libs/spandrel_extra_arches/README.md

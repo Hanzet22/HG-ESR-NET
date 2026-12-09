@@ -41,6 +41,7 @@ from .registry import ARCH2_REGISTRY
 
 
 class SEBlock(nn.Module):
+
     def __init__(self, in_channels, reduction=8, bias=False):
         super().__init__()
         self.conv1 = nn.Conv2d(in_channels, in_channels // reduction, 1, 1, 0, bias=bias)
@@ -59,6 +60,7 @@ class SEBlock(nn.Module):
 
 
 class UNetConv(nn.Module):
+
     def __init__(self, in_channels, mid_channels, out_channels, se):
         super().__init__()
         self.conv = nn.Sequential(
@@ -176,6 +178,7 @@ class UNet2(nn.Module):
 
 
 class UpCunet2x(nn.Module):
+
     def __init__(self, in_channels=3, out_channels=3):
         super().__init__()
         self.unet1 = UNet1(in_channels, out_channels, deconv=True)
@@ -196,6 +199,7 @@ class UpCunet2x(nn.Module):
 
 
 class UpCunet3x(nn.Module):
+
     def __init__(self, in_channels=3, out_channels=3):
         super().__init__()
         self.unet1 = UNet1x3(in_channels, out_channels, deconv=True)
@@ -216,6 +220,7 @@ class UpCunet3x(nn.Module):
 
 
 class UpCunet4x(nn.Module):
+
     def __init__(self, in_channels=3, out_channels=3):
         super().__init__()
         self.unet1 = UNet1(in_channels, 64, deconv=True)
