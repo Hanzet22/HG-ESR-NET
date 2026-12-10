@@ -12,7 +12,7 @@
 
 [![License](https://img.shields.io/github/license/Hanzet22/HG-ESR-NET.svg)](LICENSE)
 [![Python](https://img.shields.io/badge/python-3.10%20%7C%203.11%20%7C%203.12%20%7C%203.13%20%7C%203.14-blue.svg)](#-dependensi-dan-instalasi)
-[![Version](https://img.shields.io/badge/version-1.3.17-orange.svg)](VERSION.md)
+[![Version](https://img.shields.io/badge/version-1.3.18-orange.svg)](VERSION.md)
 [![Open issue](https://img.shields.io/github/issues/Hanzet22/HG-ESR-NET)](https://github.com/Hanzet22/HG-ESR-NET/issues)
 [![Closed issue](https://img.shields.io/github/issues-closed/Hanzet22/HG-ESR-NET)](https://github.com/Hanzet22/HG-ESR-NET/issues)
 
@@ -203,9 +203,8 @@ dengan `cog push r8.im/<user-kamu>/hg-esr-net`.
 ## 🏰 Arsitektur yang Didukung
 
 Ditangani otomatis lewat Spandrel (tanpa konfigurasi): 42 arsitektur
-secara bawaan, 52 dengan `spandrel_extra_arches` terpasang **dan**
-diaktifkan lewat flag `--extra_arches` (opt-in, tidak pernah aktif
-otomatis). Termasuk
+secara bawaan, 52 dengan `spandrel_extra_arches` terpasang (universal
+loader memakainya otomatis begitu package itu ada di environment). Termasuk
 ESRGAN/RRDBNet, SRVGGCompact, SPAN, OmniSR, SAFMN, HAT, DAT, SwinIR,
 Swin2SR, SRFormer, RGT, DRCT, ATD, RealCUGAN (2x/2x_fast/3x/4x),
 PLKSR/RealPLKSR, RestoreFormer, RetinexFormer, SCUNet, GRL, DITN, SeemoRe,
@@ -220,8 +219,11 @@ FSRCNN, ESPCN (Apache-2.0), VDSR, RDN, DDBPN (MIT), LapSRN (Apache-2.0),
 DRRN, ECBSR, SRFBN, RFDN, IMDN, WDSR, DRLN (MIT), MetaSR (Apache-2.0).
 
 Arsitektur dengan lisensi restriktif/non-komersial tersedia lewat package
-terpisah `spandrel_extra_arches` — bukan dependency bawaan dan hanya aktif
-kalau diminta eksplisit dengan `--extra_arches`. Baca catatan lisensi di
+terpisah `spandrel_extra_arches` — bukan dependency bawaan, tapi universal
+loader memakainya otomatis begitu package itu terpasang (tanpa flag).
+Kalau mau memastikan arsitektur itu tidak pernah aktif — misalnya untuk
+hosting komersial — pakai `--no_extra_arches` (atau `use_extra_arches=False`).
+Baca catatan lisensi di
 [ATTRIBUTIONS.md](ATTRIBUTIONS.md) sebelum memakainya di luar keperluan
 pribadi atau non-komersial.
 

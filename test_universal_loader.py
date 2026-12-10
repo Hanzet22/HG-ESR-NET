@@ -96,7 +96,7 @@ def try_load_model(model_path, arch_hint=None):
     print(f'\n=== 4. Load test: {model_path} ===')
     from realesrgan.universal_loader import load_sr_model
     try:
-        model, meta = load_sr_model(model_path, arch_hint=arch_hint, device='cpu', use_extra_arches=True)
+        model, meta = load_sr_model(model_path, arch_hint=arch_hint, device='cpu')
     except Exception as e:
         print(f'  FAIL  could not load model: {e}')
         sys.exit(1)

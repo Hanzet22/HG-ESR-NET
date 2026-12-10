@@ -252,9 +252,10 @@ def main():
       --model_url           : download a model from a link (Google Drive share
                               links are auto-converted to direct downloads),
                               cached locally, then handled the same as --model_path.
-      --extra_arches        : opt-in to the separately installed
-                              spandrel_extra_arches registry (non-commercial /
-                              restrictively licensed architectures); off by default.
+      --no_extra_arches     : guarantee the spandrel_extra_arches registry
+                              (non-commercial / restrictively licensed
+                              architectures) never activates this run, even
+                              if the package is installed.
     """
     parser = argparse.ArgumentParser()
     parser.add_argument('-i', '--input', type=str, default='inputs', help='Input image or folder')
@@ -320,12 +321,12 @@ def main():
         action='store_true',
         help='List architecture names known to the archs2/ fallback registry and exit.')
     parser.add_argument(
-        '--extra_arches',
+        '--no_extra_arches',
         action='store_true',
-        help=('Enable the optional spandrel_extra_arches registry (architectures under '
-              'non-commercial / restrictive licenses). Requires the separately installed '
-              'spandrel_extra_arches package; never active by default - see the licensing '
-              'notes in ATTRIBUTIONS.md.'))
+        help=('Guarantee the spandrel_extra_arches registry (architectures under non-commercial '
+              '/ restrictive licenses) never activates this run, even if the package is '
+              'installed. By default the universal loader simply uses it when it finds it '
+              'installed - see the licensing notes in ATTRIBUTIONS.md.'))
     parser.add_argument('--suffix', type=str, default='out', help='Suffix of the restored image')
     parser.add_argument('-t', '--tile', type=int, default=0, help='Tile size, 0 for no tile during testing')
     parser.add_argument('--tile_pad', type=int, default=10, help='Tile padding')
@@ -394,7 +395,7 @@ def main():
     if args.list_archs:
         from realesrgan.universal_loader import spandrel_arch_names
 
-        spandrel_names = spandrel_arch_names(use_extra_arches=args.extra_arches)
+        spandrel_names = spandrel_arch_names(use_extra_arches=False if args.no_extra_arches else None)
         if spandrel_names:
             print(f'spandrel primary backend - {len(spandrel_names)} architectures '
                   '(auto-detected from the checkpoint, tried first):')
@@ -440,7 +441,8 @@ def main():
             from realesrgan.model_url import resolve_model_url
 
             source = resolve_model_url(source, os.path.dirname(os.path.abspath(__file__)))
-        model, meta = load_sr_model(source, args.arch, device='cpu', use_extra_arches=args.extra_arches)
+        model, meta = load_sr_model(
+            source, args.arch, device='cpu', use_extra_arches=False if args.no_extra_arches else None)
         n_params = sum(p.numel() for p in model.parameters())
         print(f'file: {args.model_info}')
         print(f'backend: {meta["backend"]}')
@@ -514,7 +516,7 @@ def main():
         half=not args.fp32,
         gpu_id=args.gpu_id,
         show_tile_progress=(args.log_level != 'debug' and not args.verbose),
-        use_extra_arches=args.extra_arches)
+        use_extra_arches=False if args.no_extra_arches else None)
 
     if hasattr(upsampler, '_load_meta'):
         m = upsampler._load_meta

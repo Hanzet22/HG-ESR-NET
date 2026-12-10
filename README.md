@@ -13,7 +13,7 @@
 
 [![License](https://img.shields.io/github/license/Hanzet22/HG-ESR-NET.svg)](LICENSE)
 [![Python](https://img.shields.io/badge/python-3.10%20%7C%203.11%20%7C%203.12%20%7C%203.13%20%7C%203.14-blue.svg)](#-dependencies-and-installation)
-[![Version](https://img.shields.io/badge/version-1.3.17-orange.svg)](VERSION.md)
+[![Version](https://img.shields.io/badge/version-1.3.18-orange.svg)](VERSION.md)
 [![Open issue](https://img.shields.io/github/issues/Hanzet22/HG-ESR-NET)](https://github.com/Hanzet22/HG-ESR-NET/issues)
 [![Closed issue](https://img.shields.io/github/issues-closed/Hanzet22/HG-ESR-NET)](https://github.com/Hanzet22/HG-ESR-NET/issues)
 
@@ -218,10 +218,12 @@ SRFBN, RFDN, IMDN, WDSR, DRLN (MIT), MetaSR (Apache-2.0).
 
 Architectures under restrictive/non-commercial licenses are available via
 the separate `spandrel_extra_arches` package - it is **not** a default
-dependency and only activates when explicitly requested with
-`--extra_arches` (or `use_extra_arches=True`). See the licensing note in
-[ATTRIBUTIONS.md](ATTRIBUTIONS.md) before enabling it for anything beyond
-personal or non-commercial use.
+dependency, but the universal loader uses it automatically whenever it is
+installed in the environment (no flag needed). Pass `--no_extra_arches`
+(or `use_extra_arches=False`) to guarantee those architectures never load,
+e.g. for commercial hosting. See the licensing note in
+[ATTRIBUTIONS.md](ATTRIBUTIONS.md) before using them beyond personal or
+non-commercial use.
 
 ---
 

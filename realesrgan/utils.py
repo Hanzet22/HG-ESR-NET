@@ -182,10 +182,12 @@ class RealESRGANer():
             input images into tiles, and then process each of them. Finally, they will be merged into one image.
             0 denotes for do not use tile. Default: 0.
         tile_pad (int): The pad size for each tile, to remove border artifacts. Default: 10.
-        use_extra_arches (bool): Opt-in to the separately installed
+        use_extra_arches (bool or None): Control the separately installed
             spandrel_extra_arches registry when loading checkpoints via the
             universal loader (non-commercial / restrictively licensed
-            architectures). Default: False - never enabled implicitly.
+            architectures). None (default) uses it automatically when the
+            package is installed; False guarantees those architectures never
+            load; True additionally warns when it is missing.
         pre_pad (int): Pad the input images to avoid border artifacts. Default: 10.
         half (float): Whether to use half precision during inference. Default: False.
     """
@@ -203,7 +205,7 @@ class RealESRGANer():
                  device=None,
                  gpu_id=None,
                  show_tile_progress=True,
-                 use_extra_arches=False):
+                 use_extra_arches=None):
         if model_path is None:
             raise ValueError('model_path is required.')
         self.tile_size = tile

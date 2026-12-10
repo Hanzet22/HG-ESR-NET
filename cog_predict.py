@@ -60,7 +60,8 @@ class Predictor(BasePredictor):
             tile_pad=10,
             pre_pad=0,
             half=self.half and not fp32,
-            gpu_id=None)
+            gpu_id=None,
+            use_extra_arches=False)
 
         bgr = _read_image(str(img))
         if bgr is None:

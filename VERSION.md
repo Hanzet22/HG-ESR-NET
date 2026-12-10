@@ -9,6 +9,33 @@ attribution specifics.
 
 ---
 
+## V1.3.18
+
+**Changed**
+- Refined V1.3.17's opt-in into true universal-loader semantics:
+  `spandrel_extra_arches` stays out of the default requirements (it is
+  still never installed for you), but when the user installs it, the
+  universal loader registers its architectures **automatically** - no
+  per-run flag needed. The loader simply uses whatever the environment
+  provides.
+- `use_extra_arches` (`load_sr_model` / `RealESRGANer` /
+  `spandrel_arch_names`) is now tri-state: `None` (default) =
+  auto-detect, `False` = guarantee the non-commercial / restrictively
+  licensed architectures never load this run (commercial hosting;
+  `cog_predict.py` passes this explicitly), `True` = like auto but warns
+  when the package is missing.
+- CLI: `--extra_arches` replaced by `--no_extra_arches` - the only flag
+  still needed is the one that excludes the restrictive architectures.
+- Missing-package case logs a one-time debug line instead of a warning
+  (nothing was requested); docs updated (README ×3, ATTRIBUTIONS.md).
+
+**Verification**
+- 3.14 (package installed): default run reports 52 architectures, no flag.
+- 3.10 (package absent): default run reports 42 architectures, silent.
+- `--no_extra_arches` on 3.14: restrictive architectures stay out.
+
+---
+
 ## V1.3.17
 
 **Changed**

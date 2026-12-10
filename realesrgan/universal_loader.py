@@ -8,9 +8,11 @@ Load order (hybrid, mirrors the --arch hybrid mode in archs2/registry.py):
     2. Try `spandrel` first - it auto-detects architecture + hyperparameters
        for every architecture registered in its registry: 42 architectures
        with spandrel alone, 52 when the separately installed
-       spandrel_extra_arches package is additionally enabled via
-       ``use_extra_arches=True`` (CLI: ``--extra_arches``) - it is never
-       activated just because it is installed
+       spandrel_extra_arches package is also installed - the universal
+       loader simply uses whatever is available in the environment and
+       never hard-requires it (pass ``use_extra_arches=False`` to
+       guarantee those architectures never load, e.g. for commercial
+       hosting)
        (ESRGAN, SPAN, OmniSR, SAFMN, HAT, DAT, SwinIR, Swin2SR, SRFormer,
        RGT, DRCT, ATD, RealCUGAN x2/x2_fast/x3/x4, PLKSR/RealPLKSR,
        RestoreFormer, RetinexFormer, SCUNet, DITN, CRAFT, MoSR, GRL, ...).
@@ -84,47 +86,61 @@ def _read_checkpoint(model_path: str, device='cpu'):
                              f'for .onnx files instead.')
 
 
-def _ensure_spandrel_extras(enabled):
-    """Install spandrel_extra_arches exactly once per process, when requested
-    and available.
+def _ensure_spandrel_extras(enabled=None):
+    """Register spandrel_extra_arches exactly once per process, when present.
 
-    Opt-in by design: the package bundles architectures under non-commercial
-    / restrictive licenses, so it must never activate just because it happens
-    to be installed - callers pass ``use_extra_arches=True`` (CLI:
-    ``--extra_arches``) only after reviewing the licenses. Calling
-    ``spandrel_extra_arches.install()`` twice raises, so the guard is a
-    module global instead of relying on import machinery alone. Once
-    installed it stays installed for the process lifetime - passing False
-    afterwards cannot unregister those architectures.
+    Universal-loader semantics: the loader uses whatever the environment
+    provides. The package is never a dependency (see requirements.txt), but
+    when the user installs it its architectures join the registry
+    automatically - no flag needed. ``enabled`` controls it explicitly:
+
+    - ``None`` (default): auto-detect. Install if the package is importable;
+      log a one-time info line when it is not.
+    - ``False``: never activate, even if the package is installed - a
+      guarantee for commercial hosting that the non-commercial / restrictively
+      licensed architectures cannot load this run.
+    - ``True``: same as auto, but a missing package logs a warning (someone
+      explicitly asked for those architectures).
+
+    Calling ``spandrel_extra_arches.install()`` twice raises, so the guard is
+    a module global instead of relying on import machinery alone. Once
+    installed it stays installed for the process lifetime - architectures
+    cannot be unregistered afterwards, which is why ``False`` must be passed
+    from the very first load of the run.
     """
     global _EXTRA_ARCHES_INSTALLED
-    if _EXTRA_ARCHES_INSTALLED or not enabled:
+    if _EXTRA_ARCHES_INSTALLED or enabled is False:
         return
     try:
         import spandrel_extra_arches
 
         spandrel_extra_arches.install()
         _EXTRA_ARCHES_INSTALLED = True
-        logger.info('[universal_loader] spandrel_extra_arches installed - '
-                    'restrictive/non-commercial-licensed architectures now available.')
+        logger.info('[universal_loader] spandrel_extra_arches detected and registered - '
+                    'restrictive/non-commercial-licensed architectures now available '
+                    '(pass use_extra_arches=False / --no_extra_arches to exclude them).')
     except ImportError:
-        _EXTRA_ARCHES_INSTALLED = True  # nothing to retry - avoid re-checking every call
-        logger.warning('[universal_loader] use_extra_arches requested but spandrel_extra_arches '
-                       'is not installed - those architectures stay unavailable. '
-                       'pip install spandrel_extra_arches to enable them (review their '
-                       'licenses in ATTRIBUTIONS.md first).')
+        _EXTRA_ARCHES_INSTALLED = True
+        if enabled is True:
+            logger.warning('[universal_loader] use_extra_arches requested but spandrel_extra_arches '
+                           'is not installed - those architectures stay unavailable. '
+                           'pip install spandrel_extra_arches to enable them (review their '
+                           'licenses in ATTRIBUTIONS.md first).')
+        else:
+            logger.debug('[universal_loader] spandrel_extra_arches not installed - '
+                         'running on the spandrel main registry only.')
 
 
-def spandrel_arch_names(use_extra_arches=False):
+def spandrel_arch_names(use_extra_arches=None):
     """Return the sorted names of every architecture registered with spandrel.
 
     This is the primary loading backend's full support list - everything here
     is auto-detected and loaded from a raw state_dict without any manual arch
     code. The result includes the non-commercial / restrictively-licensed
-    architectures only when the separately installed spandrel_extra_arches
-    package is explicitly enabled via ``use_extra_arches=True`` (CLI:
-    ``--extra_arches``; see README licensing notes before using those beyond
-    personal or non-commercial projects).
+    architectures when the separately installed spandrel_extra_arches package
+    is present (pass ``use_extra_arches=False`` to exclude them; see README
+    licensing notes before using those beyond personal or non-commercial
+    projects).
 
     Returns
     -------
@@ -146,7 +162,7 @@ def spandrel_arch_names(use_extra_arches=False):
 # ---------------------------------------------------------------------------
 
 
-def load_sr_model(model_path: str, arch_hint: str = None, device='cpu', use_extra_arches=False, **archs2_overrides):
+def load_sr_model(model_path: str, arch_hint: str = None, device='cpu', use_extra_arches=None, **archs2_overrides):
     """Load any supported PyTorch super-resolution checkpoint.
 
     Parameters
@@ -164,10 +180,14 @@ def load_sr_model(model_path: str, arch_hint: str = None, device='cpu', use_extr
           ArchRegistry.load in archs2/registry.py).
     device : str
         Device to map tensors to on load ('cpu', 'cuda', 'cuda:0', ...).
-    use_extra_arches : bool
-        Opt-in to the separately installed spandrel_extra_arches registry
-        (non-commercial / restrictively licensed architectures). Never
-        enabled by default - see the licensing notes in ATTRIBUTIONS.md.
+    use_extra_arches : bool or None
+        Control the separately installed spandrel_extra_arches registry
+        (non-commercial / restrictively licensed architectures). ``None``
+        (default) uses it automatically when it is installed - the universal
+        loader picks up whatever the environment provides; ``False``
+        guarantees those architectures never load (commercial hosting);
+        ``True`` additionally warns when the package is missing. See the
+        licensing notes in ATTRIBUTIONS.md.
     archs2_overrides :
         Extra kwargs forwarded to the archs2/ fallback's build() if that
         path is taken (e.g. num_block=23 to override a mis-detected count).

@@ -46,12 +46,14 @@ extracted from and built on model support originally implemented in
 chaiNNer team
 https://pypi.org/project/spandrel-extra-arches/
 License: MIT (package) - bundles architecture code released under a mix of
-restrictive / non-commercial licenses. Kept as a strictly optional,
-separately-installed dependency in this fork for that reason - it is never
-installed by default and never activates implicitly: loading those
-architectures requires the package to be installed AND an explicit
-`--extra_arches` (CLI) / `use_extra_arches=True` (API) request per run -
-see the "Licensing note" below before enabling it.
+restrictive / non-commercial licenses. Kept out of the default requirements
+in this fork for that reason - it is never installed for you. Installing it
+is itself the explicit choice: once present in the environment, the
+universal loader registers its architectures automatically (universal
+behavior, no per-run flag). To guarantee those architectures can never
+load - e.g. for commercial hosting - pass `--no_extra_arches` (CLI) or
+`use_extra_arches=False` (API). See the "Licensing note" below before
+using them beyond personal or non-commercial projects.
 
 **OpenModelDB**
 The OpenModelDB community / contributors
