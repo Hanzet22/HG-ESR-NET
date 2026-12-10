@@ -115,8 +115,9 @@ python test_universal_loader.py --model_path weights/model_kamu.pth
 python inference_realesrgan.py -i inputs/ --model_path weights/model_kamu.pth -o results/
 ```
 
-Repo ini tidak menyertakan gambar demo - taruh gambar milikmu sendiri di
-`inputs/` (folder ini di-gitignore) atau arahkan `-i` ke path sembarang.
+`inputs/` bawaan berisi satu set demo kecil (furry art, fursuit, lorong
+sekolah, dan potret termasuk versi B&W) - ganti dengan gambar milikmu
+sendiri kapan saja, atau arahkan `-i` ke path sembarang.
 
 ```
 ```

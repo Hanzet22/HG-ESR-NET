@@ -99,8 +99,8 @@ python test_universal_loader.py --model_path weights/your_model.pth
 python inference_realesrgan.py -i inputs/ --model_path weights/your_model.pth -o results/
 ```
 
-仓库不再附带示例图片 - 请把你自己的照片放进 `inputs/`（该目录已被 gitignore），
-或将 `-i` 指向任意路径。
+`inputs/` 自带一小组示例图片（furry art、fursuit、学校走廊，以及包括黑白在内的
+人像）—— 随时可以换成你自己的图片，或将 `-i` 指向任意路径。
 
 架构和放大倍数会自动检测。如果检测结果不明确，可手动指定：
 

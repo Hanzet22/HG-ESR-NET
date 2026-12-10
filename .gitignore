@@ -4,5 +4,4 @@ __pycache__/
 *.pyd
 weights/
 results/
-inputs/
 ci-smoke/

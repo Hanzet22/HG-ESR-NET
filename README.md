@@ -112,8 +112,9 @@ python test_universal_loader.py --model_path weights/your_model.pth
 python inference_realesrgan.py -i inputs/ --model_path weights/your_model.pth -o results/
 ```
 
-The repo does not bundle any demo images - put your own photos into
-`inputs/` (the folder is gitignored) or point `-i` at any path you like.
+`inputs/` ships with a small demo set (furry art, a fursuit shot, a school
+hallway, and portraits including a B&W one) - swap in your own photos any
+time, or point `-i` at any path you like.
 
 Architecture and scale are auto-detected. If detection is ambiguous, force
 it manually:
