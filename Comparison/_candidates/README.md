@@ -6,11 +6,10 @@ artifacts (smearing, jagged edges, oversaturation) on the small, compressed
 demo inputs. Every file here is the plain upscaled result, downscaled to a
 1600 px long edge.
 
-Test inputs:
-- `3D_Furry.png` - rendered with **all six** candidates (256x256 source).
-- `OC_Dragon.png` - rendered with five candidates (360x805 source; the 8x
-  SwinIR is skipped here - a transformer 8x on CPU would take hours, and its
-  character is already visible on `3D_Furry`).
+Test inputs - every candidate is rendered against **all seven** demo inputs
+from `inputs/` (3D_Furry, OC_Dragon, FurMony_Character_List,
+Gintan_Standing_In_The_Middle_Of_The_City, Hall_TKJ, Human_In_Photo_Effect,
+Human_In_Photo_Effect_BW), one PNG per input named after it.
 
 | Folder | Arch | Scale | Trained for |
 |---|---|---|---|
@@ -21,6 +20,6 @@ Test inputs:
 | `8x-TGHQFace/` | ESRGAN | 8x | faces / portraits |
 | `8x-SwinIR/` | SwinIR-M (classicalSR-DF2K) | 8x | classical photos, smooth |
 
-Compare each against `inputs/3D_Furry.jpg` and `inputs/OC_Dragon.jpg`. Once
-the winning model(s) are picked, this folder gets deleted and
-`Comparison/` is re-rendered with them at full quality.
+Compare each against its source in `inputs/`. Once the winning model(s) are
+picked, this folder gets deleted and `Comparison/` is re-rendered with them
+at full quality.
