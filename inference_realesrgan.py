@@ -366,6 +366,14 @@ def main():
         '--verbose',
         action='store_true',
         help='Shortcut for --log_level debug - show every internal decision, useful for troubleshooting.')
+    parser.add_argument(
+        '--model_info',
+        type=str,
+        default=None,
+        metavar='MODEL',
+        help=('Inspect a checkpoint through the universal loader and exit - prints the backend, '
+              'auto-detected architecture, upsampling scale and parameter count without running '
+              'inference. Accepts a local path or a URL (cached like --model_url).'))
 
     args = parser.parse_args()
 
@@ -412,6 +420,23 @@ def main():
         print('archs2/ fallback registry (used only when spandrel does not recognize a checkpoint):')
         for name in ARCH2_REGISTRY.names():
             print(f'  - {name}')
+        return
+
+    if args.model_info is not None:
+        from realesrgan.universal_loader import load_sr_model
+
+        source = args.model_info
+        if source.startswith(('http://', 'https://')):
+            from realesrgan.model_url import resolve_model_url
+
+            source = resolve_model_url(source, os.path.dirname(os.path.abspath(__file__)))
+        model, meta = load_sr_model(source, args.arch, device='cpu')
+        n_params = sum(p.numel() for p in model.parameters())
+        print(f'file: {args.model_info}')
+        print(f'backend: {meta["backend"]}')
+        print(f'arch: {meta["arch"]}')
+        print(f'scale: {meta["scale"]}')
+        print(f'parameters: {n_params:,}')
         return
 
     dni_weight = None

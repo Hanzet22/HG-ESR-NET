@@ -13,7 +13,7 @@
 
 [![License](https://img.shields.io/github/license/Hanzet22/HG-ESR-NET.svg)](LICENSE)
 [![Python](https://img.shields.io/badge/python-3.10%20%7C%203.11%20%7C%203.12%20%7C%203.13%20%7C%203.14-blue.svg)](#-dependencies-and-installation)
-[![Version](https://img.shields.io/badge/version-1.3.13-orange.svg)](VERSION.md)
+[![Version](https://img.shields.io/badge/version-1.3.14-orange.svg)](VERSION.md)
 [![Open issue](https://img.shields.io/github/issues/Hanzet22/HG-ESR-NET)](https://github.com/Hanzet22/HG-ESR-NET/issues)
 [![Closed issue](https://img.shields.io/github/issues-closed/Hanzet22/HG-ESR-NET)](https://github.com/Hanzet22/HG-ESR-NET/issues)
 
@@ -190,6 +190,14 @@ is automatically retried at a reduced size rather than failing the whole
 image - see [VERSION.md](VERSION.md) for details.
 
 ---
+
+### Replicate / cog
+
+`cog.yaml` and `cog_predict.py` run **HG-ESR-NET** on
+[Replicate](https://replicate.com) through the same universal loader (Python
+3.11, spandrel, no basicsr/gfpgan). Point the `model` input at any direct
+checkpoint URL - architecture and scale are auto-detected. Push your own copy
+with `cog push r8.im/<your-user>/hg-esr-net`.
 
 ## 🏰 Supported architectures
 

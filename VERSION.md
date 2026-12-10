@@ -9,6 +9,24 @@ attribution specifics.
 
 ---
 
+## V1.3.14
+
+**Added**
+- `--model_info MODEL`: inspects a checkpoint through the universal loader
+  and exits - prints backend, auto-detected architecture, upsampling scale
+  and parameter count without running inference. Accepts a local path or a
+  direct checkpoint URL (cached like `--model_url`); asserted in every CI
+  matrix job.
+- The Replicate demo (`cog.yaml` + `cog_predict.py`) now runs **HG-ESR-NET**
+  instead of the upstream Real-ESRGAN stack it was still carrying: the
+  environment is Python 3.11 with torch 2.1, spandrel 0.4.2 and safetensors
+  (no basicsr, no gfpgan - both were already dropped from the package), and
+  the predictor takes any direct checkpoint URL with the architecture
+  auto-detected, applying the same image reading (CMYK/TGA correction), EXIF
+  orientation and save fallback as the CLI. Verified end-to-end on CPU with
+  a stub `cog` module (the real package is install-only via its own binary).
+- READMEs (EN/ID/CN) gained a short `Replicate / cog` subsection.
+
 ## V1.3.13
 
 **Added**

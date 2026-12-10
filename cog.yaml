@@ -1,22 +1,20 @@
-# This file is used for constructing replicate env
-image: "r8.im/tencentarc/realesrgan"
+# This file builds the Replicate environment for HG-ESR-NET.
+# Build and push your own copy:  cog push r8.im/<your-user>/hg-esr-net
+image: "r8.im/hanzet22/hg-esr-net"
 
 build:
   gpu: true
-  python_version: "3.8"
+  python_version: "3.11"
   system_packages:
-    - "libgl1-mesa-glx"
+    - "libgl1"
     - "libglib2.0-0"
   python_packages:
-    - "torch==1.7.1"
-    - "torchvision==0.8.2"
-    - "numpy==1.21.1"
-    - "lmdb==1.2.1"
-    - "opencv-python==4.5.3.56"
-    - "PyYAML==5.4.1"
-    - "tqdm==4.62.2"
-    - "yapf==0.31.0"
-    - "basicsr==1.4.2"
-    - "facexlib==0.2.5"
+    - "torch==2.1.2"
+    - "torchvision==0.16.2"
+    - "numpy==1.26.4"
+    - "opencv-python==4.9.0.80"
+    - "Pillow==10.2.0"
+    - "spandrel==0.4.2"
+    - "safetensors==0.4.3"
 
 predict: "cog_predict.py:Predictor"

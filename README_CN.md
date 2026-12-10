@@ -12,7 +12,7 @@
 
 [![License](https://img.shields.io/github/license/Hanzet22/HG-ESR-NET.svg)](LICENSE)
 [![Python](https://img.shields.io/badge/python-3.10%20%7C%203.11%20%7C%203.12%20%7C%203.13%20%7C%203.14-blue.svg)](#-依赖与安装)
-[![Version](https://img.shields.io/badge/version-1.3.13-orange.svg)](VERSION.md)
+[![Version](https://img.shields.io/badge/version-1.3.14-orange.svg)](VERSION.md)
 [![Open issue](https://img.shields.io/github/issues/Hanzet22/HG-ESR-NET)](https://github.com/Hanzet22/HG-ESR-NET/issues)
 [![Closed issue](https://img.shields.io/github/issues-closed/Hanzet22/HG-ESR-NET)](https://github.com/Hanzet22/HG-ESR-NET/issues)
 
@@ -169,6 +169,13 @@ python inference_realesrgan.py -n RealESRGAN_x4plus -i inputs --face_enhance
 更小的尺寸重试，而不会导致整张图片处理失败 —— 详情请见 [VERSION.md](VERSION.md)。
 
 ---
+
+### Replicate / cog
+
+`cog.yaml` 和 `cog_predict.py` 通过同一个通用加载器（Python 3.11、spandrel、
+无 basicsr/gfpgan）在 [Replicate](https://replicate.com) 上运行 **HG-ESR-NET**。把
+`model` 输入指向任意直连 checkpoint URL，架构和放大倍数会自动检测。用
+`cog push r8.im/<你的用户名>/hg-esr-net` 推送你自己的副本。
 
 ## 🏰 支持的架构
 

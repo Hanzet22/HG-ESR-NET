@@ -74,4 +74,5 @@ jobs:
           test -f ci-smoke/results/test_out.png
           python -c "from PIL import Image; im = Image.open('ci-smoke/results/test_out.png'); assert im.size == (512, 768), f'wrong output size {im.size} - EXIF orientation not applied'; print('EXIF orientation applied - portrait output:', im.size)"
           python -c "from PIL import Image; im = Image.open('ci-smoke/results/test_compare.png'); assert im.size[1] == 768 and im.mode == 'RGB', f'wrong comparison image {im.size} {im.mode}'; print('comparison image:', im.size)"
+          python inference_realesrgan.py --model_info weights/test-models/8x-BoyMeBob-Redux.pth | grep 'backend: spandrel'
           echo "Inference output written to ci-smoke/results/test_out.png"
