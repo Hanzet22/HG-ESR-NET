@@ -12,14 +12,14 @@
 
 [![License](https://img.shields.io/github/license/Hanzet22/HG-ESR-NET.svg)](LICENSE)
 [![Python](https://img.shields.io/badge/python-3.10%20%7C%203.11%20%7C%203.12%20%7C%203.13%20%7C%203.14-blue.svg)](#-依赖与安装)
-[![Version](https://img.shields.io/badge/version-1.3.7-orange.svg)](VERSION.md)
+[![Version](https://img.shields.io/badge/version-1.3.8-orange.svg)](VERSION.md)
 [![Open issue](https://img.shields.io/github/issues/Hanzet22/HG-ESR-NET)](https://github.com/Hanzet22/HG-ESR-NET/issues)
 [![Closed issue](https://img.shields.io/github/issues-closed/Hanzet22/HG-ESR-NET)](https://github.com/Hanzet22/HG-ESR-NET/issues)
 
 </div>
 
 **HG-ESR-NET** 是一个通用超分辨率推理引擎，基于 Real-ESRGAN 成熟的放大流程构建，
-并扩展了一个混合架构检测层，可从单个模型文件中自动加载 **25 种以上的
+并扩展了一个混合架构检测层，可从单个模型文件中自动加载 **50 种以上的
 超分辨率/图像修复架构** —— 无需手写任何架构代码。
 
 只需指向来自 OpenModelDB、HuggingFace 或你自己训练的任意 `.pth` /
@@ -32,7 +32,7 @@
 ## ✨ HG-ESR-NET 新增了什么
 
 - **通用模型加载器**（`realesrgan/universal_loader.py`）—— 混合检测机制：
-  优先尝试 [Spandrel](https://github.com/chaiNNer-org/spandrel)（25 种以上架构，
+  优先尝试 [Spandrel](https://github.com/chaiNNer-org/spandrel)（42 种架构，安装 `spandrel_extra_arches` 后为 52 种，
   直接从原始 state_dict 自动推断超参数），如果 Spandrel 无法识别，
   则回退到手写的 `archs2/` 注册表（RRDBNet、SRVGGCompact、RealCUGAN 2x/3x/4x、CARN、MSRN、EDSR、MDSR、SRCNN、FSRCNN、ESPCN、VDSR、DRRN、LapSRN、RDN、DDBPN、ECBSR、SRFBN、MetaSR、RFDN、IMDN、WDSR、DRLN）。
 - **`--model_path` + `--arch`** —— 直接加载*任意*模型文件，并可选提供架构提示以处理边缘情况。
@@ -172,8 +172,8 @@ python inference_realesrgan.py -n RealESRGAN_x4plus -i inputs --face_enhance
 通过 Spandrel 自动处理（无需任何配置）：ESRGAN/RRDBNet、SRVGGCompact、SPAN、
 OmniSR、SAFMN、HAT、DAT、SwinIR、Swin2SR、SRFormer、RGT、DRCT、ATD、
 RealCUGAN（2x/2x_fast/3x/4x）、PLKSR/RealPLKSR、RestoreFormer、RetinexFormer、
-SCUNet、GRL、DITN、SeemoRe、MoSR、MoESR、DCTLSA 等等 —— 完整最新列表请见
-[Spandrel 支持的架构](https://github.com/chaiNNer-org/spandrel#supported-architectures)。
+SCUNet、GRL、DITN、SeemoRe、MoSR、MoESR、DCTLSA 等等。运行 `python inference_realesrgan.py --list_archs`
+即可从当前安装的 Spandrel 注册表中打印完整的最新架构列表。
 
 手写回退注册表（`archs2/`，仅在 Spandrel 无法识别模型时使用）：RRDBNet、
 SRVGGCompact、RealCUGAN 2x/3x/4x、CARN（MIT，ECCV 2018）、MSRN（MIT，ECCV 2018）、EDSR 与 MDSR（MIT，CVPRW 2017）、SRCNN、FSRCNN、ESPCN（Apache-2.0）、VDSR、RDN、DDBPN（MIT）、LapSRN（Apache-2.0）、DRRN、ECBSR、SRFBN、RFDN、IMDN、WDSR、DRLN（MIT）、MetaSR（Apache-2.0）。

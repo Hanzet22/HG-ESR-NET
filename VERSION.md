@@ -9,6 +9,38 @@ attribution specifics.
 
 ---
 
+## V1.3.8
+
+**Added**
+- The spandrel architecture registry is now fully exposed and verified instead
+  of being described by a hardcoded "25+" claim:
+  - `realesrgan/universal_loader.py` gains `spandrel_arch_names()`, returning
+    the sorted names of every architecture registered with spandrel (42 with
+    spandrel alone, 52 when the optional `spandrel_extra_arches` package is
+    installed), plus a reusable `_ensure_spandrel_extras()` helper that
+    replaced the install-once block previously inlined in `load_sr_model()`.
+  - `python inference_realesrgan.py --list_archs` now prints the complete
+    spandrel list first (with the count, or a clear message when spandrel is
+    not installed), followed by the archs2/ fallback registry.
+- `test_spandrel_archs.py` proves the claim end-to-end: it checks the exposed
+  registry size and a required subset of well-known architectures, then
+  round-trips 17 default-constructible spandrel architectures (OmniSR, DITN,
+  CRAFT, Swift-SRGAN, DCTLSA, MixDehazeNet, ATD, DAT, MoSR, PLKSR, GRL,
+  RetinexFormer, ESRGAN, RGT, DRCT, FDAT, SeemoRe) through the production
+  `load_sr_model()` path - build, save, reload, compare outputs (state_dict
+  equality for GRL, which re-generates non-persistent random hash tables on
+  construction). Verified passing on Python 3.10 and 3.14.
+- `.github/workflows/tests.yml` runs `test_spandrel_archs.py` in every matrix
+  job (Python 3.10-3.14), so the architecture-support claim stays continuously
+  verified on CI.
+
+**Changed**
+- READMEs (EN/ID/CN) now state the accurate support count (42/52) and point
+  to `--list_archs` as the always-current full list instead of a static
+  "25+" claim and an external link.
+
+---
+
 ## V1.3.7
 
 **Added**
