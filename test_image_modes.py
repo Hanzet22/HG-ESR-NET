@@ -28,6 +28,12 @@ These checks need no model checkpoint - they exercise the pure helpers that
                          GFPGAN prep converts any dtype/alpha to 8-bit
                          BGR over white, and the --compare builder
                          stacks before/after at matched height
+  9. CPU memory guards - denormalize_from_unit_float() scales in float32
+                         (within 1 LSB of the float64 reference, exact for
+                         32-bit scales), tiled and non-tiled enhance() agree
+                         pixel-exact through the strip/tile finalization, the
+                         legacy tile_process() tensor canvas is kept, and the
+                         no-tile CPU canvas warning fires
 
 Usage
 -----
@@ -35,14 +41,17 @@ Usage
 """
 
 import cv2
+import logging
 import numpy as np
 import os
 import sys
 import tempfile
+import torch
 from PIL import Image
 
+import realesrgan.utils as utils_module
 from inference_realesrgan import _compare_image, _read_image, _save_image, _to_uint8_bgr
-from realesrgan.utils import denormalize_from_unit_float, normalize_to_unit_float, safe_resize
+from realesrgan.utils import RealESRGANer, denormalize_from_unit_float, normalize_to_unit_float, safe_resize
 
 
 def check_dtype_roundtrip():
@@ -423,6 +432,134 @@ def check_safe_resize():
     return ok
 
 
+class _TripleNearestUpscaler(torch.nn.Module):
+    """Stub SR model: returns a 3x nearest-neighbor copy of its [0, 1] input,
+    enough to drive RealESRGANer.enhance() through every code path without a
+    real checkpoint."""
+
+    def forward(self, x):
+        return x.repeat_interleave(3, dim=2).repeat_interleave(3, dim=3).clamp(0, 1)
+
+
+def _make_stub_restorer(tile):
+    """Build a RealESRGANer around the stub model, saved as a bare state_dict."""
+    with tempfile.TemporaryDirectory() as tmp:
+        path = os.path.join(tmp, 'stub.pth')
+        torch.save({'params': _TripleNearestUpscaler().state_dict()}, path)
+        return RealESRGANer(
+            scale=3,
+            model_path=path,
+            model=_TripleNearestUpscaler(),
+            tile=tile,
+            tile_pad=2,
+            pre_pad=0,
+            half=False,
+            device=torch.device('cpu'),
+            show_tile_progress=False)
+
+
+def check_cpu_memory_guards():
+    """Check 9: CPU memory behavior of the OOM-recovery redesign - the
+    float32 fast path in denormalize_from_unit_float stays within 1 LSB of
+    the float64 reference (and exact for integer sources), tiled and non-tiled
+    enhance() produce identical final-dtype output through the new per-strip
+    / per-tile finalization, the legacy tensor canvas of tile_process() is
+    kept, and the no-tile CPU warning fires."""
+    print('=== 9. CPU memory guards (float32 denormalize, strip/tile finalization) ===')
+    ok = True
+    rng = np.random.default_rng(7)
+    norms = rng.random(4096).astype(np.float32)
+    for max_range, out_dtype in [(255.0, np.dtype(np.uint8)), (65535.0, np.dtype(np.uint16)),
+                                 (32767.0, np.dtype(np.int16))]:
+        got = denormalize_from_unit_float(norms, max_range, out_dtype)
+        reference = np.clip(np.rint(norms.astype(np.float64) * float(max_range)), 0,
+                            np.iinfo(out_dtype).max).astype(out_dtype)
+        diff = np.abs(got.astype(np.int64) - reference.astype(np.int64))
+        if diff.max() > 1:
+            print(f'  FAIL  float32 denormalize deviates {diff.max()} LSB from float64 at '
+                  f'max_range={max_range:g}')
+            ok = False
+        else:
+            print(f'  OK    float32 denormalize within 1 LSB of float64 at max_range={max_range:g}')
+    u32 = denormalize_from_unit_float(norms, 4294967295.0, np.dtype(np.uint32))
+    reference = np.clip(np.rint(norms.astype(np.float64) * 4294967295.0), 0, 4294967295).astype(np.uint32)
+    if not np.array_equal(u32, reference):
+        print('  FAIL  32-bit scale no longer exact (float64 path regressed)')
+        ok = False
+    else:
+        print('  OK    32-bit scale stays exact through the float64 path')
+
+    img = rng.integers(0, 256, (13, 11, 3), dtype=np.uint8)
+    tiled, mode_t = _make_stub_restorer(4).enhance(img)
+    full, mode_f = _make_stub_restorer(0).enhance(img)
+    reference = img[np.arange(39) // 3][:, np.arange(33) // 3, :]
+    if mode_t != 'RGB' or mode_f != 'RGB' or tiled.shape != (39, 33, 3) or full.shape != (39, 33, 3):
+        print(f'  FAIL  unexpected output shape/mode: tiled {tiled.shape} {mode_t}, full {full.shape} {mode_f}')
+        ok = False
+    elif not (np.array_equal(tiled, full) and np.array_equal(tiled, reference)):
+        print('  FAIL  tiled and non-tiled enhance() disagree (or miss the nearest-neighbor reference)')
+        ok = False
+    else:
+        print('  OK    tiled and non-tiled enhance() are identical and pixel-exact (uint8)')
+
+    img16 = rng.integers(0, 65536, (6, 5, 3), dtype=np.uint16)
+    tiled16, _ = _make_stub_restorer(3).enhance(img16)
+    full16, _ = _make_stub_restorer(0).enhance(img16)
+    if tiled16.dtype != np.uint16 or not np.array_equal(tiled16, full16):
+        print(f'  FAIL  16-bit tiled/finalize round-trip broken (dtype {tiled16.dtype})')
+        ok = False
+    else:
+        print('  OK    16-bit input survives tile finalization value-exact (uint16)')
+
+    img_rgba = rng.integers(0, 256, (6, 5, 4), dtype=np.uint8)
+    out_rgba, mode_rgba = _make_stub_restorer(3).enhance(img_rgba)
+    ref_rgb = img_rgba[np.arange(18) // 3][:, :, :3][:, np.arange(15) // 3, :]
+    ref_alpha = img_rgba[np.arange(18) // 3][:, :, 3][:, np.arange(15) // 3]
+    if mode_rgba != 'RGBA' or out_rgba.shape != (18, 15, 4) \
+            or not (np.array_equal(out_rgba[..., :3], ref_rgb) and np.array_equal(out_rgba[..., 3], ref_alpha)):
+        print('  FAIL  RGBA tiled finalization (color or alpha channel) wrong')
+        ok = False
+    else:
+        print('  OK    RGBA tiled finalization keeps color and alpha pixel-exact')
+
+    img_gray = rng.integers(0, 256, (6, 5), dtype=np.uint8)
+    out_gray, mode_gray = _make_stub_restorer(3).enhance(img_gray)
+    ref_gray = img_gray[np.arange(18) // 3][:, np.arange(15) // 3]
+    if mode_gray != 'L' or out_gray.dtype != np.uint8 or not np.array_equal(out_gray, ref_gray):
+        print('  FAIL  grayscale tiled finalization wrong')
+        ok = False
+    else:
+        print('  OK    grayscale tiled finalization stays pixel-exact (L mode)')
+
+    restorer = _make_stub_restorer(4)
+    restorer.pre_process(np.zeros((6, 5, 3), dtype=np.float32))
+    restorer.tile_process()
+    if not (isinstance(restorer.output, torch.Tensor) and tuple(restorer.output.shape) == (1, 3, 18, 15)):
+        print(f'  FAIL  legacy tile_process() canvas changed: {type(restorer.output)} {restorer.output.shape}')
+        ok = False
+    else:
+        print('  OK    legacy tile_process() keeps the (1, 3, H*scale, W*scale) tensor canvas')
+
+    records = []
+    capture = logging.Handler()
+    capture.emit = lambda record: records.append(record.getMessage())
+    warn_logger = logging.getLogger('realesrgan.utils')
+    original_threshold = utils_module._CPU_NO_TILE_WARN_BYTES
+    warn_logger.addHandler(capture)
+    utils_module._CPU_NO_TILE_WARN_BYTES = 1
+    try:
+        _make_stub_restorer(0).enhance(np.zeros((4, 4, 3), dtype=np.uint8))
+        if not any('CPU run without tiling' in message for message in records):
+            print(f'  FAIL  no-tile CPU warning missing (got {records})')
+            ok = False
+        else:
+            print('  OK    no-tile CPU canvas warning fires')
+    finally:
+        utils_module._CPU_NO_TILE_WARN_BYTES = original_threshold
+        warn_logger.removeHandler(capture)
+    return ok
+
+
 def main():
     """Run all checks and exit non-zero on any failure."""
     ok = check_dtype_roundtrip()
@@ -433,6 +570,7 @@ def main():
     ok = check_extra_color_modes() and ok
     ok = check_file_formats() and ok
     ok = check_output_options() and ok
+    ok = check_cpu_memory_guards() and ok
     if not ok:
         print('\nimage mode checks FAILED')
         sys.exit(1)

@@ -9,6 +9,101 @@ attribution specifics.
 
 ---
 
+## V1.3.19
+
+**Changed**
+- `Comparison/` now holds plain upscaled results ("after" images) instead
+  of side-by-side before/after composites - one clean, editable PNG per
+  demo input per model, named after the input (`<input-stem>.png`),
+  downscaled to a 1600 px long edge as before. The `--compare` command
+  itself is untouched; only the committed demo set changed. To compare,
+  open the matching file from `inputs/` next to it.
+- Both model sets re-rendered from scratch (RealPLSKR 4x and BoyMeBob 8x,
+  all 7 demo inputs, `--fp32 --tile 128` on CPU); `Comparison/README.md`
+  updated to match.
+- New attribution: the three demo inputs that are not the maintainer's own
+  work (OC Furry Dragon via Furbooru, Gintan city photo via @FurryGintan,
+  FurMony lineup via @furmony) are now credited in ATTRIBUTIONS.md's new
+  "Demo images & derived media" section; all other demo/showcase/Comparison
+  media is the maintainer's own.
+
+---
+
+## V1.3.18
+
+**Changed**
+- Refined V1.3.17's opt-in into true universal-loader semantics:
+  `spandrel_extra_arches` stays out of the default requirements (it is
+  still never installed for you), but when the user installs it, the
+  universal loader registers its architectures **automatically** - no
+  per-run flag needed. The loader simply uses whatever the environment
+  provides.
+- `use_extra_arches` (`load_sr_model` / `RealESRGANer` /
+  `spandrel_arch_names`) is now tri-state: `None` (default) =
+  auto-detect, `False` = guarantee the non-commercial / restrictively
+  licensed architectures never load this run (commercial hosting;
+  `cog_predict.py` passes this explicitly), `True` = like auto but warns
+  when the package is missing.
+- CLI: `--extra_arches` replaced by `--no_extra_arches` - the only flag
+  still needed is the one that excludes the restrictive architectures.
+- Missing-package case logs a one-time debug line instead of a warning
+  (nothing was requested); docs updated (README ×3, ATTRIBUTIONS.md).
+
+**Verification**
+- 3.14 (package installed): default run reports 52 architectures, no flag.
+- 3.10 (package absent): default run reports 42 architectures, silent.
+- `--no_extra_arches` on 3.14: restrictive architectures stay out.
+
+---
+
+## V1.3.17
+
+**Changed**
+- `spandrel_extra_arches` is no longer a default dependency and can no
+  longer activate implicitly: it was removed from `requirements.txt` (it
+  stays available via `pip install .[extra-arches]`) and the universal
+  loader now requires an explicit `--extra_arches` (CLI) /
+  `use_extra_arches=True` (`load_sr_model` / `RealESRGANer` / `spandrel_arch_names`)
+  request per run to install its non-commercial / restrictively licensed
+  architectures. `--list_archs`, `--model_info` and the normal inference
+  path all honor the flag.
+- Dev tests opt in explicitly (`use_extra_arches=True`); every architecture
+  they check lives in spandrel's main registry, so CI stays green without
+  the optional package.
+
+## V1.3.16
+
+**Changed**
+- CPU OOM recovery: the output finalization inside `RealESRGANer.enhance()`
+  now runs one row-strip at a time and `denormalize_from_unit_float()` scales
+  in float32 whenever the range is exactly representable (float64 only for
+  32-bit integer scales), removing the several-gigabyte float64 full-output
+  copies that previously got large 8x jobs killed by the OS on constrained
+  CPU machines. Tiled inference pastes each upscaled tile straight into the
+  final `out_dtype` canvas instead of accumulating a float32 tensor canvas,
+  so peak memory is now one output-sized canvas plus per-tile temporaries.
+- Tiled and non-tiled runs are pixel-identical (verified bit-exact against
+  real checkpoints); a warning now fires when a no-tile CPU run would
+  allocate a >1 GB canvas, pointing at `--tile`.
+- Proof on a 5-core / ~6 GB constrained CPU box: every demo input now
+  completes with the 8x model at `--tile 128`, including the largest
+  (1154x1539 in, 9232x12312 out, ~113 MP) that was previously OS-killed;
+  the remaining ceiling is the per-tile forward pass itself, so high-scale
+  models want a smaller `--tile` there. `Comparison/8x-BoyMeBob-Redux/`
+  now covers all 7 inputs.
+- `test_image_modes.py` check 9 covers all of the above with a stub model
+  (no checkpoint needed).
+
+## V1.3.15
+
+**Added**
+- `Comparison/`: before/after images of the demo set generated with
+  `--compare` from two OpenModelDB models - `4x-PurePhoto-RealPLSKR` (all 7
+  inputs) and `8x-BoyMeBob-Redux` (the two inputs whose 8x output fits in
+  constrained CPU memory, ~12 MP; the larger ones need more RAM or a GPU).
+  Files are downscaled to a 1600 px long edge to keep the repo light;
+  `Comparison/README.md` documents the layout and the regeneration command.
+
 ## V1.3.14
 
 **Added**

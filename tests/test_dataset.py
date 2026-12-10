@@ -8,7 +8,7 @@ from realesrgan.data.realesrgan_paired_dataset import RealESRGANPairedDataset
 def test_realesrgan_dataset():
 
     with open('tests/data/test_realesrgan_dataset.yml', mode='r') as f:
-        opt = yaml.load(f, Loader=yaml.FullLoader)
+        opt = yaml.safe_load(f)
 
     dataset = RealESRGANDataset(opt)
     assert dataset.io_backend_opt['type'] == 'disk'  # io backend
@@ -82,7 +82,7 @@ def test_realesrgan_dataset():
 def test_realesrgan_paired_dataset():
 
     with open('tests/data/test_realesrgan_paired_dataset.yml', mode='r') as f:
-        opt = yaml.load(f, Loader=yaml.FullLoader)
+        opt = yaml.safe_load(f)
 
     dataset = RealESRGANPairedDataset(opt)
     assert dataset.io_backend_opt['type'] == 'disk'  # io backend

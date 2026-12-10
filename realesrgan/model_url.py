@@ -154,10 +154,12 @@ def _extract_mediafire_direct(page_html: str):
 
 def _resolve_mediafire_url(share_url: str, timeout: float = 60):
     """Fetch a MediaFire share page and return its direct-download URL."""
+    if not share_url.startswith(('http://', 'https://')):
+        raise ModelURLError(f'Unsupported MediaFire share URL scheme: {share_url}')
     req = urllib.request.Request(
         share_url, headers={'User-Agent': 'Mozilla/5.0 (compatible; HG-ESR-NET model downloader)'})
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:  # nosec B310 - scheme validated above
             page_html = resp.read().decode('utf-8', 'replace')
     except (urllib.error.URLError, OSError) as e:
         raise ModelURLError(f'Could not fetch the MediaFire share page {share_url}: {e}') from e

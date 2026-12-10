@@ -1,0 +1,46 @@
+# This workflow scans the repository against the OSV (Open Source
+# Vulnerabilities) database on every PR and reports the results to the
+# Security tab. It uses the official scanner action directly instead of
+# Google's reusable PR workflow (which compares before/after results) so
+# the job graph stays self-contained; findings are visible in
+# Security > Code scanning and the scan never blocks the PR by itself.
+
+name: OSV-Scanner
+
+on:
+  pull_request:
+    branches: [ "main" ]
+  merge_group:
+    branches: [ "main" ]
+  schedule:
+    - cron: '43 7 * * 3'
+  push:
+    branches: [ "main" ]
+
+permissions:
+  # Require writing security events to upload SARIF file to security tab
+  security-events: write
+  # Read commit contents
+  contents: read
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Scan for known vulnerabilities with OSV-Scanner
+        uses: google/osv-scanner-action/osv-scanner-action@v2.7.1
+        with:
+          scan-args: |-
+            --recursive
+            --format sarif
+            --output results.sarif
+            ./
+        # the scanner exits non-zero when it finds vulnerabilities - keep
+        # going so the SARIF upload below still runs
+        continue-on-error: true
+      - name: Upload SARIF to the Security tab
+        uses: github/codeql-action/upload-sarif@v3
+        if: ${{ always() }}
+        with:
+          sarif_file: results.sarif

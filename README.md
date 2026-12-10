@@ -1,6 +1,6 @@
 <meta name="google-site-verification" content="8aqOp2TrB2EV2dHv2o4NywAKiPa4-DwUBgMTEMyxzcU" />
 <p align="center">
-  <img src="assets/realesrgan_logo.png" height=120>
+  <img src="assets/New Project 14 [E30CFCE].png" height=120>
 </p>
 
 <div align="center">
@@ -13,7 +13,7 @@
 
 [![License](https://img.shields.io/github/license/Hanzet22/HG-ESR-NET.svg)](LICENSE)
 [![Python](https://img.shields.io/badge/python-3.10%20%7C%203.11%20%7C%203.12%20%7C%203.13%20%7C%203.14-blue.svg)](#-dependencies-and-installation)
-[![Version](https://img.shields.io/badge/version-1.3.14-orange.svg)](VERSION.md)
+[![Version](https://img.shields.io/badge/version-1.3.19-orange.svg)](VERSION.md)
 [![Open issue](https://img.shields.io/github/issues/Hanzet22/HG-ESR-NET)](https://github.com/Hanzet22/HG-ESR-NET/issues)
 [![Closed issue](https://img.shields.io/github/issues-closed/Hanzet22/HG-ESR-NET)](https://github.com/Hanzet22/HG-ESR-NET/issues)
 
@@ -217,9 +217,13 @@ MSRN (MIT, ECCV 2018), EDSR and MDSR (MIT, CVPRW 2017), SRCNN, FSRCNN, ESPCN
 SRFBN, RFDN, IMDN, WDSR, DRLN (MIT), MetaSR (Apache-2.0).
 
 Architectures under restrictive/non-commercial licenses are available via
-the separate `spandrel_extra_arches` package - see the licensing note in
-[ATTRIBUTIONS.md](ATTRIBUTIONS.md) before enabling it for anything beyond
-personal or non-commercial use.
+the separate `spandrel_extra_arches` package - it is **not** a default
+dependency, but the universal loader uses it automatically whenever it is
+installed in the environment (no flag needed). Pass `--no_extra_arches`
+(or `use_extra_arches=False`) to guarantee those architectures never load,
+e.g. for commercial hosting. See the licensing note in
+[ATTRIBUTIONS.md](ATTRIBUTIONS.md) before using them beyond personal or
+non-commercial use.
 
 ---
 

@@ -47,7 +47,8 @@ def resolve_pcloud_url():
         'fileid': PCLOUD_FILEID,
     })
     request = urllib.request.Request(api, headers={'User-Agent': 'Mozilla/5.0'})
-    with urllib.request.urlopen(request, timeout=60) as response:
+    with urllib.request.urlopen(
+            request, timeout=60) as response:  # nosec B310 - hardcoded https://api.pcloud.com endpoint
         data = json.load(response)
     if data.get('result') != 0:
         raise SystemExit(f'pCloud API error {data.get("result")} for {MODEL_ID} - the share link may '
@@ -73,9 +74,11 @@ def main():
         os.remove(args.dest)
 
     url = resolve_pcloud_url()
+    if not url.startswith(('http://', 'https://')):
+        raise ValueError(f'Unexpected download URL scheme: {url}')
     os.makedirs(os.path.dirname(os.path.abspath(args.dest)), exist_ok=True)
     print(f'Downloading {MODEL_ID} ({EXPECTED_SIZE:,} bytes)...')
-    urllib.request.urlretrieve(url, args.dest)
+    urllib.request.urlretrieve(url, args.dest)  # nosec B310 - scheme validated above
 
     actual = sha256_of(args.dest)
     if actual != EXPECTED_SHA256:
