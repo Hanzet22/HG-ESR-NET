@@ -3,8 +3,10 @@
 # GitHub-hosted VM that hosts the container is Ubuntu-based (GitHub does not
 # offer Debian runners). Python 3.11-3.14 run on trixie (Debian 13), required
 # because the setup-python CPython 3.14 build needs GLIBC 2.38+, which stable
-# bookworm (GLIBC 2.36) cannot provide. Python 3.10 stays on bookworm: it is
-# EOL, so setup-python publishes no CPython 3.10 build for Debian 13.
+# bookworm (GLIBC 2.36) cannot provide. Python 3.10 also stays on Debian:
+# setup-python publishes no CPython 3.10 build for any Debian release (3.10
+# is EOL), so that job installs 3.10 with uv (python-build-standalone)
+# instead of setup-python.
 #
 # Installs CPU-only torch builds to keep runs fast, downloads one real
 # OpenModelDB checkpoint (8x-BoyMeBob-Redux, an 8x ESRGAN+ model, fetched and
@@ -46,9 +48,17 @@ jobs:
         uses: actions/checkout@v7
 
       - name: Set up Python ${{ matrix.python-version }}
+        if: matrix.python-version != '3.10'
         uses: actions/setup-python@v6
         with:
           python-version: ${{ matrix.python-version }}
+
+      - name: Install Python 3.10 via uv (setup-python has no Debian 3.10 build)
+        if: matrix.python-version == '3.10'
+        run: |
+          curl -LsSf https://astral.sh/uv/install.sh | sh
+          uv venv --seed /opt/venv --python 3.10
+          echo /opt/venv/bin >> "$GITHUB_PATH"
 
       - name: Cache the test model
         uses: actions/cache@v4

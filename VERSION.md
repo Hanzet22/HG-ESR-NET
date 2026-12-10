@@ -19,10 +19,12 @@ attribution specifics.
   Debian job environment; a small apt step (git, ca-certificates,
   libsqlite3) prepares the bare container before checkout. Python 3.11-3.14
   run on `debian:trixie` (the setup-python CPython 3.14 build needs GLIBC
-  2.38+, which bookworm cannot provide); Python 3.10 (EOL, no trixie build
-  published) stays on `debian:bookworm`. Security workflows (Bandit, CodeQL,
-  OSV-Scanner, Scorecard) stay on the plain runner because several of them
-  are Docker-based and cannot run nested inside a container.
+  2.38+, which bookworm cannot provide); Python 3.10 also stays on Debian
+  via an `uv`-installed interpreter, because setup-python publishes no
+  CPython 3.10 build for any Debian release (3.10 is EOL). Security
+  workflows (Bandit, CodeQL, OSV-Scanner, Scorecard) stay on the plain
+  runner because several of them are Docker-based and cannot run nested
+  inside a container.
 
 **Verification**
 - `actionlint` passes on the updated workflow.
