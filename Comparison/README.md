@@ -3,7 +3,10 @@
 Before/after comparisons of every demo input in `inputs/`, generated with the
 `--compare` flag (left = original resized to the result's height, right =
 upscaled, white separator column between them). Kept in the repo so they can
-be edited and reused freely.
+be edited and reused freely. Three demo inputs are not the maintainer's own
+work - see the "Demo images & derived media" section in
+[ATTRIBUTIONS.md](../ATTRIBUTIONS.md) for their sources; everything else
+here derives from the maintainer's own photos.
 
 ## Layout
 
