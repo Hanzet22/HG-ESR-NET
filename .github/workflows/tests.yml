@@ -42,7 +42,7 @@ jobs:
       - name: Install base packages (Debian container)
         run: |
           apt-get update
-          apt-get install -y --no-install-recommends git ca-certificates libsqlite3-0
+          apt-get install -y --no-install-recommends git curl ca-certificates libsqlite3-0
 
       - name: Checkout repository
         uses: actions/checkout@v7
