@@ -9,6 +9,21 @@ attribution specifics.
 
 ---
 
+## V1.3.10
+
+**Added**
+- Sample upscaled outputs of the full demo set, now shipped in `assets/`
+  (`upscaled-3D_Furry.jpg`, `upscaled-FurMony_Character_List.jpg`,
+  `upscaled-Gintan_Standing_In_The_Middle_Of_The_City.jpg`,
+  `upscaled-Hall_TKJ.jpg`, `upscaled-Human_In_Photo_Effect.jpg`,
+  `upscaled-Human_In_Photo_Effect_BW.png`, `upscaled-OC_Dragon.jpg`).
+  Produced with the 4x-PurePhoto-RealPLSKR model (CC-BY-SA-4.0, by
+  asterixcool, from OpenModelDB) at `--outscale 4 --fp32`, auto-loaded
+  through the universal loader as `backend=spandrel, arch=PLKSR, scale=4` -
+  7/7 succeeded, RGBA alpha preserved on the B&W output.
+
+---
+
 ## V1.3.9
 
 **Changed**
