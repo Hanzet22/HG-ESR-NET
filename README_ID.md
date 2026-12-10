@@ -12,7 +12,7 @@
 
 [![License](https://img.shields.io/github/license/Hanzet22/HG-ESR-NET.svg)](LICENSE)
 [![Python](https://img.shields.io/badge/python-3.10%20%7C%203.11%20%7C%203.12%20%7C%203.13%20%7C%203.14-blue.svg)](#-dependensi-dan-instalasi)
-[![Version](https://img.shields.io/badge/version-1.3.8-orange.svg)](VERSION.md)
+[![Version](https://img.shields.io/badge/version-1.3.9-orange.svg)](VERSION.md)
 [![Open issue](https://img.shields.io/github/issues/Hanzet22/HG-ESR-NET)](https://github.com/Hanzet22/HG-ESR-NET/issues)
 [![Closed issue](https://img.shields.io/github/issues-closed/Hanzet22/HG-ESR-NET)](https://github.com/Hanzet22/HG-ESR-NET/issues)
 
@@ -114,6 +114,10 @@ python test_universal_loader.py --model_path weights/model_kamu.pth
 ```bash
 python inference_realesrgan.py -i inputs/ --model_path weights/model_kamu.pth -o results/
 ```
+
+`inputs/` bawaan berisi satu set demo kecil (furry art, fursuit, lorong
+sekolah, dan potret termasuk versi B&W) - ganti dengan gambar milikmu
+sendiri kapan saja, atau arahkan `-i` ke path sembarang.
 
 Arsitektur dan scale terdeteksi otomatis. Kalau deteksinya ambigu, paksa manual:
 

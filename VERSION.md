@@ -9,6 +9,21 @@ attribution specifics.
 
 ---
 
+## V1.3.9
+
+**Changed**
+- Replaced the 9 bundled Real-ESRGAN demo images in `inputs/` with a new
+  demo set of 7 photos: furry art (3D_Furry, OC_Dragon, FurMony_Character_List),
+  a fursuit shot (Gintan_Standing_In_The_Middle_Of_The_City), a school
+  hallway (Hall_TKJ), and portraits (Human_In_Photo_Effect plus a B&W
+  variant). All verified loadable - grayscale and RGBA inputs are handled
+  natively by the inference pipeline (alpha channel is upscaled alongside
+  the image).
+- READMEs (EN/ID/CN) describe the new demo set, and the example command in
+  `cog_predict.py` no longer references a removed demo file.
+
+---
+
 ## V1.3.8
 
 **Added**
