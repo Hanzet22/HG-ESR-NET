@@ -45,9 +45,11 @@ def normalize_to_unit_float(img):
         unsigned scale
       - floats (16/32/64-bit): by convention already [0, 1] (HDR/LDR float
         TIFF/PNG); values are clipped to [0, 1], output cast back to the
-        input dtype. Floats storing 0-255 or 0-65535 (seen in the wild from
-        tools that exported floats without scaling) are detected by their
-        maximum and normalized accordingly.
+        input dtype. Floats storing 0-255 (seen in the wild from tools that
+        exported floats without scaling) are detected by their maximum and
+        normalized accordingly; anything above 255 - e.g. Radiance HDR with
+        physical luminance values - is normalized by its own maximum so
+        bright-enough model input is preserved.
 
     The old heuristic (np.max(img) > 256 -> 16-bit) broke 16-bit images whose
     samples never exceed 256 and float images in [0, 1] (which got divided by
@@ -64,8 +66,6 @@ def normalize_to_unit_float(img):
             max_range = 1.0
         elif img_max <= 255.0:
             max_range = 255.0
-        elif img_max <= 65535.0:
-            max_range = 65535.0
         else:
             max_range = img_max
             logger.debug(f'float image with max {img_max:g} outside usual ranges - '

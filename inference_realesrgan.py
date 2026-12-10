@@ -39,12 +39,14 @@ def _read_image(path):
     swapped colors. For those files only, Pillow is used to convert CMYK ->
     RGB first. Palette (P), grayscale+alpha (LA), bilevel (1), 16-bit gray
     (I;16) and float (F) files are all decoded correctly by cv2 itself and
-    keep the cv2 path (preserving native dtypes). Returns None when the file
-    is not readable as an image at all.
+    keep the cv2 path (preserving native dtypes). Formats OpenCV ships no
+    codec for (TGA is the proven case - cv2.imread returns None) fall
+    through to Pillow via _read_image_pillow(). Returns None when neither
+    reader can decode the file.
     """
     img = cv2.imread(path, cv2.IMREAD_UNCHANGED)
     if img is None:
-        return None
+        return _read_image_pillow(path)
     try:
         from PIL import Image
 
@@ -59,17 +61,56 @@ def _read_image(path):
     return cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR)
 
 
+def _read_image_pillow(path):
+    """Decode with Pillow when OpenCV has no codec for the format.
+
+    Only reached after cv2.imread returns None - OpenCV builds ship without
+    a TGA codec, so a TGA file is the proven case. Palette (P) images are
+    flattened to RGBA when the palette carries transparency and to RGB
+    otherwise, bilevel (1) becomes L and CMYK becomes RGB; every other mode
+    keeps its native dtype (L, LA, I;16, I, F, RGB, RGBA). 3-channel data
+    is reordered RGB -> BGR and 4-channel RGBA -> BGRA so the pipeline sees
+    the same channel order the cv2 decoders produce. Returns None when
+    Pillow cannot decode the file either (e.g. EXR - no codec on either
+    side without an extra dependency).
+    """
+    try:
+        from PIL import Image
+
+        with Image.open(path) as pil_img:
+            mode = pil_img.mode
+            if mode == 'P':
+                pil_img = pil_img.convert('RGBA' if 'transparency' in pil_img.info else 'RGB')
+            elif mode == '1':
+                pil_img = pil_img.convert('L')
+            elif mode == 'CMYK':
+                pil_img = pil_img.convert('RGB')
+            arr = np.asarray(pil_img)
+    except Exception:
+        return None
+    if arr.ndim == 3 and arr.shape[2] == 4:
+        arr = arr[:, :, [2, 1, 0, 3]]
+    elif arr.ndim == 3 and arr.shape[2] == 3:
+        arr = arr[:, :, [2, 1, 0]]
+    return arr
+
+
 def _save_image(save_path, output):
-    """Save with cv2, falling back to Pillow for dtypes cv2 cannot write.
+    """Save with cv2, falling back to Pillow for dtypes/formats it cannot write.
 
     cv2.imwrite silently returns False for combinations it does not support
-    (e.g. 32-bit int or 64-bit float data in a PNG), so the return value is
-    checked and Pillow takes over - casting 64-bit float to 32-bit float
-    (PIL mode F) and 32-bit unsigned to 32-bit signed (PIL mode I) when the
-    target format demands it. Returns False when neither writer can save.
+    (e.g. 32-bit int or 64-bit float data in a PNG) and raises for formats
+    the build has no writer codec for (TGA in the same builds that cannot
+    read it), so the call is guarded and Pillow takes over - casting 64-bit
+    float to 32-bit float (PIL mode F) and 32-bit unsigned to 32-bit signed
+    (PIL mode I) when the target format demands it. Returns False when
+    neither writer can save.
     """
-    if cv2.imwrite(save_path, output):
-        return True
+    try:
+        if cv2.imwrite(save_path, output):
+            return True
+    except cv2.error:
+        pass
     arr = output
     if arr.ndim == 2:
         mode = 'L'
@@ -384,8 +425,8 @@ def main():
         img = _read_image(path)
         if img is None:
             logger.warning(f'Skipping {os.path.basename(path)}: not readable as an image by OpenCV '
-                           f'(not an image file, or a format cv2 does not support - e.g. video files, '
-                           f'some RAW formats, corrupted files).')
+                           f'or Pillow (not an image file, or a format with no codec - e.g. video '
+                           f'files, some RAW formats, EXR, corrupted files).')
             n_skipped += 1
             continue
         img, exif_rotated = _apply_exif_orientation(img, path)

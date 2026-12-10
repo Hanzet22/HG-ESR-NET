@@ -9,6 +9,36 @@ attribution specifics.
 
 ---
 
+## V1.3.12
+
+**Added**
+- File formats OpenCV ships no codec for now load through a Pillow fallback
+  (`_read_image_pillow()` in `inference_realesrgan.py`). TGA is the proven
+  case: in these builds `cv2.imread` returns None and `cv2.imwrite` raises,
+  so a TGA input used to be skipped entirely and a TGA output crashed.
+  Palette, bilevel and CMYK images are flattened the same way the cv2 path
+  does, and 3/4-channel data is reordered into the BGR/BGRA layout the
+  pipeline uses, so colors survive the round trip. EXR stays unsupported
+  (no codec on either side without an extra dependency) and is skipped
+  with a clear message.
+- Verified file formats: multi-page TIFF (first page), 16-bit RGB PNG,
+  16-bit RGBA TIFF, Radiance HDR, WebP with alpha and the remaining Pillow
+  color modes (YCbCr, LAB, PA, 32-bit signed gray) all load correctly;
+  HSV is not storable in any image file, so it has no reader path.
+
+**Fixed**
+- Radiance HDR (.hdr) no longer comes out nearly black for dim scenes:
+  the float branch of `normalize_to_unit_float()` had a 0-65535 convention
+  tier that scaled physical luminance values (e.g. max 492) down by 65535
+  before the model ever saw them. Floats above 255 are now normalized by
+  their own maximum, which keeps bright-enough model input; the 0-1 and
+  0-255 conventions keep their tiers.
+- `_save_image()` no longer crashes on extensions OpenCV has no writer
+  for - `cv2.imwrite` raises there instead of returning False, so the
+  call is guarded and the Pillow fallback handles the save.
+- `test_image_modes.py` gained checks 6-7 covering all of the above; they
+  run in every CI matrix job (Python 3.10-3.14).
+
 ## V1.3.11
 
 **Added**
