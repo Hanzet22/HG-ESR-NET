@@ -57,6 +57,7 @@ jobs:
         if: matrix.python-version == '3.10'
         run: |
           curl -LsSf https://astral.sh/uv/install.sh | sh
+          export PATH="$HOME/.local/bin:$PATH"
           uv venv --seed /opt/venv --python 3.10
           echo /opt/venv/bin >> "$GITHUB_PATH"
 
