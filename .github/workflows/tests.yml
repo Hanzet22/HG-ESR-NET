@@ -70,7 +70,8 @@ jobs:
         run: |
           mkdir -p ci-smoke/inputs
           python -c "import numpy as np; from PIL import Image; rng = np.random.default_rng(0); exif = Image.Exif(); exif[274] = 6; Image.fromarray(rng.integers(0, 256, (64, 96, 3)).astype('uint8')).save('ci-smoke/inputs/test.png', exif=exif)"
-          python inference_realesrgan.py --model_path weights/test-models/8x-BoyMeBob-Redux.pth -i ci-smoke/inputs -o ci-smoke/results --outscale 8 --fp32
+          python inference_realesrgan.py --model_path weights/test-models/8x-BoyMeBob-Redux.pth -i ci-smoke/inputs -o ci-smoke/results --outscale 8 --fp32 --compare --jpg_quality 95
           test -f ci-smoke/results/test_out.png
           python -c "from PIL import Image; im = Image.open('ci-smoke/results/test_out.png'); assert im.size == (512, 768), f'wrong output size {im.size} - EXIF orientation not applied'; print('EXIF orientation applied - portrait output:', im.size)"
+          python -c "from PIL import Image; im = Image.open('ci-smoke/results/test_compare.png'); assert im.size[1] == 768 and im.mode == 'RGB', f'wrong comparison image {im.size} {im.mode}'; print('comparison image:', im.size)"
           echo "Inference output written to ci-smoke/results/test_out.png"

@@ -12,7 +12,7 @@
 
 [![License](https://img.shields.io/github/license/Hanzet22/HG-ESR-NET.svg)](LICENSE)
 [![Python](https://img.shields.io/badge/python-3.10%20%7C%203.11%20%7C%203.12%20%7C%203.13%20%7C%203.14-blue.svg)](#-依赖与安装)
-[![Version](https://img.shields.io/badge/version-1.3.12-orange.svg)](VERSION.md)
+[![Version](https://img.shields.io/badge/version-1.3.13-orange.svg)](VERSION.md)
 [![Open issue](https://img.shields.io/github/issues/Hanzet22/HG-ESR-NET)](https://github.com/Hanzet22/HG-ESR-NET/issues)
 [![Closed issue](https://img.shields.io/github/issues-closed/Hanzet22/HG-ESR-NET)](https://github.com/Hanzet22/HG-ESR-NET/issues)
 
@@ -184,6 +184,23 @@ SRVGGCompact、RealCUGAN 2x/3x/4x、CARN（MIT，ECCV 2018）、MSRN（MIT，ECC
 受限制/非商业许可证的架构可通过独立的 `spandrel_extra_arches` 包获取 ——
 在将其用于个人/非商业用途之外的场景前，请务必阅读
 [ATTRIBUTIONS.md](ATTRIBUTIONS.md) 中的许可说明。
+
+---
+
+## 🖼️ 效果展示
+
+左：处理前 / 右：处理后，使用新增的 `--compare` 参数生成：
+
+<p align="center">
+  <img src="assets/showcase/furry-art-compare.png" width="48%" alt="Furry art 处理前后（8x-BoyMeBob-Redux，4x）">
+  <img src="assets/showcase/bw-portrait-compare.png" width="48%" alt="黑白人像处理前后（RealESRGAN_x2plus，2x）">
+</p>
+
+左图：`3D_Furry.jpg`，使用社区模型
+[8x-BoyMeBob-Redux](https://openmodeldb.info/models/8x-BoyMeBob-Redux)，
+`--outscale 4`。右图：`Human_In_Photo_Effect_BW.png`（RGBA - 对比图中的
+透明通道已合成到白色背景上），使用官方 `RealESRGAN_x2plus`，`--outscale 2`。
+随时可以用 `--compare` 重新生成。
 
 ---
 

@@ -10,6 +10,7 @@ except ImportError:
     np = None
 
 from realesrgan import RealESRGANer
+from realesrgan.utils import normalize_to_unit_float, safe_resize
 
 # Built-in official model registry - kept ONLY for the convenience -n flag
 # (download-by-name for the original 6 official checkpoints). Any other
@@ -95,7 +96,67 @@ def _read_image_pillow(path):
     return arr
 
 
-def _save_image(save_path, output):
+def _composite_over_white(img):
+    """Flatten a 2/4-channel image over white, keeping every other layout.
+
+    Alpha is applied in the normalized [0, 1] domain (img * alpha +
+    (1 - alpha) * white) so 16-bit and float alpha stay proportional to
+    the sample values. 2D grayscale and 3-channel BGR pass through
+    unchanged; the result is always 3-channel. Expects a normalized float
+    image and returns one.
+    """
+    if img.ndim == 2:
+        return img[:, :, None]
+    if img.shape[2] == 2:
+        return img[:, :, :1] * img[:, :, 1:2] + (1.0 - img[:, :, 1:2])
+    if img.shape[2] == 4:
+        return img[:, :, :3] * img[:, :, 3:4] + (1.0 - img[:, :, 3:4])
+    return img
+
+
+def _to_uint8_bgr(img):
+    """Convert any supported dtype/color layout to 8-bit BGR.
+
+    GFPGAN (and the side-by-side comparison writer) assume 8-bit BGR with
+    3 channels: 16-bit or float inputs would overflow or crash its cv2
+    code paths, and an alpha channel is not carried through face
+    restoration. Values are rescaled through normalize_to_unit_float()
+    (so 16-bit and float images keep their brightness) and then scaled
+    straight to the 8-bit range in the normalized domain - rescaling via
+    denormalize_from_unit_float() would map back to the input's own scale
+    and clip, not to 255. Alpha (LA/RGBA) is composited over white before
+    it is dropped.
+    """
+    norm, _, _ = normalize_to_unit_float(img)
+    norm = _composite_over_white(norm)
+    img = np.clip(np.rint(norm * 255.0), 0, 255).astype(np.uint8)
+    if img.ndim == 2:
+        img = img[:, :, None]
+    if img.shape[2] == 1:
+        img = np.repeat(img, 3, axis=2)
+    return img
+
+
+def _compare_image(original, upscaled):
+    """Build a side-by-side before/after image for human comparison.
+
+    The original is resized to the upscaled height with safe_resize()
+    (aspect ratio preserved), both sides are converted to 8-bit BGR with
+    _to_uint8_bgr() (alpha composited over white, 16-bit/float rescaled),
+    and the two are stacked horizontally with a white separator column so
+    viewers can zoom the same detail on both sides. Returns a uint8
+    3-channel array of shape (upscaled_height, original_width + 3 +
+    upscaled_width, 3).
+    """
+    before = _to_uint8_bgr(original)
+    after = _to_uint8_bgr(upscaled)
+    new_w = max(1, int(round(before.shape[1] * after.shape[0] / before.shape[0])))
+    before = safe_resize(before, (new_w, after.shape[0]))
+    separator = np.full((after.shape[0], 3, 3), 255, dtype=np.uint8)
+    return np.concatenate([before, separator, after], axis=1)
+
+
+def _save_image(save_path, output, jpg_quality=None, webp_quality=None):
     """Save with cv2, falling back to Pillow for dtypes/formats it cannot write.
 
     cv2.imwrite silently returns False for combinations it does not support
@@ -103,11 +164,19 @@ def _save_image(save_path, output):
     the build has no writer codec for (TGA in the same builds that cannot
     read it), so the call is guarded and Pillow takes over - casting 64-bit
     float to 32-bit float (PIL mode F) and 32-bit unsigned to 32-bit signed
-    (PIL mode I) when the target format demands it. Returns False when
-    neither writer can save.
+    (PIL mode I) when the target format demands it. jpg_quality (JPEG) and
+    webp_quality (WebP) are forwarded to whichever writer handles the file;
+    None keeps each writer's default. Returns False when neither writer can
+    save.
     """
+    ext = os.path.splitext(save_path)[1].lower()
+    params = []
+    if ext in ('.jpg', '.jpeg') and jpg_quality is not None:
+        params = [int(cv2.IMWRITE_JPEG_QUALITY), int(jpg_quality)]
+    elif ext == '.webp' and webp_quality is not None:
+        params = [int(cv2.IMWRITE_WEBP_QUALITY), int(webp_quality)]
     try:
-        if cv2.imwrite(save_path, output):
+        if cv2.imwrite(save_path, output, params):
             return True
     except cv2.error:
         pass
@@ -122,10 +191,15 @@ def _save_image(save_path, output):
         mode, arr = 'RGBA', cv2.cvtColor(arr, cv2.COLOR_BGRA2RGBA)
     else:
         mode, arr = 'RGB', cv2.cvtColor(arr, cv2.COLOR_BGR2RGB)
+    save_kwargs = {}
+    if ext in ('.jpg', '.jpeg') and jpg_quality is not None:
+        save_kwargs['quality'] = int(jpg_quality)
+    elif ext == '.webp' and webp_quality is not None:
+        save_kwargs['quality'] = int(webp_quality)
     try:
         from PIL import Image
 
-        Image.fromarray(arr, mode=mode).save(save_path)
+        Image.fromarray(arr, mode=mode).save(save_path, **save_kwargs)
         return True
     except Exception:
         return False
@@ -246,7 +320,12 @@ def main():
     parser.add_argument('-t', '--tile', type=int, default=0, help='Tile size, 0 for no tile during testing')
     parser.add_argument('--tile_pad', type=int, default=10, help='Tile padding')
     parser.add_argument('--pre_pad', type=int, default=0, help='Pre padding size at each border')
-    parser.add_argument('--face_enhance', action='store_true', help='Use GFPGAN to enhance face')
+    parser.add_argument(
+        '--face_enhance',
+        action='store_true',
+        help=('Use GFPGAN to enhance faces. The input is converted to 8-bit BGR first '
+              '(16-bit/float rescaled, alpha composited over white). Requires the '
+              'gfpgan and facexlib packages.'))
     parser.add_argument(
         '--fp32', action='store_true', help='Use fp32 precision during inference. Default: fp16 (half precision).')
     parser.add_argument(
@@ -259,6 +338,21 @@ def main():
         type=str,
         default='auto',
         help='Image extension. Options: auto | jpg | png, auto means using the same extension as inputs')
+    parser.add_argument(
+        '--jpg_quality',
+        type=int,
+        default=None,
+        help='JPEG quality 1-100 for .jpg/.jpeg outputs. Default: the writer default (95).')
+    parser.add_argument(
+        '--webp_quality',
+        type=int,
+        default=None,
+        help=('WebP quality 1-100 for .webp outputs; values above 100 mean lossless. '
+              'Default: the writer default (101, lossless).'))
+    parser.add_argument(
+        '--compare',
+        action='store_true',
+        help='Also save a side-by-side before/after comparison image (<name>_compare.png) per input.')
     parser.add_argument(
         '-g', '--gpu-id', type=int, default=None, help='gpu device to use (default=None) can be 0,1,2 for multi-gpu')
     parser.add_argument(
@@ -440,9 +534,13 @@ def main():
         if np is not None and img.dtype == np.uint16:
             logger.debug(f'{imgname}: 16-bit input image')
 
+        if args.face_enhance and (img.dtype != np.uint8 or img.ndim != 3 or img.shape[2] != 3):
+            logger.info(f'{imgname}: GFPGAN expects 8-bit BGR - converting from '
+                        f'{img.dtype}{img.shape} (alpha composited over white if present)')
         try:
             if args.face_enhance:
-                _, _, output = face_enhancer.enhance(img, has_aligned=False, only_center_face=False, paste_back=True)
+                _, _, output = face_enhancer.enhance(
+                    _to_uint8_bgr(img), has_aligned=False, only_center_face=False, paste_back=True)
             else:
                 output, _ = upsampler.enhance(img, outscale=args.outscale)
         except RuntimeError as error:
@@ -460,13 +558,19 @@ def main():
                 save_path = os.path.join(args.output, f'{imgname}.{extension}')
             else:
                 save_path = os.path.join(args.output, f'{imgname}_{args.suffix}.{extension}')
-            if not _save_image(save_path, output):
+            if not _save_image(save_path, output, args.jpg_quality, args.webp_quality):
                 logger.error(f'{imgname}: could not save {save_path} - neither OpenCV nor '
                              'Pillow supports writing this dtype to that extension. '
                              'Try --ext png/jpg/tiff.')
                 n_failed += 1
                 continue
             logger.debug(f'{imgname}: saved to {save_path}')
+            if args.compare:
+                compare_path = os.path.join(args.output, f'{imgname}_compare.png')
+                if not _save_image(compare_path, _compare_image(img, output)):
+                    logger.warning(f'{imgname}: could not save the comparison image {compare_path}')
+                else:
+                    logger.info(f'{imgname}: comparison saved to {compare_path}')
             n_ok += 1
 
     logger.info(f'Done: {n_ok} succeeded, {n_skipped} skipped, {n_failed} failed (out of {len(paths)} total)')
