@@ -1,4 +1,7 @@
-# Real-model smoke tests across every supported Python version.
+# Real-model smoke tests across every supported Python version, run inside a
+# Debian (bookworm) container - the job environment is pure Debian even though
+# the GitHub-hosted VM that hosts the container is Ubuntu-based (GitHub does
+# not offer Debian runners).
 #
 # Installs CPU-only torch builds to keep runs fast, downloads one real
 # OpenModelDB checkpoint (8x-BoyMeBob-Redux, an 8x ESRGAN+ model, fetched and
@@ -20,6 +23,8 @@ jobs:
   test:
     name: Test (Python ${{ matrix.python-version }})
     runs-on: ubuntu-latest
+    container:
+      image: debian:bookworm
     permissions:
       contents: read
     strategy:
@@ -27,6 +32,11 @@ jobs:
       matrix:
         python-version: [ '3.10', '3.11', '3.12', '3.13', '3.14' ]
     steps:
+      - name: Install base packages (Debian container)
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends git ca-certificates libsqlite3-0
+
       - name: Checkout repository
         uses: actions/checkout@v7
 

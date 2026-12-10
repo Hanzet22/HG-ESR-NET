@@ -9,6 +9,24 @@ attribution specifics.
 
 ---
 
+## V1.3.20
+
+**Changed**
+- The `Tests` CI workflow now runs inside a `debian:bookworm` container, so
+  the whole test environment (all five Python versions in the matrix) is
+  pure Debian instead of the runner's Ubuntu userland. GitHub does not offer
+  Debian-hosted runners, so the container is the supported way to get a
+  Debian job environment; a small apt step (git, ca-certificates,
+  libsqlite3) prepares the bare container before checkout. Security
+  workflows (Bandit, CodeQL, OSV-Scanner, Scorecard) stay on the plain
+  runner because several of them are Docker-based and cannot run nested
+  inside a container.
+
+**Verification**
+- `actionlint` passes on the updated workflow.
+
+---
+
 ## V1.3.19
 
 **Changed**
