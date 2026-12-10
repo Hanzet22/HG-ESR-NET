@@ -20,7 +20,7 @@
 
 **HG-ESR-NET** adalah mesin inferensi super-resolution universal, dibangun di
 atas pipeline upscaling Real-ESRGAN yang sudah terbukti, dan diperluas dengan
-lapisan deteksi arsitektur hybrid yang secara otomatis memuat **25+ arsitektur
+lapisan deteksi arsitektur hybrid yang secara otomatis memuat **50+ arsitektur
 SR/restorasi** dari satu file checkpoint saja — tanpa perlu menulis kode arch
 secara manual.
 
@@ -36,9 +36,9 @@ dan semua arsitektur lain yang didukungnya.
 
 - **Universal model loader** (`realesrgan/universal_loader.py`) — deteksi
   hybrid: mencoba [Spandrel](https://github.com/chaiNNer-org/spandrel)
-  terlebih dahulu (25+ arsitektur, hyperparameter otomatis terdeteksi
-  langsung dari state_dict mentah), lalu fallback ke registry `archs2/`
-  yang ditulis manual (RRDBNet, SRVGGCompact, RealCUGAN 2x/3x/4x, CARN,
+  terlebih dahulu (42 arsitektur, 52 dengan `spandrel_extra_arches`,
+  hyperparameter otomatis terdeteksi langsung dari state_dict mentah), lalu
+  fallback ke registry `archs2/` yang ditulis manual (RRDBNet, SRVGGCompact, RealCUGAN 2x/3x/4x, CARN,
   MSRN, EDSR, MDSR, SRCNN, FSRCNN, ESPCN, VDSR, DRRN, LapSRN, RDN, DDBPN,
   ECBSR, SRFBN, MetaSR, RFDN, IMDN, WDSR, DRLN) untuk checkpoint yang tidak
   dikenali Spandrel.
@@ -119,9 +119,6 @@ python inference_realesrgan.py -i inputs/ --model_path weights/model_kamu.pth -o
 sekolah, dan potret termasuk versi B&W) - ganti dengan gambar milikmu
 sendiri kapan saja, atau arahkan `-i` ke path sembarang.
 
-```
-```
-
 Arsitektur dan scale terdeteksi otomatis. Kalau deteksinya ambigu, paksa manual:
 
 ```bash
@@ -197,12 +194,14 @@ menggagalkan seluruh gambar — detail lengkap lihat [VERSION.md](VERSION.md).
 
 ## 🏰 Arsitektur yang Didukung
 
-Ditangani otomatis lewat Spandrel (tanpa konfigurasi): ESRGAN/RRDBNet,
-SRVGGCompact, SPAN, OmniSR, SAFMN, HAT, DAT, SwinIR, Swin2SR, SRFormer, RGT,
-DRCT, ATD, RealCUGAN (2x/2x_fast/3x/4x), PLKSR/RealPLKSR, RestoreFormer,
-RetinexFormer, SCUNet, GRL, DITN, SeemoRe, MoSR, MoESR, DCTLSA, dan
-lainnya — lihat [daftar arsitektur Spandrel](https://github.com/chaiNNer-org/spandrel#supported-architectures)
-untuk daftar terkini yang lengkap.
+Ditangani otomatis lewat Spandrel (tanpa konfigurasi): 42 arsitektur
+secara bawaan, 52 dengan `spandrel_extra_arches` terpasang. Termasuk
+ESRGAN/RRDBNet, SRVGGCompact, SPAN, OmniSR, SAFMN, HAT, DAT, SwinIR,
+Swin2SR, SRFormer, RGT, DRCT, ATD, RealCUGAN (2x/2x_fast/3x/4x),
+PLKSR/RealPLKSR, RestoreFormer, RetinexFormer, SCUNet, GRL, DITN, SeemoRe,
+MoSR, MoESR, DCTLSA, dan lainnya. Jalankan `python inference_realesrgan.py
+--list_archs` untuk mencetak daftar lengkap terkini langsung dari registry
+Spandrel yang terpasang.
 
 Fallback tulisan tangan (`archs2/`, dipakai hanya kalau Spandrel tidak
 mengenali checkpoint): RRDBNet, SRVGGCompact, RealCUGAN 2x/3x/4x, CARN (MIT,

@@ -6,10 +6,13 @@ Load order (hybrid, mirrors the --arch hybrid mode in archs2/registry.py):
     1. Read the checkpoint file (.pth / .safetensors / .onnx / .ckpt) into
        a raw state_dict, regardless of extension.
     2. Try `spandrel` first - it auto-detects architecture + hyperparameters
-       for 25+ community/official SR architectures (ESRGAN, SPAN, OmniSR,
-       SAFMN, HAT, DAT, SwinIR, Swin2SR, SRFormer, RGT, DRCT, ATD,
-       RealCUGAN x2/x2_fast/x3/x4, PLKSR/RealPLKSR, RestoreFormer,
-       RetinexFormer, SCUNet, ...).
+       for every architecture registered in its registry: 42 architectures
+       with spandrel alone, 52 when spandrel_extra_arches is installed too
+       (ESRGAN, SPAN, OmniSR, SAFMN, HAT, DAT, SwinIR, Swin2SR, SRFormer,
+       RGT, DRCT, ATD, RealCUGAN x2/x2_fast/x3/x4, PLKSR/RealPLKSR,
+       RestoreFormer, RetinexFormer, SCUNet, DITN, CRAFT, MoSR, GRL, ...).
+       The complete, always-current list is exposed by spandrel_arch_names()
+       and printed by `python inference_realesrgan.py --list_archs`.
     3. If spandrel doesn't recognize the checkpoint (raises
        UnsupportedModelError) OR the caller passed --arch pointing at
        something only our own registry knows about, fall back to the
@@ -78,6 +81,56 @@ def _read_checkpoint(model_path: str, device='cpu'):
                              f'for .onnx files instead.')
 
 
+def _ensure_spandrel_extras():
+    """Install spandrel_extra_arches exactly once per process, when available.
+
+    Calling ``spandrel_extra_arches.install()`` twice raises, so the guard is a
+    module global instead of relying on import machinery alone. Once installed
+    (or found absent), every later call is a no-op.
+    """
+    global _EXTRA_ARCHES_INSTALLED
+    if _EXTRA_ARCHES_INSTALLED:
+        return
+    try:
+        import spandrel_extra_arches
+
+        spandrel_extra_arches.install()
+        _EXTRA_ARCHES_INSTALLED = True
+        logger.info('[universal_loader] spandrel_extra_arches installed - '
+                    'restrictive/non-commercial-licensed architectures now available.')
+    except ImportError:
+        _EXTRA_ARCHES_INSTALLED = True  # nothing to retry - avoid re-checking every call
+        logger.info('[universal_loader] spandrel_extra_arches not installed - '
+                    'architectures under non-commercial/restrictive licenses '
+                    'will not be available. pip install spandrel_extra_arches '
+                    'to enable them (review their licenses first).')
+
+
+def spandrel_arch_names():
+    """Return the sorted names of every architecture registered with spandrel.
+
+    This is the primary loading backend's full support list - everything here
+    is auto-detected and loaded from a raw state_dict without any manual arch
+    code. The result includes the non-commercial / restrictively-licensed
+    architectures when ``spandrel_extra_arches`` is installed (see
+    README licensing notes before using those beyond personal or
+    non-commercial projects).
+
+    Returns
+    -------
+    list[str]
+        Sorted architecture names (e.g. ``['ATD', 'DAT', 'ESRGAN', ...]``).
+        Empty list if spandrel is not installed.
+    """
+    try:
+        from spandrel import MAIN_REGISTRY
+    except ImportError:
+        return []
+
+    _ensure_spandrel_extras()
+    return sorted(support.architecture.name for support in MAIN_REGISTRY)
+
+
 # ---------------------------------------------------------------------------
 # Step 2/3: hybrid load - spandrel primary, archs2/ fallback
 # ---------------------------------------------------------------------------
@@ -118,23 +171,7 @@ def load_sr_model(model_path: str, arch_hint: str = None, device='cpu', **archs2
     try:
         from spandrel import ImageModelDescriptor, ModelLoader
 
-        # Registering spandrel_extra_arches must happen exactly once per
-        # process (calling .install() twice raises), so guard with a module
-        # global instead of relying on import machinery alone.
-        global _EXTRA_ARCHES_INSTALLED
-        if not _EXTRA_ARCHES_INSTALLED:
-            try:
-                import spandrel_extra_arches
-                spandrel_extra_arches.install()
-                _EXTRA_ARCHES_INSTALLED = True
-                logger.info('[universal_loader] spandrel_extra_arches installed - '
-                            'restrictive/non-commercial-licensed architectures now available.')
-            except ImportError:
-                _EXTRA_ARCHES_INSTALLED = True  # nothing to retry - avoid re-checking every call
-                logger.info('[universal_loader] spandrel_extra_arches not installed - '
-                            'architectures under non-commercial/restrictive licenses '
-                            'will not be available. pip install spandrel_extra_arches '
-                            'to enable them (review their licenses first).')
+        _ensure_spandrel_extras()
 
         descriptor = ModelLoader(device=device).load_from_file(model_path)
         if not isinstance(descriptor, ImageModelDescriptor):
@@ -160,7 +197,8 @@ def load_sr_model(model_path: str, arch_hint: str = None, device='cpu', **archs2
                        'built-in archs2/ registry only (RRDBNet, SRVGGCompact, RealCUGAN, CARN, MSRN, EDSR, MDSR, '
                        'SRCNN, FSRCNN, ESPCN, VDSR, DRRN, LapSRN, RDN, DDBPN, ECBSR, SRFBN, MetaSR, RFDN, IMDN, WDSR, '
                        'DRLN). '
-                       'pip install spandrel to unlock 25+ architectures.')
+                       'pip install spandrel to unlock its full architecture registry '
+                       '(see spandrel_arch_names() for the exact list).')
     except Exception as e:
         # covers spandrel.UnsupportedModelError and any other load-time failure
         logger.info(f'[universal_loader] spandrel could not load {model_path} ({e}); trying archs2/ fallback.')

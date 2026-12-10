@@ -146,6 +146,18 @@ def main():
     logger = logging.getLogger('realesrgan.cli')
 
     if args.list_archs:
+        from realesrgan.universal_loader import spandrel_arch_names
+
+        spandrel_names = spandrel_arch_names()
+        if spandrel_names:
+            print(f'spandrel primary backend - {len(spandrel_names)} architectures '
+                  '(auto-detected from the checkpoint, tried first):')
+            for name in spandrel_names:
+                print(f'  - {name}')
+        else:
+            print('spandrel is not installed - only the archs2/ fallback registry is available. '
+                  'pip install spandrel to unlock its full architecture registry.')
+        print()
         from realesrgan.archs2 import carn_arch  # noqa: F401
         from realesrgan.archs2 import ddbpn_arch  # noqa: F401
         from realesrgan.archs2 import drln_arch  # noqa: F401
@@ -172,9 +184,6 @@ def main():
         print('archs2/ fallback registry (used only when spandrel does not recognize a checkpoint):')
         for name in ARCH2_REGISTRY.names():
             print(f'  - {name}')
-        print('\nFor the full architecture list (SPAN, OmniSR, SAFMN, HAT, DAT, SwinIR, Swin2SR, '
-              'SRFormer, RGT, DRCT, ATD, RealCUGAN, PLKSR, RestoreFormer, RetinexFormer, SCUNet, '
-              'ESRGAN/RRDBNet, SRVGGCompact, and more) see: pip show spandrel spandrel_extra_arches')
         return
 
     dni_weight = None

@@ -4,8 +4,9 @@
 # OpenModelDB checkpoint (8x-BoyMeBob-Redux, an 8x ESRGAN+ model, fetched and
 # SHA-256-verified by scripts/fetch_test_model.py - never committed, see its
 # license note), and exercises the full path: environment checks, the
-# archs2/ fallback registry, universal loading of the real checkpoint, and
-# one end-to-end inference run through inference_realesrgan.py.
+# archs2/ fallback registry, the spandrel architecture registry plus a
+# round-trip load of 17 spandrel architectures, universal loading of the real
+# checkpoint, and one end-to-end inference run through inference_realesrgan.py.
 name: Tests
 
 on:
@@ -58,6 +59,9 @@ jobs:
 
       - name: Load test with the real model
         run: python test_universal_loader.py --model_path weights/test-models/8x-BoyMeBob-Redux.pth
+
+      - name: Spandrel architecture registry and round-trip verification
+        run: python test_spandrel_archs.py
 
       - name: End-to-end inference smoke test
         run: |
