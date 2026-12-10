@@ -31,6 +31,65 @@ _OFFICIAL_MODELS = {
 }
 
 
+def _read_image(path):
+    """Read an image with cv2, correcting color modes cv2 mishandles.
+
+    cv2 decodes CMYK files as raw 4-channel data without converting to RGB,
+    so a CMYK JPEG/TIFF upscaled and saved as-is comes out with inverted,
+    swapped colors. For those files only, Pillow is used to convert CMYK ->
+    RGB first. Palette (P), grayscale+alpha (LA), bilevel (1), 16-bit gray
+    (I;16) and float (F) files are all decoded correctly by cv2 itself and
+    keep the cv2 path (preserving native dtypes). Returns None when the file
+    is not readable as an image at all.
+    """
+    img = cv2.imread(path, cv2.IMREAD_UNCHANGED)
+    if img is None:
+        return None
+    try:
+        from PIL import Image
+
+        with Image.open(path) as pil_img:
+            mode = pil_img.mode
+    except Exception:
+        return img
+    if mode != 'CMYK':
+        return img
+    with Image.open(path) as pil_img:
+        rgb = np.asarray(pil_img.convert('RGB'))
+    return cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR)
+
+
+def _save_image(save_path, output):
+    """Save with cv2, falling back to Pillow for dtypes cv2 cannot write.
+
+    cv2.imwrite silently returns False for combinations it does not support
+    (e.g. 32-bit int or 64-bit float data in a PNG), so the return value is
+    checked and Pillow takes over - casting 64-bit float to 32-bit float
+    (PIL mode F) and 32-bit unsigned to 32-bit signed (PIL mode I) when the
+    target format demands it. Returns False when neither writer can save.
+    """
+    if cv2.imwrite(save_path, output):
+        return True
+    arr = output
+    if arr.ndim == 2:
+        mode = 'L'
+        if arr.dtype.kind == 'f':
+            mode, arr = 'F', arr.astype(np.float32)
+        elif arr.dtype == np.uint32:
+            mode, arr = 'I', arr.astype(np.int32)
+    elif arr.shape[2] == 4:
+        mode, arr = 'RGBA', cv2.cvtColor(arr, cv2.COLOR_BGRA2RGBA)
+    else:
+        mode, arr = 'RGB', cv2.cvtColor(arr, cv2.COLOR_BGR2RGB)
+    try:
+        from PIL import Image
+
+        Image.fromarray(arr, mode=mode).save(save_path)
+        return True
+    except Exception:
+        return False
+
+
 def main():
     """Inference demo for Real-ESRGAN - universal architecture edition.
 
@@ -288,7 +347,7 @@ def main():
         imgname, extension = os.path.splitext(os.path.basename(path))
         print(f'Testing {idx} {imgname}')
 
-        img = cv2.imread(path, cv2.IMREAD_UNCHANGED)
+        img = _read_image(path)
         if img is None:
             logger.warning(f'Skipping {os.path.basename(path)}: not readable as an image by OpenCV '
                            f'(not an image file, or a format cv2 does not support - e.g. video files, '
@@ -322,7 +381,12 @@ def main():
                 save_path = os.path.join(args.output, f'{imgname}.{extension}')
             else:
                 save_path = os.path.join(args.output, f'{imgname}_{args.suffix}.{extension}')
-            cv2.imwrite(save_path, output)
+            if not _save_image(save_path, output):
+                logger.error(f'{imgname}: could not save {save_path} - neither OpenCV nor '
+                             'Pillow supports writing this dtype to that extension. '
+                             'Try --ext png/jpg/tiff.')
+                n_failed += 1
+                continue
             logger.debug(f'{imgname}: saved to {save_path}')
             n_ok += 1
 

@@ -32,6 +32,96 @@ except ImportError:
 ROOT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
+def normalize_to_unit_float(img):
+    """Map an image of any supported dtype to float32 in [0, 1].
+
+    Returns (img_float32, max_range, out_dtype) so the result can be mapped
+    back with denormalize_from_unit_float(). Supported dtypes:
+
+      - unsigned integers (8/16/32-bit, and wider if a format ever carries
+        them): normalized by the dtype's full scale (255, 65535, 4294967295,
+        ...), output cast back to the input dtype
+      - signed integers with no negative samples: treated like the matching
+        unsigned scale
+      - floats (16/32/64-bit): by convention already [0, 1] (HDR/LDR float
+        TIFF/PNG); values are clipped to [0, 1], output cast back to the
+        input dtype. Floats storing 0-255 or 0-65535 (seen in the wild from
+        tools that exported floats without scaling) are detected by their
+        maximum and normalized accordingly.
+
+    The old heuristic (np.max(img) > 256 -> 16-bit) broke 16-bit images whose
+    samples never exceed 256 and float images in [0, 1] (which got divided by
+    255 and came out nearly black); dtype-based handling fixes both.
+    """
+    if img.dtype.kind == 'b':
+        img = img.astype(np.uint8) * 255
+    if img.dtype.kind == 'c':
+        raise ValueError('complex-valued images are not supported '
+                         f'(got dtype {img.dtype})')
+    if img.dtype.kind == 'f':
+        img_max = float(img.max()) if img.size else 0.0
+        if img_max <= 1.0:
+            max_range = 1.0
+        elif img_max <= 255.0:
+            max_range = 255.0
+        elif img_max <= 65535.0:
+            max_range = 65535.0
+        else:
+            max_range = img_max
+            logger.debug(f'float image with max {img_max:g} outside usual ranges - '
+                         'normalizing by its own maximum')
+        return img.astype(np.float64) / max_range, max_range, img.dtype
+    if img.dtype.kind in 'ui':
+        info = np.iinfo(img.dtype)
+        if img.dtype.kind == 'i' and img.size and img.min() < 0:
+            raise ValueError('signed-integer image contains negative samples '
+                             f'(min {img.min()}) - shift to unsigned before upscaling')
+        return img.astype(np.float64) / info.max, info.max, img.dtype
+    raise ValueError(f'unsupported image dtype {img.dtype}')
+
+
+def denormalize_from_unit_float(img, max_range, out_dtype):
+    """Map a [0, 1] float image back to max_range scale and out_dtype.
+
+    The scaling runs in float64: float32 cannot represent 32-bit integer
+    scales exactly (4294967295 rounds to 2**32), which would wrap the
+    brightest samples back to 0 on the final cast.
+    """
+    img = img.astype(np.float64) * float(max_range)
+    if out_dtype.kind in 'iub':
+        info = np.iinfo(out_dtype) if out_dtype.kind in 'iu' else None
+        high = info.max if info else 255
+        return np.clip(np.rint(img), 0, high).astype(out_dtype)
+    return np.clip(img, 0, max_range).astype(out_dtype, casting='unsafe')
+
+
+def safe_resize(img, dsize, interpolation=cv2.INTER_LANCZOS4):
+    """cv2.resize with an upcast guard for dtypes OpenCV cannot resize
+    (uint32, int32, float16, float64): those are resized as float32 and cast
+    back, so 32/64-bit outputs do not crash on the final --outscale resize.
+    """
+    if img.dtype in (np.uint8, np.uint16, np.int16, np.float32):
+        return cv2.resize(img, dsize, interpolation=interpolation)
+    out = cv2.resize(img.astype(np.float32), dsize, interpolation=interpolation)
+    return _cast_like(out, img)
+
+
+def _bgr_to_gray(img):
+    """cv2.cvtColor COLOR_BGR2GRAY equivalent that also accepts 64F data
+    (OpenCV's color conversions only support 8U/16U/32F, which would crash
+    on float64 inputs from 32-bit integer sources)."""
+    return img[..., 2] * 0.299 + img[..., 1] * 0.587 + img[..., 0] * 0.114
+
+
+def _cast_like(img, ref):
+    """Cast img back to ref's dtype with integer rounding when ref is integral."""
+    if ref.dtype.kind in 'iub':
+        info = np.iinfo(ref.dtype) if ref.dtype.kind in 'iu' else None
+        high = info.max if info else 255
+        return np.clip(np.rint(img), 0, high).astype(ref.dtype)
+    return np.clip(img, 0, None).astype(ref.dtype, casting='unsafe')
+
+
 class RealESRGANer():
     """A helper class for upsampling images with RealESRGAN.
 
@@ -342,26 +432,20 @@ class RealESRGANer():
     def enhance(self, img, outscale=None, alpha_upsampler='realesrgan'):
         h_input, w_input = img.shape[0:2]
         # img: numpy
-        img = img.astype(np.float32)
-        if np.max(img) > 256:  # 16-bit image
-            max_range = 65535
-            logger.debug('Input is a 16-bit image')
-        else:
-            max_range = 255
-        img = img / max_range
+        img, max_range, out_dtype = normalize_to_unit_float(img)
         if len(img.shape) == 2:  # gray image
             img_mode = 'L'
-            img = cv2.cvtColor(img, cv2.COLOR_GRAY2RGB)
+            img = np.repeat(img[..., None], 3, axis=2)
         elif img.shape[2] == 4:  # RGBA image with alpha channel
             img_mode = 'RGBA'
             alpha = img[:, :, 3]
             img = img[:, :, 0:3]
-            img = cv2.cvtColor(img, cv2.COLOR_BGR2RGB)
+            img = img[:, :, [2, 1, 0]]
             if alpha_upsampler == 'realesrgan':
-                alpha = cv2.cvtColor(alpha, cv2.COLOR_GRAY2RGB)
+                alpha = np.repeat(alpha[..., None], 3, axis=2)
         else:
             img_mode = 'RGB'
-            img = cv2.cvtColor(img, cv2.COLOR_BGR2RGB)
+            img = img[:, :, [2, 1, 0]]
 
         # ------------------- process image (without the alpha channel) ------------------- #
         self.pre_process(img)
@@ -373,7 +457,7 @@ class RealESRGANer():
         output_img = output_img.data.squeeze().float().cpu().clamp_(0, 1).numpy()
         output_img = np.transpose(output_img[[2, 1, 0], :, :], (1, 2, 0))
         if img_mode == 'L':
-            output_img = cv2.cvtColor(output_img, cv2.COLOR_BGR2GRAY)
+            output_img = _bgr_to_gray(output_img)
 
         # ------------------- process the alpha channel if necessary ------------------- #
         if img_mode == 'RGBA':
@@ -386,27 +470,22 @@ class RealESRGANer():
                 output_alpha = self.post_process()
                 output_alpha = output_alpha.data.squeeze().float().cpu().clamp_(0, 1).numpy()
                 output_alpha = np.transpose(output_alpha[[2, 1, 0], :, :], (1, 2, 0))
-                output_alpha = cv2.cvtColor(output_alpha, cv2.COLOR_BGR2GRAY)
+                output_alpha = _bgr_to_gray(output_alpha)
             else:  # use the cv2 resize for alpha channel
                 h, w = alpha.shape[0:2]
                 output_alpha = cv2.resize(alpha, (w * self.scale, h * self.scale), interpolation=cv2.INTER_LINEAR)
 
             # merge the alpha channel
-            output_img = cv2.cvtColor(output_img, cv2.COLOR_BGR2BGRA)
-            output_img[:, :, 3] = output_alpha
+            output_img = np.concatenate([output_img, output_alpha[..., None]], axis=2)
 
         # ------------------------------ return ------------------------------ #
-        if max_range == 65535:  # 16-bit image
-            output = (output_img * 65535.0).round().astype(np.uint16)
-        else:
-            output = (output_img * 255.0).round().astype(np.uint8)
+        output = denormalize_from_unit_float(output_img, max_range, out_dtype)
 
         if outscale is not None and outscale != float(self.scale):
-            output = cv2.resize(
-                output, (
-                    int(w_input * outscale),
-                    int(h_input * outscale),
-                ), interpolation=cv2.INTER_LANCZOS4)
+            output = safe_resize(output, (
+                int(w_input * outscale),
+                int(h_input * outscale),
+            ))
 
         # Free cached (but no-longer-referenced) CUDA memory between calls to
         # enhance(). This does NOT reduce peak memory during a single image's

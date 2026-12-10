@@ -9,6 +9,32 @@ attribution specifics.
 
 ---
 
+## V1.3.11
+
+**Added**
+- Wide bit-depth support in `RealESRGANer.enhance()`: dtype-based
+  normalization replaces the old `np.max(img) > 256` heuristic. Unsigned
+  integers (8/16/32-bit and wider), non-negative signed integers, and floats
+  (16/32/64-bit) are all normalized by their true scale and the output is
+  cast back to the input dtype. Two real bugs this fixes: 16-bit images whose
+  samples never exceed 256 were misread as 8-bit (half brightness), and float
+  images in the standard [0, 1] convention were divided by 255 (nearly-black
+  output). On the upper end, 32/64-bit outputs no longer crash the final
+  `--outscale` resize (`safe_resize()` upcasts dtypes OpenCV cannot resize,
+  e.g. uint32/float64) and no longer fail silently on save (`_save_image()`
+  falls back to Pillow when `cv2.imwrite` returns False).
+- CMYK input support in `inference_realesrgan.py`: cv2 decodes CMYK files as
+  raw 4-channel data without converting, producing inverted/swapped colors;
+  CMYK files are now converted to RGB via Pillow before upscaling. Palette
+  (with transparency), grayscale+alpha (LA), bilevel (1-bit), 16-bit gray and
+  float files were verified to decode correctly through cv2 and keep that
+  path. Note: 128/256-bit images do not exist in any image format, so the
+  supported set above is the complete one.
+- `test_image_modes.py` (model-free unit checks for all of the above) runs in
+  every CI matrix job (Python 3.10-3.14).
+
+---
+
 ## V1.3.9
 
 **Changed**
