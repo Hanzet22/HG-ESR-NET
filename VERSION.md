@@ -12,7 +12,7 @@ attribution specifics.
 ## V1.3.20
 
 **Changed**
-- The `Tests` CI workflow now runs inside a `debian:bookworm` container, so
+- The `Tests` CI workflow now runs inside a `debian:trixie` container, so
   the whole test environment (all five Python versions in the matrix) is
   pure Debian instead of the runner's Ubuntu userland. GitHub does not offer
   Debian-hosted runners, so the container is the supported way to get a
