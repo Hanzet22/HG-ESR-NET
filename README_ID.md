@@ -12,7 +12,7 @@
 
 [![License](https://img.shields.io/github/license/Hanzet22/HG-ESR-NET.svg)](LICENSE)
 [![Python](https://img.shields.io/badge/python-3.10%20%7C%203.11%20%7C%203.12%20%7C%203.13%20%7C%203.14-blue.svg)](#-dependensi-dan-instalasi)
-[![Version](https://img.shields.io/badge/version-1.3.12-orange.svg)](VERSION.md)
+[![Version](https://img.shields.io/badge/version-1.3.13-orange.svg)](VERSION.md)
 [![Open issue](https://img.shields.io/github/issues/Hanzet22/HG-ESR-NET)](https://github.com/Hanzet22/HG-ESR-NET/issues)
 [![Closed issue](https://img.shields.io/github/issues-closed/Hanzet22/HG-ESR-NET)](https://github.com/Hanzet22/HG-ESR-NET/issues)
 
@@ -213,6 +213,23 @@ Arsitektur dengan lisensi restriktif/non-komersial tersedia lewat package
 terpisah `spandrel_extra_arches` — baca catatan lisensi di
 [ATTRIBUTIONS.md](ATTRIBUTIONS.md) sebelum memakainya di luar keperluan
 pribadi atau non-komersial.
+
+---
+
+## 🖼️ Showcase
+
+Sebelum (kiri) / sesudah (kanan), dibuat dengan flag baru `--compare`:
+
+<p align="center">
+  <img src="assets/showcase/furry-art-compare.png" width="48%" alt="Furry art sebelum/sesudah (8x-BoyMeBob-Redux, 4x)">
+  <img src="assets/showcase/bw-portrait-compare.png" width="48%" alt="Potret B&W sebelum/sesudah (RealESRGAN_x2plus, 2x)">
+</p>
+
+Kiri: `3D_Furry.jpg` dengan model komunitas
+[8x-BoyMeBob-Redux](https://openmodeldb.info/models/8x-BoyMeBob-Redux) pada
+`--outscale 4`. Kanan: `Human_In_Photo_Effect_BW.png` (RGBA - alpha
+dicomposite di atas putih pada gambar perbandingan) dengan `RealESRGAN_x2plus`
+resmi pada `--outscale 2`. Regenerasi kapan saja dengan `--compare`.
 
 ---
 

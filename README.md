@@ -13,7 +13,7 @@
 
 [![License](https://img.shields.io/github/license/Hanzet22/HG-ESR-NET.svg)](LICENSE)
 [![Python](https://img.shields.io/badge/python-3.10%20%7C%203.11%20%7C%203.12%20%7C%203.13%20%7C%203.14-blue.svg)](#-dependencies-and-installation)
-[![Version](https://img.shields.io/badge/version-1.3.12-orange.svg)](VERSION.md)
+[![Version](https://img.shields.io/badge/version-1.3.13-orange.svg)](VERSION.md)
 [![Open issue](https://img.shields.io/github/issues/Hanzet22/HG-ESR-NET)](https://github.com/Hanzet22/HG-ESR-NET/issues)
 [![Closed issue](https://img.shields.io/github/issues-closed/Hanzet22/HG-ESR-NET)](https://github.com/Hanzet22/HG-ESR-NET/issues)
 
@@ -212,6 +212,24 @@ Architectures under restrictive/non-commercial licenses are available via
 the separate `spandrel_extra_arches` package - see the licensing note in
 [ATTRIBUTIONS.md](ATTRIBUTIONS.md) before enabling it for anything beyond
 personal or non-commercial use.
+
+---
+
+## 🖼️ Showcase
+
+Before (left) / after (right), generated with the new `--compare` flag:
+
+<p align="center">
+  <img src="assets/showcase/furry-art-compare.png" width="48%" alt="Furry art before/after (8x-BoyMeBob-Redux, 4x)">
+  <img src="assets/showcase/bw-portrait-compare.png" width="48%" alt="B&W portrait before/after (RealESRGAN_x2plus, 2x)">
+</p>
+
+Left: `3D_Furry.jpg` with the community model
+[8x-BoyMeBob-Redux](https://openmodeldb.info/models/8x-BoyMeBob-Redux) at
+`--outscale 4`. Right: `Human_In_Photo_Effect_BW.png` (RGBA - the alpha is
+composited over white in the comparison) with the official
+`RealESRGAN_x2plus` at `--outscale 2`. Regenerate any time with
+`--compare`.
 
 ---
 

@@ -23,6 +23,11 @@ These checks need no model checkpoint - they exercise the pure helpers that
                          WebP RGBA and TGA (OpenCV ships no codec, so the
                          Pillow fallback decodes it) all load and a TGA
                          output round-trips through the Pillow writer
+  8. Output options    - --jpg_quality/--webp_quality reach both writers
+                         (file size responds, WebP 100 is lossless), the
+                         GFPGAN prep converts any dtype/alpha to 8-bit
+                         BGR over white, and the --compare builder
+                         stacks before/after at matched height
 
 Usage
 -----
@@ -36,7 +41,7 @@ import sys
 import tempfile
 from PIL import Image
 
-from inference_realesrgan import _read_image, _save_image
+from inference_realesrgan import _compare_image, _read_image, _save_image, _to_uint8_bgr
 from realesrgan.utils import denormalize_from_unit_float, normalize_to_unit_float, safe_resize
 
 
@@ -309,6 +314,91 @@ def check_file_formats():
     return ok
 
 
+def check_output_options():
+    """Check 8: quality options, GFPGAN prep and the --compare builder."""
+    print('=== 8. output options (quality, face prep, compare) ===')
+    tmp = tempfile.mkdtemp()
+    ok = True
+    rng = np.random.default_rng(17)
+    noise = rng.integers(0, 256, (64, 64, 3), dtype=np.uint64).astype(np.uint8)
+
+    sizes = {}
+    for q in (15, 95):
+        p = os.path.join(tmp, f'q{q}.jpg')
+        if not _save_image(p, noise, jpg_quality=q):
+            print(f'  FAIL  jpeg quality {q}: could not save')
+            ok = False
+            continue
+        sizes[q] = os.path.getsize(p)
+    if 15 in sizes and 95 in sizes and sizes[15] >= sizes[95]:
+        print(f'  FAIL  jpeg q15 ({sizes[15]}B) not smaller than q95 ({sizes[95]}B)')
+        ok = False
+    else:
+        print('  OK    --jpg_quality reaches the writer (q15 file smaller than q95)')
+
+    p = os.path.join(tmp, 'lossless.webp')
+    if not _save_image(p, noise, webp_quality=101):
+        print('  FAIL  webp quality 101: could not save')
+        ok = False
+    else:
+        back = cv2.imread(p, cv2.IMREAD_UNCHANGED)
+        if back is None or not np.array_equal(back, noise):
+            print('  FAIL  webp quality 101 is not lossless')
+            ok = False
+        else:
+            print('  OK    --webp_quality above 100 stays lossless (pixel-identical round trip)')
+
+    p = os.path.join(tmp, 'tiny.webp')
+    if not _save_image(p, noise, webp_quality=10):
+        print('  FAIL  webp quality 10: could not save')
+        ok = False
+    elif os.path.getsize(p) >= os.path.getsize(os.path.join(tmp, 'lossless.webp')):
+        print('  FAIL  webp quality 10 not smaller than the lossless file')
+        ok = False
+    else:
+        print('  OK    --webp_quality 10 compresses (lossy file smaller than lossless)')
+
+    wide = np.array([[255, 32768], [1, 65535]], dtype=np.uint16)
+    got = _to_uint8_bgr(wide)
+    if got.shape != (2, 2, 3) or got.dtype != np.uint8 or got[1, 1, 0] != 255 or got[0, 1, 0] not in (127, 128):
+        print(f'  FAIL  16-bit GFPGAN prep: {None if got is None else (got.shape, got.dtype, got[1, 1, 0])}')
+        ok = False
+    else:
+        print('  OK    16-bit input rescaled to 8-bit BGR for GFPGAN (65535 -> 255)')
+
+    rgba = np.zeros((2, 2, 4), dtype=np.uint8)
+    rgba[:, :, 2] = 255
+    rgba[:, :, 3] = 128
+    got = _to_uint8_bgr(rgba)
+    px = got[0, 0].tolist()
+    if px[0] not in (126, 127, 128) or px[1] not in (126, 127, 128) or px[2] != 255:
+        print(f'  FAIL  RGBA GFPGAN prep over white: {px}')
+        ok = False
+    else:
+        print('  OK    RGBA input composited over white for GFPGAN')
+
+    gray = np.array([[0, 128], [255, 64]], dtype=np.uint8)
+    got = _to_uint8_bgr(gray)
+    if got.shape != (2, 2, 3) or not np.array_equal(got[:, :, 0], gray):
+        print(f'  FAIL  grayscale GFPGAN prep: {got.shape}')
+        ok = False
+    else:
+        print('  OK    grayscale input expanded to 3 channels for GFPGAN')
+
+    original = np.array([[1, 65535], [32768, 100]], dtype=np.uint16)
+    upscaled = rng.integers(0, 256, (8, 4, 3), dtype=np.uint8)
+    got = _compare_image(original, upscaled)
+    if got.shape != (8, 8 + 3 + 4, 3) or got.dtype != np.uint8:
+        print(f'  FAIL  compare shape: {None if got is None else (got.shape, got.dtype)}')
+        ok = False
+    elif not (got[:, 8:11] == 255).all():
+        print('  FAIL  compare separator column is not white')
+        ok = False
+    else:
+        print('  OK    --compare stacks before/after at matched height with a white separator')
+    return ok
+
+
 def check_safe_resize():
     """Check 5: safe_resize covers dtypes cv2.resize rejects."""
     print('=== 5. resize guard ===')
@@ -342,6 +432,7 @@ def main():
     ok = check_safe_resize() and ok
     ok = check_extra_color_modes() and ok
     ok = check_file_formats() and ok
+    ok = check_output_options() and ok
     if not ok:
         print('\nimage mode checks FAILED')
         sys.exit(1)
