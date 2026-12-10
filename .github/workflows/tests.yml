@@ -1,9 +1,10 @@
-# Real-model smoke tests across every supported Python version, run inside a
-# Debian (trixie) container - the job environment is pure Debian even though
-# the GitHub-hosted VM that hosts the container is Ubuntu-based (GitHub does
-# not offer Debian runners). Trixie (Debian 13) is required because the
-# setup-python CPython 3.14 build needs GLIBC 2.38+, which stable bookworm
-# (GLIBC 2.36) cannot provide.
+# Real-model smoke tests across every supported Python version, run inside
+# Debian containers - the job environment is pure Debian even though the
+# GitHub-hosted VM that hosts the container is Ubuntu-based (GitHub does not
+# offer Debian runners). Python 3.11-3.14 run on trixie (Debian 13), required
+# because the setup-python CPython 3.14 build needs GLIBC 2.38+, which stable
+# bookworm (GLIBC 2.36) cannot provide. Python 3.10 stays on bookworm: it is
+# EOL, so setup-python publishes no CPython 3.10 build for Debian 13.
 #
 # Installs CPU-only torch builds to keep runs fast, downloads one real
 # OpenModelDB checkpoint (8x-BoyMeBob-Redux, an 8x ESRGAN+ model, fetched and
@@ -25,14 +26,16 @@ jobs:
   test:
     name: Test (Python ${{ matrix.python-version }})
     runs-on: ubuntu-latest
-    container:
-      image: debian:trixie
+    container: ${{ matrix.container || 'debian:trixie' }}
     permissions:
       contents: read
     strategy:
       fail-fast: false
       matrix:
         python-version: [ '3.10', '3.11', '3.12', '3.13', '3.14' ]
+        include:
+          - python-version: '3.10'
+            container: debian:bookworm
     steps:
       - name: Install base packages (Debian container)
         run: |
