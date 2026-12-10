@@ -11,11 +11,10 @@ numpy>=1.26.0          # first NumPy line with official 3.12 wheels; 2.x support
 # RestoreFormer, RetinexFormer, SCUNet, and more.
 spandrel>=0.4.2
 # spandrel_extra_arches holds architectures under non-commercial / more
-# restrictive licenses, kept as a SEPARATE opt-in package on purpose -
-# see README licensing notes before enabling this beyond personal/
-# non-commercial use.
-spandrel_extra_arches>=0.2.0
-
+# restrictive licenses, so it is deliberately NOT a default dependency.
+# Install it separately (pip install spandrel_extra_arches, or
+# pip install .[extra-arches]) and enable per run with --extra_arches /
+# use_extra_arches=True after reviewing the licenses in ATTRIBUTIONS.md.
 # --- Multi-format checkpoint I/O (.pth / .safetensors / .onnx / .ckpt) ---
 safetensors>=0.4.5
 onnx>=1.16.0

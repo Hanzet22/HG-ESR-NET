@@ -252,6 +252,9 @@ def main():
       --model_url           : download a model from a link (Google Drive share
                               links are auto-converted to direct downloads),
                               cached locally, then handled the same as --model_path.
+      --extra_arches        : opt-in to the separately installed
+                              spandrel_extra_arches registry (non-commercial /
+                              restrictively licensed architectures); off by default.
     """
     parser = argparse.ArgumentParser()
     parser.add_argument('-i', '--input', type=str, default='inputs', help='Input image or folder')
@@ -316,6 +319,13 @@ def main():
         '--list_archs',
         action='store_true',
         help='List architecture names known to the archs2/ fallback registry and exit.')
+    parser.add_argument(
+        '--extra_arches',
+        action='store_true',
+        help=('Enable the optional spandrel_extra_arches registry (architectures under '
+              'non-commercial / restrictive licenses). Requires the separately installed '
+              'spandrel_extra_arches package; never active by default - see the licensing '
+              'notes in ATTRIBUTIONS.md.'))
     parser.add_argument('--suffix', type=str, default='out', help='Suffix of the restored image')
     parser.add_argument('-t', '--tile', type=int, default=0, help='Tile size, 0 for no tile during testing')
     parser.add_argument('--tile_pad', type=int, default=10, help='Tile padding')
@@ -384,7 +394,7 @@ def main():
     if args.list_archs:
         from realesrgan.universal_loader import spandrel_arch_names
 
-        spandrel_names = spandrel_arch_names()
+        spandrel_names = spandrel_arch_names(use_extra_arches=args.extra_arches)
         if spandrel_names:
             print(f'spandrel primary backend - {len(spandrel_names)} architectures '
                   '(auto-detected from the checkpoint, tried first):')
@@ -430,7 +440,7 @@ def main():
             from realesrgan.model_url import resolve_model_url
 
             source = resolve_model_url(source, os.path.dirname(os.path.abspath(__file__)))
-        model, meta = load_sr_model(source, args.arch, device='cpu')
+        model, meta = load_sr_model(source, args.arch, device='cpu', use_extra_arches=args.extra_arches)
         n_params = sum(p.numel() for p in model.parameters())
         print(f'file: {args.model_info}')
         print(f'backend: {meta["backend"]}')
@@ -503,7 +513,8 @@ def main():
         pre_pad=args.pre_pad,
         half=not args.fp32,
         gpu_id=args.gpu_id,
-        show_tile_progress=(args.log_level != 'debug' and not args.verbose))
+        show_tile_progress=(args.log_level != 'debug' and not args.verbose),
+        use_extra_arches=args.extra_arches)
 
     if hasattr(upsampler, '_load_meta'):
         m = upsampler._load_meta

@@ -12,7 +12,7 @@
 
 [![License](https://img.shields.io/github/license/Hanzet22/HG-ESR-NET.svg)](LICENSE)
 [![Python](https://img.shields.io/badge/python-3.10%20%7C%203.11%20%7C%203.12%20%7C%203.13%20%7C%203.14-blue.svg)](#-依赖与安装)
-[![Version](https://img.shields.io/badge/version-1.3.16-orange.svg)](VERSION.md)
+[![Version](https://img.shields.io/badge/version-1.3.17-orange.svg)](VERSION.md)
 [![Open issue](https://img.shields.io/github/issues/Hanzet22/HG-ESR-NET)](https://github.com/Hanzet22/HG-ESR-NET/issues)
 [![Closed issue](https://img.shields.io/github/issues-closed/Hanzet22/HG-ESR-NET)](https://github.com/Hanzet22/HG-ESR-NET/issues)
 
@@ -189,6 +189,7 @@ SCUNet、GRL、DITN、SeemoRe、MoSR、MoESR、DCTLSA 等等。运行 `python in
 SRVGGCompact、RealCUGAN 2x/3x/4x、CARN（MIT，ECCV 2018）、MSRN（MIT，ECCV 2018）、EDSR 与 MDSR（MIT，CVPRW 2017）、SRCNN、FSRCNN、ESPCN（Apache-2.0）、VDSR、RDN、DDBPN（MIT）、LapSRN（Apache-2.0）、DRRN、ECBSR、SRFBN、RFDN、IMDN、WDSR、DRLN（MIT）、MetaSR（Apache-2.0）。
 
 受限制/非商业许可证的架构可通过独立的 `spandrel_extra_arches` 包获取 ——
+它**不是**默认依赖，仅在显式传入 `--extra_arches`（或 `use_extra_arches=True`）时才会激活；
 在将其用于个人/非商业用途之外的场景前，请务必阅读
 [ATTRIBUTIONS.md](ATTRIBUTIONS.md) 中的许可说明。
 

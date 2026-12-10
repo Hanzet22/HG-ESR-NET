@@ -9,6 +9,21 @@ attribution specifics.
 
 ---
 
+## V1.3.17
+
+**Changed**
+- `spandrel_extra_arches` is no longer a default dependency and can no
+  longer activate implicitly: it was removed from `requirements.txt` (it
+  stays available via `pip install .[extra-arches]`) and the universal
+  loader now requires an explicit `--extra_arches` (CLI) /
+  `use_extra_arches=True` (`load_sr_model` / `RealESRGANer` / `spandrel_arch_names`)
+  request per run to install its non-commercial / restrictively licensed
+  architectures. `--list_archs`, `--model_info` and the normal inference
+  path all honor the flag.
+- Dev tests opt in explicitly (`use_extra_arches=True`); every architecture
+  they check lives in spandrel's main registry, so CI stays green without
+  the optional package.
+
 ## V1.3.16
 
 **Changed**

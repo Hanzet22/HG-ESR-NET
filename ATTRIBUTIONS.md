@@ -47,8 +47,11 @@ chaiNNer team
 https://pypi.org/project/spandrel-extra-arches/
 License: MIT (package) - bundles architecture code released under a mix of
 restrictive / non-commercial licenses. Kept as a strictly optional,
-separately-installed dependency in this fork for that reason - see the
-"Licensing note" below before enabling it.
+separately-installed dependency in this fork for that reason - it is never
+installed by default and never activates implicitly: loading those
+architectures requires the package to be installed AND an explicit
+`--extra_arches` (CLI) / `use_extra_arches=True` (API) request per run -
+see the "Licensing note" below before enabling it.
 
 **OpenModelDB**
 The OpenModelDB community / contributors

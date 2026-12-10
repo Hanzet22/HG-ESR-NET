@@ -182,6 +182,10 @@ class RealESRGANer():
             input images into tiles, and then process each of them. Finally, they will be merged into one image.
             0 denotes for do not use tile. Default: 0.
         tile_pad (int): The pad size for each tile, to remove border artifacts. Default: 10.
+        use_extra_arches (bool): Opt-in to the separately installed
+            spandrel_extra_arches registry when loading checkpoints via the
+            universal loader (non-commercial / restrictively licensed
+            architectures). Default: False - never enabled implicitly.
         pre_pad (int): Pad the input images to avoid border artifacts. Default: 10.
         half (float): Whether to use half precision during inference. Default: False.
     """
@@ -198,7 +202,8 @@ class RealESRGANer():
                  half=False,
                  device=None,
                  gpu_id=None,
-                 show_tile_progress=True):
+                 show_tile_progress=True,
+                 use_extra_arches=False):
         if model_path is None:
             raise ValueError('model_path is required.')
         self.tile_size = tile
@@ -257,9 +262,11 @@ class RealESRGANer():
             if isinstance(model_path, list):
                 # dni against two universally-loaded checkpoints of the same arch
                 assert len(model_path) == len(dni_weight), 'model_path and dni_weight should have the save length.'
-                model, meta_a = load_sr_model(model_path[0], arch_hint=arch, device='cpu')
+                model, meta_a = load_sr_model(
+                    model_path[0], arch_hint=arch, device='cpu', use_extra_arches=use_extra_arches)
                 sd_a = model.state_dict()
-                model_b, _ = load_sr_model(model_path[1], arch_hint=arch, device='cpu')
+                model_b, _ = load_sr_model(
+                    model_path[1], arch_hint=arch, device='cpu', use_extra_arches=use_extra_arches)
                 sd_b = model_b.state_dict()
                 if set(sd_a.keys()) != set(sd_b.keys()):
                     raise ValueError(f'Cannot dni {model_path[0]} and {model_path[1]}: the two checkpoints have '
@@ -274,7 +281,7 @@ class RealESRGANer():
                 model.load_state_dict(interpolated, strict=True)
                 meta = meta_a
             else:
-                model, meta = load_sr_model(model_path, arch_hint=arch, device='cpu')
+                model, meta = load_sr_model(model_path, arch_hint=arch, device='cpu', use_extra_arches=use_extra_arches)
 
             if scale is None:
                 if meta.get('scale') is None:

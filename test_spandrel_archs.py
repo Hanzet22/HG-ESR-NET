@@ -105,7 +105,7 @@ def round_trip_one(arch_name, module_name, class_name, expected_scale, compare_o
 
         from realesrgan.universal_loader import load_sr_model
 
-        reloaded, meta = load_sr_model(path, device='cpu')
+        reloaded, meta = load_sr_model(path, device='cpu', use_extra_arches=True)
         reloaded.eval()
 
         x = torch.randn(1, 3, 64, 64)
@@ -148,7 +148,7 @@ def main():
     """Run both checks and exit non-zero on any failure."""
     from realesrgan.universal_loader import spandrel_arch_names
 
-    spandrel_names = spandrel_arch_names()
+    spandrel_names = spandrel_arch_names(use_extra_arches=True)
     ok = check_registry(spandrel_names)
 
     print(f'\n=== 2. spandrel round-trip check ({len(ROUND_TRIP_ARCHS)} architectures) ===')
