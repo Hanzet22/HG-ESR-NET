@@ -16,6 +16,13 @@ These checks need no model checkpoint - they exercise the pure helpers that
   4. Saving            - dtypes cv2.imwrite cannot write (32-bit int,
                          64-bit float) fall back to Pillow and stay readable
   5. Resizing          - safe_resize() handles dtypes cv2.resize rejects
+  6. Extra modes       - YCbCr, LAB, PA and 32-bit signed gray (I) decode
+                         correctly alongside the modes from check 3
+  7. File formats      - multi-page TIFF (first page), 16-bit RGB PNG,
+                         16-bit RGBA TIFF, Radiance HDR (.hdr float32),
+                         WebP RGBA and TGA (OpenCV ships no codec, so the
+                         Pillow fallback decodes it) all load and a TGA
+                         output round-trips through the Pillow writer
 
 Usage
 -----
@@ -185,6 +192,123 @@ def check_saving():
     return ok
 
 
+def check_extra_color_modes():
+    """Check 6: YCbCr, LAB, PA and I decode into the expected numpy layouts."""
+    print('=== 6. extra color modes ===')
+    tmp = tempfile.mkdtemp()
+    ok = True
+    rng = np.random.default_rng(11)
+    rgb_im = Image.fromarray(rng.integers(0, 256, (1, 2, 3), dtype=np.uint8), mode='RGB')
+    cases = {
+        'YCbCr': (rgb_im.convert('YCbCr'), (1, 2, 3), np.uint8),
+        'LAB': (rgb_im.convert('LAB'), (1, 2, 3), np.uint8),
+        'PA': (Image.fromarray(rng.integers(0, 256, (1, 2), dtype=np.uint8),
+                               mode='L').convert('PA'), (1, 2, 3), np.uint8),
+        'int32gray': (Image.fromarray(np.array([[5, 2000000000]], dtype=np.int32), mode='I'), (1, 2), np.int32),
+    }
+    for name, (im, shape, dtype) in cases.items():
+        p = os.path.join(tmp, name.lower() + '.tif')
+        im.save(p)
+        got = _read_image(p)
+        if got is None or got.shape != shape or got.dtype != dtype:
+            print(f'  FAIL  {name}: {None if got is None else (got.shape, got.dtype)}')
+            ok = False
+        else:
+            print(f'  OK    {name} reads as {got.dtype} {got.shape}')
+    return ok
+
+
+def check_file_formats():
+    """Check 7: multi-page TIFF, 16-bit RGB/RGBA, HDR, WebP and TGA all load."""
+    print('=== 7. file formats ===')
+    tmp = tempfile.mkdtemp()
+    ok = True
+    rng = np.random.default_rng(13)
+
+    page1 = Image.fromarray(rng.integers(0, 256, (2, 1, 3), dtype=np.uint8), mode='RGB')
+    page2 = Image.fromarray(rng.integers(0, 256, (2, 1, 3), dtype=np.uint8), mode='RGB')
+    p = os.path.join(tmp, 'multi.tif')
+    page1.save(p, format='TIFF', save_all=True, append_images=[page2])
+    got = _read_image(p)
+    ref = cv2.cvtColor(np.asarray(page1), cv2.COLOR_RGB2BGR)
+    if got is None or got.shape != (2, 1, 3) or not np.array_equal(got, ref):
+        print(f'  FAIL  multi-page TIFF: {None if got is None else (got.shape, got.dtype)}')
+        ok = False
+    else:
+        print('  OK    multi-page TIFF loads its first page')
+
+    for name, (arr, ext) in {
+            'rgb16': (rng.integers(0, 65536, (2, 1, 3), dtype=np.uint64).astype(np.uint16), '.png'),
+            'rgba16': (rng.integers(0, 65536, (2, 1, 4), dtype=np.uint64).astype(np.uint16), '.tiff'),
+    }.items():
+        p = os.path.join(tmp, name + ext)
+        cv2.imwrite(p, arr)
+        got = _read_image(p)
+        if got is None or got.shape != arr.shape or got.dtype != np.uint16:
+            print(f'  FAIL  {name}: {None if got is None else (got.shape, got.dtype)}')
+            ok = False
+        else:
+            print(f'  OK    {name} keeps 16-bit depth and {arr.shape[2]} channels')
+
+    hdr = (rng.random((2, 1, 3)) * 500).astype(np.float32)
+    p = os.path.join(tmp, 'img.hdr')
+    cv2.imwrite(p, hdr)
+    got = _read_image(p)
+    if got is None or got.dtype != np.float32 or not np.allclose(got, hdr, atol=2.0):
+        print(f'  FAIL  HDR: {None if got is None else (got.shape, got.dtype, got.max())}')
+        ok = False
+    else:
+        _, max_range, _ = normalize_to_unit_float(got)
+        if max_range != float(got.max()):
+            print(f'  FAIL  HDR normalized by {max_range}, expected own max {got.max()}')
+            ok = False
+        else:
+            print('  OK    Radiance HDR keeps float32 values above 1 at their own scale')
+
+    webp = Image.fromarray(rng.integers(0, 256, (2, 1, 4), dtype=np.uint8), mode='RGBA')
+    p = os.path.join(tmp, 'alpha.webp')
+    webp.save(p, format='WEBP')
+    got = _read_image(p)
+    if got is None or got.shape != (2, 1, 4) or got.dtype != np.uint8:
+        print(f'  FAIL  WebP RGBA: {None if got is None else (got.shape, got.dtype)}')
+        ok = False
+    else:
+        print('  OK    WebP with alpha keeps the alpha channel')
+
+    tga_rgb = Image.fromarray(rng.integers(0, 256, (2, 1, 3), dtype=np.uint8), mode='RGB')
+    p = os.path.join(tmp, 'img.tga')
+    tga_rgb.save(p, format='TGA')
+    got = _read_image(p)
+    ref = np.asarray(tga_rgb)[:, :, [2, 1, 0]]
+    if got is None or got.shape != (2, 1, 3) or not np.array_equal(got, ref):
+        print(f'  FAIL  TGA RGB via Pillow fallback: {None if got is None else (got.shape, got.dtype)}')
+        ok = False
+    else:
+        print('  OK    TGA decodes via the Pillow fallback (no OpenCV codec)')
+
+    out = os.path.join(tmp, 'out.tga')
+    if not _save_image(out, ref):
+        print('  FAIL  TGA output could not be saved')
+        ok = False
+    else:
+        back = np.asarray(Image.open(out))
+        if not np.array_equal(back, np.asarray(tga_rgb)):
+            print('  FAIL  TGA output saved but pixels differ')
+            ok = False
+        else:
+            print('  OK    TGA output round-trips through the Pillow writer')
+
+    p = os.path.join(tmp, 'not_an_image.txt')
+    with open(p, 'w') as f:
+        f.write('this is not an image')
+    if _read_image(p) is not None:
+        print('  FAIL  non-image file was not rejected')
+        ok = False
+    else:
+        print('  OK    non-image file still skipped (None from both readers)')
+    return ok
+
+
 def check_safe_resize():
     """Check 5: safe_resize covers dtypes cv2.resize rejects."""
     print('=== 5. resize guard ===')
@@ -216,6 +340,8 @@ def main():
     ok = check_color_modes() and ok
     ok = check_saving() and ok
     ok = check_safe_resize() and ok
+    ok = check_extra_color_modes() and ok
+    ok = check_file_formats() and ok
     if not ok:
         print('\nimage mode checks FAILED')
         sys.exit(1)
