@@ -35,4 +35,7 @@ jobs:
         with: # optional arguments
           # exit with 0, even with results found
           # exit_zero: true
+          # skipped IDs are tests/dev noise only (asserts in tests, random for
+          # data augmentation, subprocess for ffmpeg / packaging); Medium/High still gate
+          skips: B101,B311,B404,B603
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

@@ -79,7 +79,7 @@ def _read_checkpoint(model_path: str, device='cpu'):
                            f'({e}); retrying with weights_only=False. Only do this for '
                            f'checkpoints from a source you trust - full unpickling can '
                            f'execute arbitrary code.')
-            return torch.load(model_path, map_location=device, weights_only=False)
+            return torch.load(model_path, map_location=device, weights_only=False)  # nosec B614 - legacy ckpt fallback
 
     raise UniversalLoadError(f'Unsupported checkpoint extension "{ext}" for state_dict loading. '
                              f'Supported: .pth, .ckpt, .pt, .safetensors. Use load_onnx_model() '

@@ -3,6 +3,7 @@
 from setuptools import find_packages, setup
 
 import os
+import re
 import subprocess
 import time
 
@@ -67,10 +68,12 @@ version_info = ({})
 
 
 def get_version():
-    version_scope = {}
     with open(version_file, 'r') as f:
-        exec(compile(f.read(), version_file, 'exec'), version_scope)
-    return version_scope['__version__']
+        content = f.read()
+    match = re.search(r"^__version__ = '([^']+)'", content, re.M)
+    if match is None:
+        raise RuntimeError(f'Could not parse __version__ from {version_file}.')
+    return match.group(1)
 
 
 def get_requirements(filename='requirements.txt'):

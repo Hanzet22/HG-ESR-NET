@@ -11,7 +11,9 @@ def main(args):
         keyname = 'params'
     else:
         keyname = 'params_ema'
-    model.load_state_dict(torch.load(args.input)[keyname])
+    model.load_state_dict(
+        torch.load(  # nosec B614 - dev conversion script, the user passes their own checkpoint
+            args.input, weights_only=False)[keyname])
     # set the train mode to false since we will only run the forward pass.
     model.train(False)
     model.cpu().eval()

@@ -11,7 +11,7 @@ from realesrgan.models.realesrnet_model import RealESRNetModel
 
 def test_realesrnet_model():
     with open('tests/data/test_realesrnet_model.yml', mode='r') as f:
-        opt = yaml.load(f, Loader=yaml.FullLoader)
+        opt = yaml.safe_load(f)
 
     # build model
     model = RealESRNetModel(opt)
@@ -63,7 +63,7 @@ def test_realesrnet_model():
 
 def test_realesrgan_model():
     with open('tests/data/test_realesrgan_model.yml', mode='r') as f:
-        opt = yaml.load(f, Loader=yaml.FullLoader)
+        opt = yaml.safe_load(f)
 
     # build model
     model = RealESRGANModel(opt)

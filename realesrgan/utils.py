@@ -313,8 +313,14 @@ class RealESRGANer():
             logger.warning(f'[dni] weights_only=True load failed ({e}); retrying with '
                            f'weights_only=False. Only do this for checkpoints from a source you '
                            f'trust - full unpickling can execute arbitrary code.')
-            net_a = torch.load(net_a, map_location=torch.device(loc), weights_only=False)
-            net_b = torch.load(net_b, map_location=torch.device(loc), weights_only=False)
+            net_a = torch.load(  # nosec B614 - deliberate fallback for legacy dni checkpoints, trust is the user's call
+                net_a,
+                map_location=torch.device(loc),
+                weights_only=False)
+            net_b = torch.load(  # nosec B614 - deliberate fallback for legacy dni checkpoints, trust is the user's call
+                net_b,
+                map_location=torch.device(loc),
+                weights_only=False)
         for k, v_a in net_a[key].items():
             net_a[key][k] = dni_weight[0] * v_a + dni_weight[1] * net_b[key][k]
         return net_a
