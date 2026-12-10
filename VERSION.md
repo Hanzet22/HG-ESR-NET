@@ -9,6 +9,16 @@ attribution specifics.
 
 ---
 
+## V1.3.15
+
+**Added**
+- `Comparison/`: before/after images of the demo set generated with
+  `--compare` from two OpenModelDB models - `4x-PurePhoto-RealPLSKR` (all 7
+  inputs) and `8x-BoyMeBob-Redux` (the two inputs whose 8x output fits in
+  constrained CPU memory, ~12 MP; the larger ones need more RAM or a GPU).
+  Files are downscaled to a 1600 px long edge to keep the repo light;
+  `Comparison/README.md` documents the layout and the regeneration command.
+
 ## V1.3.14
 
 **Added**
