@@ -1,0 +1,226 @@
+"""
+Unit checks for the wide-dtype and color-mode image support.
+
+These checks need no model checkpoint - they exercise the pure helpers that
+`RealESRGANer.enhance()` and `inference_realesrgan.py` are built on:
+
+  1. Dtype round-trip  - normalize_to_unit_float() + denormalize_from_unit_float()
+                         preserve values for 8/16/32-bit integers and
+                         16/32/64-bit floats
+  2. Regressions       - 16-bit images whose samples stay below 256 are no
+                         longer misread as 8-bit; float images in [0, 1] are
+                         no longer divided by 255 (nearly-black output)
+  3. Color modes       - CMYK is converted to RGB (cv2 alone reads it raw),
+                         while palette, LA, bilevel, 16-bit gray and float
+                         files decode correctly
+  4. Saving            - dtypes cv2.imwrite cannot write (32-bit int,
+                         64-bit float) fall back to Pillow and stay readable
+  5. Resizing          - safe_resize() handles dtypes cv2.resize rejects
+
+Usage
+-----
+    python test_image_modes.py
+"""
+
+import cv2
+import numpy as np
+import os
+import sys
+import tempfile
+from PIL import Image
+
+from inference_realesrgan import _read_image, _save_image
+from realesrgan.utils import denormalize_from_unit_float, normalize_to_unit_float, safe_resize
+
+
+def check_dtype_roundtrip():
+    """Check 1: value-preserving normalize/denormalize for every supported dtype."""
+    print('=== 1. dtype round-trip ===')
+    samples = {
+        np.uint8: np.array([0, 1, 127, 200, 255], dtype=np.uint8),
+        np.uint16: np.array([0, 1, 40000, 65535], dtype=np.uint16),
+        np.uint32: np.array([0, 1, 3000000000, 4294967295], dtype=np.uint32),
+        np.int16: np.array([0, 1, 200, 32767], dtype=np.int16),
+        np.int32: np.array([0, 1, 200, 2147483647], dtype=np.int32),
+        np.float16: np.linspace(0.0, 1.0, 8, dtype=np.float16),
+        np.float32: np.linspace(0.0, 1.0, 8, dtype=np.float32),
+        np.float64: np.linspace(0.0, 1.0, 8, dtype=np.float64),
+    }
+    ok = True
+    for dtype, values in samples.items():
+        img = values.reshape(1, -1)
+        norm, max_range, out_dtype = normalize_to_unit_float(img)
+        back = denormalize_from_unit_float(norm, max_range, out_dtype)
+        if not (0.0 <= norm.min() and norm.max() <= 1.0):
+            print(f'  FAIL {np.dtype(dtype).name:<10} normalized outside [0, 1]: {norm.min()}..{norm.max()}')
+            ok = False
+            continue
+        if out_dtype != np.dtype(dtype):
+            print(f'  FAIL {np.dtype(dtype).name:<10} output dtype changed to {out_dtype}')
+            ok = False
+            continue
+        tol = 2.0 if dtype == np.float16 else max(1.0, 1e-6 * float(max_range))
+        if not np.allclose(back.astype(np.float64), img.astype(np.float64), atol=tol):
+            print(f'  FAIL {np.dtype(dtype).name:<10} round-trip drift: '
+                  f'{np.abs(back.astype(np.float64) - img.astype(np.float64)).max()}')
+            ok = False
+            continue
+        print(f'  OK    {np.dtype(dtype).name:<10} (max_range={max_range:g})')
+    return ok
+
+
+def check_regressions():
+    """Check 2: the two mis-normalization bugs the old heuristic had."""
+    print('=== 2. mis-normalization regressions ===')
+    ok = True
+
+    dark16 = np.zeros((4, 4), dtype=np.uint16)
+    dark16[0, 0] = 200
+    _, max_range, _ = normalize_to_unit_float(dark16)
+    if max_range != 65535:
+        print(f'  FAIL 16-bit image with dark samples normalized by {max_range}, expected 65535')
+        ok = False
+    else:
+        print('  OK    16-bit image with samples below 256 still normalized by 65535')
+
+    unit_float = np.linspace(0.0, 1.0, 16, dtype=np.float32).reshape(4, 4)
+    norm, max_range, out_dtype = normalize_to_unit_float(unit_float)
+    back = denormalize_from_unit_float(norm, max_range, out_dtype)
+    if max_range != 1.0 or not np.allclose(back, unit_float, atol=1e-6):
+        print(f'  FAIL float32 [0, 1] image: max_range={max_range}')
+        ok = False
+    else:
+        print('  OK    float32 [0, 1] image passes through unchanged')
+    return ok
+
+
+def check_color_modes():
+    """Check 3: exotic color modes decode into the expected numpy layouts."""
+    print('=== 3. color-mode reading ===')
+    tmp = tempfile.mkdtemp()
+    ok = True
+
+    cmyk = Image.new('CMYK', (2, 1))
+    cmyk.putpixel((0, 0), (10, 20, 30, 40))
+    cmyk.putpixel((1, 0), (200, 210, 220, 230))
+    p = os.path.join(tmp, 'cmyk.tif')
+    cmyk.save(p)
+    got = _read_image(p)
+    ref = cv2.cvtColor(np.asarray(cmyk.convert('RGB')), cv2.COLOR_RGB2BGR)
+    if got is None or got.shape != (1, 2, 3) or not np.array_equal(got, ref):
+        print(f'  FAIL  CMYK not converted to BGR: {None if got is None else (got.shape, got.dtype)}')
+        ok = False
+    else:
+        print('  OK    CMYK converted to BGR via Pillow')
+
+    pal = Image.new('P', (2, 1))
+    pal.putpalette([255, 0, 0, 0, 255, 0, 0, 0, 255, 128, 128, 128])
+    pal.putpixel((0, 0), 0)
+    pal.putpixel((1, 0), 2)
+    pal.info['transparency'] = 2
+    p = os.path.join(tmp, 'pal.png')
+    pal.save(p)
+    got = _read_image(p)
+    ref = cv2.cvtColor(np.asarray(pal.convert('RGBA')), cv2.COLOR_RGBA2BGRA)
+    if got is None or got.shape != (1, 2, 4) or not np.array_equal(got, ref):
+        print(f'  FAIL  transparent palette misread: {None if got is None else (got.shape, got[0].tolist())}')
+        ok = False
+    else:
+        print('  OK    palette with transparency keeps colors and alpha')
+
+    la = Image.new('LA', (2, 1))
+    la.putpixel((0, 0), (200, 255))
+    la.putpixel((1, 0), (10, 0))
+    p = os.path.join(tmp, 'la.png')
+    la.save(p)
+    got = _read_image(p)
+    ref = cv2.cvtColor(np.asarray(la.convert('RGBA')), cv2.COLOR_RGBA2BGRA)
+    if got is None or got.shape != (1, 2, 4) or not np.array_equal(got, ref):
+        print(f'  FAIL  LA misread: {None if got is None else (got.shape, got[0].tolist())}')
+        ok = False
+    else:
+        print('  OK    grayscale + alpha (LA) keeps the alpha channel')
+
+    simple = {
+        '1bit': (Image.new('1', (2, 1), 1), '.png', (1, 2), np.uint8),
+        'gray16': (Image.new('I;16', (2, 1), 40000), '.png', (1, 2), np.uint16),
+        'float32gray': (Image.fromarray(np.linspace(0, 1, 2, dtype=np.float32).reshape(1, 2),
+                                        mode='F'), '.tif', (1, 2), np.float32),
+    }
+    for name, (im, ext, shape, dtype) in simple.items():
+        p = os.path.join(tmp, name + ext)
+        im.save(p)
+        got = _read_image(p)
+        if got is None or got.shape != shape or got.dtype != dtype:
+            print(f'  FAIL  {name}: {None if got is None else (got.shape, got.dtype)}')
+            ok = False
+        else:
+            print(f'  OK    {name} reads as {got.dtype}')
+    return ok
+
+
+def check_saving():
+    """Check 4: dtypes cv2.imwrite rejects still save (via the Pillow fallback)."""
+    print('=== 4. saving exotic dtypes ===')
+    tmp = tempfile.mkdtemp()
+    ok = True
+    cases = {
+        'uint32gray.tif': np.full((4, 4), 3000000000, dtype=np.uint32),
+        'float64gray.tif': np.linspace(0.0, 1.0, 16, dtype=np.float64).reshape(4, 4),
+        'uint16color.png': np.full((4, 4, 3), 40000, dtype=np.uint16),
+        'uint8color.png': np.full((4, 4, 3), 200, dtype=np.uint8),
+    }
+    for name, arr in cases.items():
+        p = os.path.join(tmp, name)
+        if not _save_image(p, arr):
+            print(f'  FAIL  {name}: could not save')
+            ok = False
+            continue
+        back = cv2.imread(p, cv2.IMREAD_UNCHANGED)
+        if back is None or back.dtype.kind not in 'iuf':
+            print(f'  FAIL  {name}: saved but not readable back ({back})')
+            ok = False
+            continue
+        print(f'  OK    {name} saved and readable back as {back.dtype}')
+    return ok
+
+
+def check_safe_resize():
+    """Check 5: safe_resize covers dtypes cv2.resize rejects."""
+    print('=== 5. resize guard ===')
+    ok = True
+    cases = {
+        np.uint32: np.full((4, 4), 3000000000, dtype=np.uint32),
+        np.int32: np.full((4, 4), 2000000000, dtype=np.int32),
+        np.float16: np.linspace(0.0, 1.0, 16, dtype=np.float16).reshape(4, 4),
+        np.float64: np.linspace(0.0, 1.0, 16, dtype=np.float64).reshape(4, 4),
+    }
+    for dtype, arr in cases.items():
+        out = safe_resize(arr, (8, 8))
+        if out.dtype != np.dtype(dtype) or out.shape != (8, 8):
+            print(f'  FAIL  {np.dtype(dtype).name}: {out.dtype} {out.shape}')
+            ok = False
+            continue
+        if not np.isfinite(out.astype(np.float64)).all():
+            print(f'  FAIL  {np.dtype(dtype).name}: non-finite values after resize')
+            ok = False
+            continue
+        print(f'  OK    {np.dtype(dtype).name} resized with dtype preserved')
+    return ok
+
+
+def main():
+    """Run all checks and exit non-zero on any failure."""
+    ok = check_dtype_roundtrip()
+    ok = check_regressions() and ok
+    ok = check_color_modes() and ok
+    ok = check_saving() and ok
+    ok = check_safe_resize() and ok
+    if not ok:
+        print('\nimage mode checks FAILED')
+        sys.exit(1)
+    print('\nAll image dtype and color-mode checks passed.')
+
+
+if __name__ == '__main__':
+    main()
