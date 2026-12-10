@@ -33,6 +33,22 @@ attribution specifics.
 - `test_image_modes.py` (model-free unit checks for all of the above) runs in
   every CI matrix job (Python 3.10-3.14).
 
+## V1.3.10
+
+**Fixed**
+- EXIF Orientation is now applied before upscaling. `cv2.imread` returns raw
+  pixel order and ignores the tag, so phone photos shot in portrait
+  (Orientation=6/8) were upscaled and saved sideways. The new
+  `_apply_exif_orientation()` helper in `inference_realesrgan.py` rotates the
+  numpy array into display orientation for all 8 EXIF values (verified
+  pixel-identical against `PIL.ImageOps.exif_transpose`), while keeping the
+  cv2-decoded pixels (16-bit depth and channel order unchanged).
+
+**Changed**
+- The CI smoke test now feeds an EXIF-Orientation-6 input and asserts the
+  output is portrait (512x768), so the fix is proven in every matrix job
+  (Python 3.10-3.14).
+
 ---
 
 ## V1.3.9

@@ -90,6 +90,40 @@ def _save_image(save_path, output):
         return False
 
 
+def _apply_exif_orientation(img, path):
+    """Rotate img into the EXIF display orientation when the file asks for it.
+
+    cv2.imread returns raw pixel order and ignores the EXIF Orientation tag,
+    so a phone photo shot in portrait (Orientation=6) is upscaled and saved
+    sideways even though every viewer shows it upright. Only the tag is read
+    through Pillow (lazy, header-only); the pixel data stays the numpy array
+    from cv2.imread, preserving 16-bit depth and channel order. Returns
+    (img, rotated).
+    """
+    try:
+        from PIL import Image
+
+        with Image.open(path) as pil_img:
+            orientation = pil_img.getexif().get(274, 1)
+    except Exception:
+        return img, False
+    if orientation == 2:
+        return cv2.flip(img, 1), True
+    if orientation == 3:
+        return cv2.rotate(img, cv2.ROTATE_180), True
+    if orientation == 4:
+        return cv2.flip(img, 0), True
+    if orientation == 5:
+        return cv2.transpose(img), True
+    if orientation == 6:
+        return cv2.rotate(img, cv2.ROTATE_90_CLOCKWISE), True
+    if orientation == 7:
+        return cv2.flip(cv2.transpose(img), -1), True
+    if orientation == 8:
+        return cv2.rotate(img, cv2.ROTATE_90_COUNTERCLOCKWISE), True
+    return img, False
+
+
 def main():
     """Inference demo for Real-ESRGAN - universal architecture edition.
 
@@ -354,6 +388,10 @@ def main():
                            f'some RAW formats, corrupted files).')
             n_skipped += 1
             continue
+        img, exif_rotated = _apply_exif_orientation(img, path)
+        if exif_rotated:
+            logger.info(f'{imgname}: applied EXIF orientation - pixels were stored rotated, '
+                        'output will match how viewers display the image')
         if len(img.shape) == 3 and img.shape[2] == 4:
             img_mode = 'RGBA'
         else:
