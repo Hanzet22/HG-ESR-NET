@@ -12,7 +12,7 @@
 
 [![License](https://img.shields.io/github/license/Hanzet22/HG-ESR-NET.svg)](LICENSE)
 [![Python](https://img.shields.io/badge/python-3.10%20%7C%203.11%20%7C%203.12%20%7C%203.13%20%7C%203.14-blue.svg)](#-dependensi-dan-instalasi)
-[![Version](https://img.shields.io/badge/version-1.3.18-orange.svg)](VERSION.md)
+[![Version](https://img.shields.io/badge/version-1.3.19-orange.svg)](VERSION.md)
 [![Open issue](https://img.shields.io/github/issues/Hanzet22/HG-ESR-NET)](https://github.com/Hanzet22/HG-ESR-NET/issues)
 [![Closed issue](https://img.shields.io/github/issues-closed/Hanzet22/HG-ESR-NET)](https://github.com/Hanzet22/HG-ESR-NET/issues)
 

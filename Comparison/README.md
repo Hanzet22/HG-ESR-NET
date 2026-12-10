@@ -1,12 +1,12 @@
 # Comparison
 
-Before/after comparisons of every demo input in `inputs/`, generated with the
-`--compare` flag (left = original resized to the result's height, right =
-upscaled, white separator column between them). Kept in the repo so they can
-be edited and reused freely. Three demo inputs are not the maintainer's own
-work - see the "Demo images & derived media" section in
-[ATTRIBUTIONS.md](../ATTRIBUTIONS.md) for their sources; everything else
-here derives from the maintainer's own photos.
+Plain upscaled results ("after" images) for every demo input in `inputs/`,
+one file per model - no side-by-side before/after composites, so each image
+stays a clean, editable output. Kept in the repo so they can be edited and
+reused freely. Three demo inputs are not the maintainer's own work - see the
+"Demo images & derived media" section in [ATTRIBUTIONS.md](../ATTRIBUTIONS.md)
+for their sources; everything else here derives from the maintainer's own
+photos.
 
 ## Layout
 
@@ -19,12 +19,16 @@ here derives from the maintainer's own photos.
   machine use `--tile 128` (or smaller) for high-scale models - a single
   8x tile's forward pass is the biggest allocation left.
 
-Each file is downscaled to a 1600 px long edge to keep the repo light - the
-originals were larger. Regenerate anything at full resolution with:
+Each file is named after its input (`<input-stem>.png`) and downscaled to a
+1600 px long edge to keep the repo light - the originals were larger. To
+compare, open the matching file from `inputs/` next to it. Regenerate
+anything at full resolution with:
 
 ```bash
 python inference_realesrgan.py --model_path weights/<model>.pth -i inputs -o results \
-    --outscale <model-scale> --fp32 --tile 128 --compare
+    --fp32 --tile 128
 ```
 
-The comparison image is written next to the result as `<name>_compare.png`.
+Results land in `results/` as `<name>_out.<ext>` at the model's native scale
+(4x for the PLKSR, 8x for the ESRGAN). Drop `--tile 128` on GPUs or
+larger-memory machines.

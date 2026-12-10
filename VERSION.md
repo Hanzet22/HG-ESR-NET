@@ -9,6 +9,26 @@ attribution specifics.
 
 ---
 
+## V1.3.19
+
+**Changed**
+- `Comparison/` now holds plain upscaled results ("after" images) instead
+  of side-by-side before/after composites - one clean, editable PNG per
+  demo input per model, named after the input (`<input-stem>.png`),
+  downscaled to a 1600 px long edge as before. The `--compare` command
+  itself is untouched; only the committed demo set changed. To compare,
+  open the matching file from `inputs/` next to it.
+- Both model sets re-rendered from scratch (RealPLSKR 4x and BoyMeBob 8x,
+  all 7 demo inputs, `--fp32 --tile 128` on CPU); `Comparison/README.md`
+  updated to match.
+- New attribution: the three demo inputs that are not the maintainer's own
+  work (OC Furry Dragon via Furbooru, Gintan city photo via @FurryGintan,
+  FurMony lineup via @furmony) are now credited in ATTRIBUTIONS.md's new
+  "Demo images & derived media" section; all other demo/showcase/Comparison
+  media is the maintainer's own.
+
+---
+
 ## V1.3.18
 
 **Changed**
