@@ -1,151 +1,79 @@
-# flake8: noqa
-# This file is used for deploying replicate models
-# running: cog predict -i img=@your_image.png -i version='General - v3' -i scale=2 -i face_enhance=True -i tile=0
-# push: cog push r8.im/xinntao/realesrgan
+# This file deploys a Replicate copy of HG-ESR-NET through the universal
+# loader - any ESRGAN-family checkpoint (official names, OpenModelDB,
+# HuggingFace, your own training) is auto-detected by spandrel, with the
+# archs2/ registry as fallback. No basicsr, no gfpgan.
+#
+# Build and push your own copy:  cog push r8.im/<your-user>/hg-esr-net
+# Try locally:                   cog predict -i img=@inputs/3D_Furry.jpg -i outscale=4
 
 import os
-
-os.system('pip install gfpgan')
-os.system('python setup.py develop')
-
-import cv2
-import shutil
 import tempfile
 import torch
-from basicsr.archs.rrdbnet_arch import RRDBNet
-from basicsr.archs.srvgg_arch import SRVGGNetCompact
 
-from realesrgan.utils import RealESRGANer
+from inference_realesrgan import _apply_exif_orientation, _read_image, _save_image
+from realesrgan import RealESRGANer
+from realesrgan.model_url import resolve_model_url
 
 try:
     from cog import BasePredictor, Input, Path
-    from gfpgan import GFPGANer
 except Exception:
-    print('please install cog and realesrgan package')
+    print('please install cog: pip install cog')
+
+DEFAULT_MODEL = 'https://github.com/xinntao/Real-ESRGAN/releases/download/v0.1.0/RealESRGAN_x4plus.pth'
 
 
 class Predictor(BasePredictor):
 
     def setup(self):
-        os.makedirs('output', exist_ok=True)
-        # download weights
-        if not os.path.exists('weights/realesr-general-x4v3.pth'):
-            os.system(
-                'wget https://github.com/xinntao/Real-ESRGAN/releases/download/v0.2.5.0/realesr-general-x4v3.pth -P ./weights'
-            )
-        if not os.path.exists('weights/GFPGANv1.4.pth'):
-            os.system('wget https://github.com/TencentARC/GFPGAN/releases/download/v1.3.0/GFPGANv1.4.pth -P ./weights')
-        if not os.path.exists('weights/RealESRGAN_x4plus.pth'):
-            os.system(
-                'wget https://github.com/xinntao/Real-ESRGAN/releases/download/v0.1.0/RealESRGAN_x4plus.pth -P ./weights'
-            )
-        if not os.path.exists('weights/RealESRGAN_x4plus_anime_6B.pth'):
-            os.system(
-                'wget https://github.com/xinntao/Real-ESRGAN/releases/download/v0.2.2.4/RealESRGAN_x4plus_anime_6B.pth -P ./weights'
-            )
-        if not os.path.exists('weights/realesr-animevideov3.pth'):
-            os.system(
-                'wget https://github.com/xinntao/Real-ESRGAN/releases/download/v0.2.5.0/realesr-animevideov3.pth -P ./weights'
-            )
-
-    def choose_model(self, scale, version, tile=0):
-        half = True if torch.cuda.is_available() else False
-        if version == 'General - RealESRGANplus':
-            model = RRDBNet(num_in_ch=3, num_out_ch=3, num_feat=64, num_block=23, num_grow_ch=32, scale=4)
-            model_path = 'weights/RealESRGAN_x4plus.pth'
-            self.upsampler = RealESRGANer(
-                scale=4, model_path=model_path, model=model, tile=tile, tile_pad=10, pre_pad=0, half=half)
-        elif version == 'General - v3':
-            model = SRVGGNetCompact(num_in_ch=3, num_out_ch=3, num_feat=64, num_conv=32, upscale=4, act_type='prelu')
-            model_path = 'weights/realesr-general-x4v3.pth'
-            self.upsampler = RealESRGANer(
-                scale=4, model_path=model_path, model=model, tile=tile, tile_pad=10, pre_pad=0, half=half)
-        elif version == 'Anime - anime6B':
-            model = RRDBNet(num_in_ch=3, num_out_ch=3, num_feat=64, num_block=6, num_grow_ch=32, scale=4)
-            model_path = 'weights/RealESRGAN_x4plus_anime_6B.pth'
-            self.upsampler = RealESRGANer(
-                scale=4, model_path=model_path, model=model, tile=tile, tile_pad=10, pre_pad=0, half=half)
-        elif version == 'AnimeVideo - v3':
-            model = SRVGGNetCompact(num_in_ch=3, num_out_ch=3, num_feat=64, num_conv=16, upscale=4, act_type='prelu')
-            model_path = 'weights/realesr-animevideov3.pth'
-            self.upsampler = RealESRGANer(
-                scale=4, model_path=model_path, model=model, tile=tile, tile_pad=10, pre_pad=0, half=half)
-        else:
-            raise ValueError(f'Unknown version: {version}')
-
-        self.face_enhancer = GFPGANer(
-            model_path='weights/GFPGANv1.4.pth',
-            upscale=scale,
-            arch='clean',
-            channel_multiplier=2,
-            bg_upsampler=self.upsampler)
+        self.half = torch.cuda.is_available()
 
     def predict(
         self,
-        img: Path = Input(description='Input'),
-        version: str = Input(
-            description='RealESRGAN version. Please see [Readme] below for more descriptions',
-            choices=['General - RealESRGANplus', 'General - v3', 'Anime - anime6B', 'AnimeVideo - v3'],
-            default='General - v3'),
-        scale: float = Input(description='Rescaling factor', default=2),
-        face_enhance: bool = Input(
-            description='Enhance faces with GFPGAN. Note that it does not work for anime images/vidoes', default=False),
+        img: Path = Input(description='Input image (any format the universal reader supports: '
+                          '8/16/32-bit, float, RGBA, palette, CMYK, TGA, HDR...)'),
+        model: str = Input(
+            description='Checkpoint to load - a direct URL (GitHub releases, HuggingFace resolve, '
+            'OpenModelDB download link) or a path inside the container. The '
+            'architecture and scale are auto-detected.',
+            default=DEFAULT_MODEL),
+        outscale: float = Input(description='Final rescaling factor', default=4),
         tile: int = Input(
-            description=
-            'Tile size. Default is 0, that is no tile. When encountering the out-of-GPU-memory issue, please specify it, e.g., 400 or 200',
-            default=0)
+            description='Tile size for large images. 0 disables tiling; if you hit out-of-memory, '
+            'try 400 or 256.',
+            default=0),
+        fp32: bool = Input(
+            description='Run in full precision instead of fp16 (slower, for GPUs '
+            'with poor fp16 support)',
+            default=False),
     ) -> Path:
-        out_path = None
-        if tile <= 100 or tile is None:
-            tile = 0
-        print(f'img: {img}. version: {version}. scale: {scale}. face_enhance: {face_enhance}. tile: {tile}.')
-        try:
-            extension = os.path.splitext(os.path.basename(str(img)))[1]
-            img = cv2.imread(str(img), cv2.IMREAD_UNCHANGED)
-            if len(img.shape) == 3 and img.shape[2] == 4:
-                img_mode = 'RGBA'
-            elif len(img.shape) == 2:
-                img_mode = None
-                img = cv2.cvtColor(img, cv2.COLOR_GRAY2BGR)
-            else:
-                img_mode = None
+        print(f'img: {img}. model: {model}. outscale: {outscale}. tile: {tile}. fp32: {fp32}.')
 
-            h, w = img.shape[0:2]
-            if h < 300:
-                img = cv2.resize(img, (w * 2, h * 2), interpolation=cv2.INTER_LANCZOS4)
+        model_path = model
+        if model_path.startswith(('http://', 'https://')):
+            model_path = resolve_model_url(model_path, os.path.dirname(os.path.abspath(__file__)))
 
-            self.choose_model(scale, version, tile)
+        upsampler = RealESRGANer(
+            scale=None,
+            model_path=model_path,
+            model=None,
+            tile=max(0, tile),
+            tile_pad=10,
+            pre_pad=0,
+            half=self.half and not fp32,
+            gpu_id=None)
 
-            try:
-                if face_enhance:
-                    _, _, output = self.face_enhancer.enhance(
-                        img, has_aligned=False, only_center_face=False, paste_back=True)
-                else:
-                    output, _ = self.upsampler.enhance(img, outscale=scale)
-            except RuntimeError as error:
-                print('Error', error)
-                print('If you encounter CUDA out of memory, try to set "tile" to a smaller size, e.g., 400.')
+        bgr = _read_image(str(img))
+        if bgr is None:
+            raise ValueError(f'{img} is not readable as an image by OpenCV or Pillow')
+        bgr, exif_rotated = _apply_exif_orientation(bgr, str(img))
+        if exif_rotated:
+            print('applied EXIF orientation - output will match how viewers display the image')
+        rgba = bgr.ndim == 3 and bgr.shape[2] == 4
 
-            if img_mode == 'RGBA':  # RGBA images should be saved in png format
-                extension = 'png'
-            # save_path = f'output/out.{extension}'
-            # cv2.imwrite(save_path, output)
-            out_path = Path(tempfile.mkdtemp()) / f'out.{extension}'
-            cv2.imwrite(str(out_path), output)
-        except Exception as error:
-            print('global exception: ', error)
-        finally:
-            clean_folder('output')
+        output, _ = upsampler.enhance(bgr, outscale=outscale)
+
+        out_path = Path(tempfile.mkdtemp()) / 'out.png'
+        if not _save_image(str(out_path), output):
+            raise ValueError(f'could not save the result as {out_path}')
+        print(f'saved {out_path} ({(rgba and "RGBA") or "RGB"}, {output.shape[1]}x{output.shape[0]})')
         return out_path
-
-
-def clean_folder(folder):
-    for filename in os.listdir(folder):
-        file_path = os.path.join(folder, filename)
-        try:
-            if os.path.isfile(file_path) or os.path.islink(file_path):
-                os.unlink(file_path)
-            elif os.path.isdir(file_path):
-                shutil.rmtree(file_path)
-        except Exception as e:
-            print(f'Failed to delete {file_path}. Reason: {e}')
