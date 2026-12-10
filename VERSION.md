@@ -9,6 +9,29 @@ attribution specifics.
 
 ---
 
+## V1.3.16
+
+**Changed**
+- CPU OOM recovery: the output finalization inside `RealESRGANer.enhance()`
+  now runs one row-strip at a time and `denormalize_from_unit_float()` scales
+  in float32 whenever the range is exactly representable (float64 only for
+  32-bit integer scales), removing the several-gigabyte float64 full-output
+  copies that previously got large 8x jobs killed by the OS on constrained
+  CPU machines. Tiled inference pastes each upscaled tile straight into the
+  final `out_dtype` canvas instead of accumulating a float32 tensor canvas,
+  so peak memory is now one output-sized canvas plus per-tile temporaries.
+- Tiled and non-tiled runs are pixel-identical (verified bit-exact against
+  real checkpoints); a warning now fires when a no-tile CPU run would
+  allocate a >1 GB canvas, pointing at `--tile`.
+- Proof on a 5-core / ~6 GB constrained CPU box: every demo input now
+  completes with the 8x model at `--tile 128`, including the largest
+  (1154x1539 in, 9232x12312 out, ~113 MP) that was previously OS-killed;
+  the remaining ceiling is the per-tile forward pass itself, so high-scale
+  models want a smaller `--tile` there. `Comparison/8x-BoyMeBob-Redux/`
+  now covers all 7 inputs.
+- `test_image_modes.py` check 9 covers all of the above with a stub model
+  (no checkpoint needed).
+
 ## V1.3.15
 
 **Added**

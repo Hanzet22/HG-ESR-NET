@@ -31,6 +31,9 @@ except ImportError:
 
 ROOT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
+_FINALIZE_STRIP_TARGET_BYTES = 1 << 25
+_CPU_NO_TILE_WARN_BYTES = 1 << 30
+
 
 def normalize_to_unit_float(img):
     """Map an image of any supported dtype to float32 in [0, 1].
@@ -83,16 +86,53 @@ def normalize_to_unit_float(img):
 def denormalize_from_unit_float(img, max_range, out_dtype):
     """Map a [0, 1] float image back to max_range scale and out_dtype.
 
-    The scaling runs in float64: float32 cannot represent 32-bit integer
-    scales exactly (4294967295 rounds to 2**32), which would wrap the
-    brightest samples back to 0 on the final cast.
+    The scaling runs in float32 whenever max_range is exactly representable
+    (<= 2**24, covering the 8/16-bit integer scales and usual float ranges)
+    and in float64 only for wider integer scales such as 32-bit, whose full
+    range float32 cannot represent exactly (4294967295 rounds to 2**32,
+    which would wrap the brightest samples back to 0 on the final cast).
+    All arithmetic is done in place on the converted copy, so peak memory is
+    one float32 (or float64) image instead of several stacked copies.
     """
-    img = img.astype(np.float64) * float(max_range)
+    if float(max_range) <= 2.0**24:
+        img = img.astype(np.float32)
+        img *= np.float32(max_range)
+    else:
+        img = img.astype(np.float64) * float(max_range)
     if out_dtype.kind in 'iub':
         info = np.iinfo(out_dtype) if out_dtype.kind in 'iu' else None
         high = info.max if info else 255
-        return np.clip(np.rint(img), 0, high).astype(out_dtype)
+        return np.clip(np.rint(img, out=img), 0, high).astype(out_dtype)
     return np.clip(img, 0, max_range).astype(out_dtype, casting='unsafe')
+
+
+def _finalize_tensor_to_numpy(output, out_dtype, max_range, to_gray=False):
+    """Convert a (1, 3, H, W) float tensor in [0, 1] into the final numpy
+    image, one row-strip at a time.
+
+    Peaks for the old full-image path were the float32 device copy plus a
+    float64 scale copy plus rint/clip copies, several multiples of the whole
+    output at once; here each step only ever touches a ~32 MB strip, so a
+    CPU run of a high-scale model on a large input no longer spikes several
+    gigabytes past the canvas itself. The per-strip math (clamp, BGR->RGB or
+    gray, denormalize) is identical to the old full-image version.
+    """
+    _, _, out_h, out_w = output.shape
+    rows_per_strip = max(1, _FINALIZE_STRIP_TARGET_BYTES // (out_w * 3 * output.element_size()))
+    if to_gray:
+        result = np.empty((out_h, out_w), dtype=out_dtype)
+    else:
+        result = np.empty((out_h, out_w, 3), dtype=out_dtype)
+    for y0 in range(0, out_h, rows_per_strip):
+        y1 = min(y0 + rows_per_strip, out_h)
+        strip = output[0, :, y0:y1, :].float().clamp_(0, 1).cpu().numpy()
+        strip = np.transpose(strip, (1, 2, 0))
+        if to_gray:
+            strip = _bgr_to_gray(strip)
+        else:
+            strip = strip[..., [2, 1, 0]]
+        result[y0:y1] = denormalize_from_unit_float(strip, max_range, out_dtype)
+    return result
 
 
 def safe_resize(img, dsize, interpolation=cv2.INTER_LANCZOS4):
@@ -299,7 +339,7 @@ class RealESRGANer():
         # model inference
         self.output = self.model(self.img)
 
-    def tile_process(self):
+    def tile_process(self, out_dtype=None, max_range=1.0, to_gray=False):
         """It will first crop input images to tiles, and then process each tile.
         Finally, all the processed tiles are merged into one images.
 
@@ -309,14 +349,33 @@ class RealESRGANer():
         automatically retries that tile at half size (recursively, down to
         a minimum) instead of silently corrupting the output or crashing
         with an unrelated UnboundLocalError on the next line.
+
+        When out_dtype is given, each tile is converted straight to the final
+        dtype/color order right after upscaling and pasted into a numpy canvas
+        of the output size, and padded borders are cropped here, instead of
+        accumulating float32 tiles in a device-resident tensor canvas for a
+        full-image finalization later. On CPU this matters because the OOM
+        retry above can never fire (the OS kills the process before torch
+        sees an exception, so it must be prevented rather than recovered): a
+        high-scale model on a large input then peaks at one out_dtype canvas
+        plus per-tile temporaries instead of a float32 canvas plus several
+        full-output float64 copies. Without out_dtype the original tensor
+        canvas behavior is kept for backward compatibility.
         """
         batch, channel, height, width = self.img.shape
         output_height = height * self.scale
         output_width = width * self.scale
-        output_shape = (batch, channel, output_height, output_width)
 
-        # start with black image
-        self.output = self.img.new_zeros(output_shape)
+        direct = out_dtype is not None
+        if direct:
+            if to_gray:
+                self.output = np.empty((output_height, output_width), dtype=out_dtype)
+            else:
+                self.output = np.empty((output_height, output_width, channel), dtype=out_dtype)
+        else:
+            output_shape = (batch, channel, output_height, output_width)
+            # start with black image
+            self.output = self.img.new_zeros(output_shape)
         tiles_x = math.ceil(width / self.tile_size)
         tiles_y = math.ceil(height / self.tile_size)
 
@@ -365,9 +424,39 @@ class RealESRGANer():
                 output_end_y_tile = output_start_y_tile + input_tile_height * self.scale
 
                 # put tile into output image
-                self.output[:, :, output_start_y:output_end_y,
-                            output_start_x:output_end_x] = output_tile[:, :, output_start_y_tile:output_end_y_tile,
-                                                                       output_start_x_tile:output_end_x_tile]
+                if direct:
+                    self._paste_tile_final(output_tile, output_start_y, output_end_y, output_start_x, output_end_x,
+                                           output_start_y_tile, output_end_y_tile, output_start_x_tile,
+                                           output_end_x_tile, out_dtype, max_range, to_gray)
+                else:
+                    self.output[:, :, output_start_y:output_end_y,
+                                output_start_x:output_end_x] = output_tile[:, :, output_start_y_tile:output_end_y_tile,
+                                                                           output_start_x_tile:output_end_x_tile]
+
+        if direct:
+            if self.mod_scale is not None:
+                self.output = self.output[0:output_height - self.mod_pad_h * self.scale,
+                                          0:output_width - self.mod_pad_w * self.scale]
+            if self.pre_pad != 0:
+                self.output = self.output[0:self.output.shape[0] - self.pre_pad * self.scale,
+                                          0:self.output.shape[1] - self.pre_pad * self.scale]
+
+    def _paste_tile_final(self, output_tile, output_start_y, output_end_y, output_start_x, output_end_x,
+                          output_start_y_tile, output_end_y_tile, output_start_x_tile, output_end_x_tile, out_dtype,
+                          max_range, to_gray):
+        """Convert one upscaled tile to the final dtype/color order and paste
+        it, cropped to the unpadded region, into the numpy canvas created by
+        tile_process(out_dtype=...).
+        """
+        tile = output_tile[0][:, output_start_y_tile:output_end_y_tile, output_start_x_tile:output_end_x_tile]
+        tile = tile.float().clamp_(0, 1).cpu().numpy()
+        tile = np.transpose(tile, (1, 2, 0))
+        if to_gray:
+            tile = _bgr_to_gray(tile)
+        else:
+            tile = tile[..., [2, 1, 0]]
+        tile = denormalize_from_unit_float(tile, max_range, out_dtype)
+        self.output[output_start_y:output_end_y, output_start_x:output_end_x] = tile
 
     def _process_tile_with_oom_retry(self, input_tile, _depth=0):
         """Run the model on one tile. On CUDA OOM, free cached memory and
@@ -448,29 +537,32 @@ class RealESRGANer():
             img = img[:, :, [2, 1, 0]]
 
         # ------------------- process image (without the alpha channel) ------------------- #
+        to_gray = img_mode == 'L'
+        if self.device.type == 'cpu' and self.tile_size == 0:
+            estimated = h_input * self.scale * w_input * self.scale * 3 * out_dtype.itemsize
+            if estimated > _CPU_NO_TILE_WARN_BYTES:
+                logger.warning(f'[enhance] CPU run without tiling will allocate a ~{estimated / 2 ** 30:.1f} GB '
+                               f'output canvas plus full-image processing copies - pass --tile (e.g. 256) to '
+                               f'bound the per-tile memory, or the OS may kill the process before any Python '
+                               f'OOM handler can run.')
         self.pre_process(img)
         if self.tile_size > 0:
-            self.tile_process()
+            self.tile_process(out_dtype=out_dtype, max_range=max_range, to_gray=to_gray)
+            output_img = self.output
         else:
             self.process()
-        output_img = self.post_process()
-        output_img = output_img.data.squeeze().float().cpu().clamp_(0, 1).numpy()
-        output_img = np.transpose(output_img[[2, 1, 0], :, :], (1, 2, 0))
-        if img_mode == 'L':
-            output_img = _bgr_to_gray(output_img)
+            output_img = _finalize_tensor_to_numpy(self.post_process(), out_dtype, max_range, to_gray=to_gray)
 
         # ------------------- process the alpha channel if necessary ------------------- #
         if img_mode == 'RGBA':
             if alpha_upsampler == 'realesrgan':
                 self.pre_process(alpha)
                 if self.tile_size > 0:
-                    self.tile_process()
+                    self.tile_process(out_dtype=out_dtype, max_range=max_range, to_gray=True)
+                    output_alpha = self.output
                 else:
                     self.process()
-                output_alpha = self.post_process()
-                output_alpha = output_alpha.data.squeeze().float().cpu().clamp_(0, 1).numpy()
-                output_alpha = np.transpose(output_alpha[[2, 1, 0], :, :], (1, 2, 0))
-                output_alpha = _bgr_to_gray(output_alpha)
+                    output_alpha = _finalize_tensor_to_numpy(self.post_process(), out_dtype, max_range, to_gray=True)
             else:  # use the cv2 resize for alpha channel
                 h, w = alpha.shape[0:2]
                 output_alpha = cv2.resize(alpha, (w * self.scale, h * self.scale), interpolation=cv2.INTER_LINEAR)
@@ -479,7 +571,7 @@ class RealESRGANer():
             output_img = np.concatenate([output_img, output_alpha[..., None]], axis=2)
 
         # ------------------------------ return ------------------------------ #
-        output = denormalize_from_unit_float(output_img, max_range, out_dtype)
+        output = output_img
 
         if outscale is not None and outscale != float(self.scale):
             output = safe_resize(output, (
