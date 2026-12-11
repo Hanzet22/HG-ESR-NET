@@ -330,11 +330,9 @@ V1.3.21 (the maintainer is replacing them with their own originals). For
 the record, three of the former demo inputs were not the maintainer's own
 work and are credited here:
 
-- OC Furry Dragon, https://furbooru.org/images/75812
-- Photo of Gintan standing in the middle of the city, posted by
-  @FurryGintan, https://x.com/FurryGintan/status/2129106613990781051
-- FurMony character lineup, posted by @furmony,
-  https://x.com/furmony/status/2129515478083362871
+- [OC Furry Dragon](https://furbooru.org/images/75812)
+- Photo of Gintan standing in the middle of the city, posted by [@FurryGintan](https://x.com/FurryGintan/status/2129106613990781051)
+- FurMony character lineup, posted by [@furmony](https://x.com/furmony/status/2129515478083362871)
 
 Everything under `assets/showcase/` is the maintainer's own material
 (Copyright (c) 2026, Muhammad Farhan (Hanzet22)).
