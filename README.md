@@ -13,7 +13,7 @@
 
 [![License](https://img.shields.io/github/license/Hanzet22/HG-ESR-NET.svg)](LICENSE)
 [![Python](https://img.shields.io/badge/python-3.10%20%7C%203.11%20%7C%203.12%20%7C%203.13%20%7C%203.14-blue.svg)](#-dependencies-and-installation)
-[![Version](https://img.shields.io/badge/version-1.3.19-orange.svg)](VERSION.md)
+[![Version](https://img.shields.io/badge/version-1.3.21-orange.svg)](VERSION.md)
 [![Open issue](https://img.shields.io/github/issues/Hanzet22/HG-ESR-NET)](https://github.com/Hanzet22/HG-ESR-NET/issues)
 [![Closed issue](https://img.shields.io/github/issues-closed/Hanzet22/HG-ESR-NET)](https://github.com/Hanzet22/HG-ESR-NET/issues)
 
@@ -113,9 +113,8 @@ python test_universal_loader.py --model_path weights/your_model.pth
 python inference_realesrgan.py -i inputs/ --model_path weights/your_model.pth -o results/
 ```
 
-`inputs/` ships with a small demo set (furry art, a fursuit shot, a school
-hallway, and portraits including a B&W one) - swap in your own photos any
-time, or point `-i` at any path you like.
+Point `-i` at any folder with your own images - the default `inputs/` is
+created automatically when you add your files there.
 
 Architecture and scale are auto-detected. If detection is ambiguous, force
 it manually:

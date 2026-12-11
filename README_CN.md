@@ -12,7 +12,7 @@
 
 [![License](https://img.shields.io/github/license/Hanzet22/HG-ESR-NET.svg)](LICENSE)
 [![Python](https://img.shields.io/badge/python-3.10%20%7C%203.11%20%7C%203.12%20%7C%203.13%20%7C%203.14-blue.svg)](#-依赖与安装)
-[![Version](https://img.shields.io/badge/version-1.3.19-orange.svg)](VERSION.md)
+[![Version](https://img.shields.io/badge/version-1.3.21-orange.svg)](VERSION.md)
 [![Open issue](https://img.shields.io/github/issues/Hanzet22/HG-ESR-NET)](https://github.com/Hanzet22/HG-ESR-NET/issues)
 [![Closed issue](https://img.shields.io/github/issues-closed/Hanzet22/HG-ESR-NET)](https://github.com/Hanzet22/HG-ESR-NET/issues)
 
@@ -99,8 +99,8 @@ python test_universal_loader.py --model_path weights/your_model.pth
 python inference_realesrgan.py -i inputs/ --model_path weights/your_model.pth -o results/
 ```
 
-`inputs/` 自带一小组示例图片（furry art、fursuit、学校走廊，以及包括黑白在内的
-人像）—— 随时可以换成你自己的图片，或将 `-i` 指向任意路径。
+将 `-i` 指向任何包含你自己图片的文件夹 —— 默认的 `inputs/` 会在你往里添加
+文件时自动重新创建。
 
 架构和放大倍数会自动检测。如果检测结果不明确，可手动指定：
 
