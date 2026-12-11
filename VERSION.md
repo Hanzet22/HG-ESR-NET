@@ -24,6 +24,28 @@ attribution specifics.
 
 ---
 
+## V1.3.20
+
+**Changed**
+- The `Tests` CI workflow now runs inside Debian containers, so the whole
+  test environment (all five Python versions in the matrix) is pure Debian
+  instead of the runner's Ubuntu userland. GitHub does not offer
+  Debian-hosted runners, so the container is the supported way to get a
+  Debian job environment; a small apt step (git, ca-certificates,
+  libsqlite3) prepares the bare container before checkout. Python 3.11-3.14
+  run on `debian:trixie` (the setup-python CPython 3.14 build needs GLIBC
+  2.38+, which bookworm cannot provide); Python 3.10 also stays on Debian
+  via an `uv`-installed interpreter, because setup-python publishes no
+  CPython 3.10 build for any Debian release (3.10 is EOL). Security
+  workflows (Bandit, CodeQL, OSV-Scanner, Scorecard) stay on the plain
+  runner because several of them are Docker-based and cannot run nested
+  inside a container.
+
+**Verification**
+- `actionlint` passes on the updated workflow.
+
+---
+
 ## V1.3.19
 
 **Changed**
