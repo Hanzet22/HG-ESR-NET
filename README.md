@@ -113,8 +113,8 @@ python test_universal_loader.py --model_path weights/your_model.pth
 python inference_realesrgan.py -i inputs/ --model_path weights/your_model.pth -o results/
 ```
 
-`inputs/` is kept as the empty default input folder - drop your own images
-in and point `-i` at it, or use any path you like.
+Point `-i` at any folder with your own images - the default `inputs/` is
+created automatically when you add your files there.
 
 Architecture and scale are auto-detected. If detection is ambiguous, force
 it manually:

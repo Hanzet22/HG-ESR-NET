@@ -13,10 +13,10 @@ attribution specifics.
 
 **Removed**
 - Cleared all demo media to make room for the maintainer's own original
-  files: `inputs/` is now an empty folder (kept as the default `-i` target,
-  tracked via `.gitkeep`), and the whole `Comparison/` tree (the old two-
-  model result set plus the temporary `Comparison/_candidates/` 6-model
-  review set) is deleted.
+  files: everything in `inputs/` is deleted (including `.gitkeep`, so the
+  folder leaves the repo until the originals are uploaded), and the whole
+  `Comparison/` tree (the old two-model result set plus the temporary
+  `Comparison/_candidates/` 6-model review set) is deleted.
 - README x3 updated: `inputs/` is described as the empty default input
   folder instead of shipping a demo set. ATTRIBUTIONS.md's demo-media
   section is kept as historical record (the three external demo images

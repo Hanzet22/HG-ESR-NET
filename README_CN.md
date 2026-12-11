@@ -99,8 +99,8 @@ python test_universal_loader.py --model_path weights/your_model.pth
 python inference_realesrgan.py -i inputs/ --model_path weights/your_model.pth -o results/
 ```
 
-`inputs/` 保留为空的默认输入文件夹 —— 把你自己的图片放进去并用 `-i` 指向它，
-或使用任意路径。
+将 `-i` 指向任何包含你自己图片的文件夹 —— 默认的 `inputs/` 会在你往里添加
+文件时自动重新创建。
 
 架构和放大倍数会自动检测。如果检测结果不明确，可手动指定：
 

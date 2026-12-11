@@ -115,8 +115,8 @@ python test_universal_loader.py --model_path weights/model_kamu.pth
 python inference_realesrgan.py -i inputs/ --model_path weights/model_kamu.pth -o results/
 ```
 
-`inputs/` dipertahankan sebagai folder input default yang kosong - taruh
-gambarmu sendiri di sana dan arahkan `-i` ke situ, atau pakai path sembarang.
+Arahkan `-i` ke folder sembarang yang berisi gambarmu sendiri - folder
+`inputs/` bawaan otomatis terbentuk lagi saat kamu menambahkan file di sana.
 
 Arsitektur dan scale terdeteksi otomatis. Kalau deteksinya ambigu, paksa manual:
 
