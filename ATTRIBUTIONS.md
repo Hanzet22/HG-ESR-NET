@@ -322,23 +322,22 @@ Written specifically for this fork, not derived from the projects above:
 See [VERSION.md](VERSION.md) for the version-by-version breakdown of when
 each of these was added.
 
-## Demo images & derived media
+## Demo images & derived media (historical)
 
-The sample photos in `inputs/` exist as demo inputs, and the before/after
-set in `Comparison/` (plus `assets/showcase/`) is derived from them. Three
-of them are not the maintainer's own work and are credited here:
+The demo inputs that used to live in `inputs/` and the derived result set
+that used to live in `Comparison/` were removed from the repository in
+V1.3.21 (the maintainer is replacing them with their own originals). For
+the record, three of the former demo inputs were not the maintainer's own
+work and are credited here:
 
-- `inputs/OC_Dragon.jpg` - OC Furry Dragon,
-  https://furbooru.org/images/75812
-- `inputs/Gintan_Standing_In_The_Middle_Of_The_City.jpg` - photo of Gintan
-  standing in the middle of the city, posted by @FurryGintan,
-  https://x.com/FurryGintan/status/2129106613990781051
-- `inputs/FurMony_Character_List.jpg` - FurMony character lineup, posted by
-  @furmony, https://x.com/furmony/status/2129515478083362871
+- OC Furry Dragon, https://furbooru.org/images/75812
+- Photo of Gintan standing in the middle of the city, posted by
+  @FurryGintan, https://x.com/FurryGintan/status/2129106613990781051
+- FurMony character lineup, posted by @furmony,
+  https://x.com/furmony/status/2129515478083362871
 
-Everything else under `inputs/`, `assets/showcase/`, and `Comparison/` is
-the maintainer's own material (Copyright (c) 2026, Muhammad Farhan
-(Hanzet22)), shared here as demo content for this project.
+Everything under `assets/showcase/` is the maintainer's own material
+(Copyright (c) 2026, Muhammad Farhan (Hanzet22)).
 
 ## Licensing note (please read before redistributing)
 

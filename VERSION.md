@@ -9,6 +9,21 @@ attribution specifics.
 
 ---
 
+## V1.3.21
+
+**Removed**
+- Cleared all demo media to make room for the maintainer's own original
+  files: `inputs/` is now an empty folder (kept as the default `-i` target,
+  tracked via `.gitkeep`), and the whole `Comparison/` tree (the old two-
+  model result set plus the temporary `Comparison/_candidates/` 6-model
+  review set) is deleted.
+- README x3 updated: `inputs/` is described as the empty default input
+  folder instead of shipping a demo set. ATTRIBUTIONS.md's demo-media
+  section is kept as historical record (the three external demo images
+  stay credited; `assets/showcase/` remains the maintainer's own).
+
+---
+
 ## V1.3.19
 
 **Changed**
