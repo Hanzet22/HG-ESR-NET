@@ -9,6 +9,24 @@ attribution specifics.
 
 ---
 
+## V1.3.22
+
+**Added**
+- New `Comparison/` demo set built on the maintainer's own original inputs
+  (replacing the removed V1.3.15 set): 6 model candidates x 7 demo inputs,
+  42 plain after-images at a 1600 px long edge, rendered with `-s 4 --fp32`
+  on CPU. Includes two monster renders (Hall_TKJ 3048x4064 -> 12192x16256)
+  for SwinIR 8x and ESRGAN 8x.
+
+**Verified**
+- CPU OOM behaviour characterized across tile sizes on a ~6 GB box: tile
+  512 kills DAT/ESRGAN-8x/SwinIR in-kernel (no Python OOM handler can
+  fire), tile 256 fits the 4x models, the 8x models need tile 64-128 plus
+  `MALLOC_ARENA_MAX=1` for the 12 MP input; the out_dtype canvas
+  prevention path from V1.3.16 held throughout (zero canvas-side OOMs).
+
+---
+
 ## V1.3.21
 
 **Removed**
