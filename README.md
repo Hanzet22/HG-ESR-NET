@@ -19,58 +19,63 @@
 
 </div>
 
-**HG-ESR-NET** is a universal super-resolution inference engine, built on top
-of Real-ESRGAN's proven upscaling pipeline and extended with a hybrid
-architecture-detection layer that auto-loads **50+ SR/restoration
-architectures** from a single checkpoint file - no manual arch code required.
+**HG-ESR-NET** is a universal super-resolution inference engine built on
+Real-ESRGAN's proven upscaling pipeline. Point it at any
+`.pth` / `.safetensors` / `.onnx` / `.ckpt` checkpoint from OpenModelDB,
+HuggingFace, or your own training run - it detects the architecture, builds
+the network, and runs inference. The same way for ESRGAN, SPAN, OmniSR,
+SwinIR, HAT, DAT, RealCUGAN, and 50+ more.
 
-Point it at any `.pth` / `.safetensors` / `.ckpt` model from OpenModelDB,
-HuggingFace, or your own training run, and it detects the architecture,
-builds the network, and runs inference - the same way for ESRGAN, SPAN,
-OmniSR, SwinIR, HAT, DAT, RealCUGAN, and everything else it supports.
+## 📑 Contents
+
+- [🚀 30-second quickstart](#-30-second-quickstart)
+- [✨ What HG-ESR-NET adds](#-what-hg-esr-net-adds)
+- [🔧 Dependencies and Installation](#-dependencies-and-installation)
+- [⚡ Quick Inference](#-quick-inference)
+- [🏰 Supported architectures](#-supported-architectures)
+- [🎨 Showcase & comparison renders](#-showcase--comparison-renders)
+- [📧 Contact](#-contact)
+- [🙏 Based on / Credits](#-based-on--credits)
+
+---
+
+## 🚀 30-second quickstart
+
+```bash
+git clone https://github.com/Hanzet22/HG-ESR-NET.git
+cd HG-ESR-NET
+pip install -r requirements.txt
+```
+
+Upscale a folder with any model file:
+
+```bash
+python inference_realesrgan.py -i inputs/ --model_path weights/your_model.pth -o results/
+```
+
+Or straight from a share link (auto-download + cache):
+
+```bash
+python inference_realesrgan.py -i inputs/ --dfl "https://drive.google.com/file/d/XXXXX/view" -o results/
+```
+
+Architecture and scale are auto-detected - no config, no arch code.
 
 ---
 
 ## ✨ What HG-ESR-NET adds
 
-- **Universal model loader** (`realesrgan/universal_loader.py`) - hybrid
-  detection: tries [Spandrel](https://github.com/chaiNNer-org/spandrel)
-  first (42 architectures, 52 with `spandrel_extra_arches`, auto
-  hyperparameter inference from the raw state_dict), falls back to a
-  hand-written `archs2/` registry
-  (RRDBNet, SRVGGCompact, RealCUGAN 2x/3x/4x, CARN, MSRN, EDSR,
-  MDSR, SRCNN, FSRCNN, ESPCN, VDSR, DRRN, LapSRN, RDN, DDBPN, ECBSR,
-  SRFBN, MetaSR, RFDN, IMDN, WDSR, DRLN) for anything
-  Spandrel doesn't recognize.
-- **`--model_path` + `--arch`** - load *any* checkpoint directly, with an
-  optional architecture hint for edge cases. No more hand-editing the
-  inference script to add a new `nn.Module` every time you want to try a
-  model from OpenModelDB.
-- **`--model_url` / `--dfl`** - point at a link instead of a local file. Google
-  Drive, HuggingFace, CivitAI, GitHub/GitLab, OneDrive/SharePoint, and
-  MediaFire share links are auto-converted to direct downloads and cached
-  under `weights/from_url/` for reuse.
-- **`.pth` / `.safetensors` / `.onnx` / `.ckpt`** support out of the box.
-  ONNX models run through a separate ONNXRuntime session (see
-  `load_onnx_model()`), since an ONNX graph isn't a PyTorch state_dict and
-  deserves an honest, separate code path rather than being forced through
-  the same detector.
-- **Automatic OOM recovery** - a tile that runs out of VRAM during
-  processing is automatically retried at a reduced sub-tile size instead of
-  corrupting output or crashing the whole run. Memory is also proactively
-  freed between images in a batch to reduce fragmentation.
-- **`--log_level` / `--verbose`** - structured, timestamped logging you can
-  tune from quiet (errors only) to fully verbose (every architecture
-  detection score, cache hit, and retry attempt).
-- **Python 3.10 / 3.11 / 3.12 / 3.13 / 3.14 ready** - `requirements.txt` and `setup.py`
-  updated; `basicsr` is no longer a hard dependency for inference (it's
-  still used for the original training pipeline, now an optional
-  `pip install .[train]` extra - see [Training](docs/Training.md)).
-- **`test_universal_loader.py`** - a sanity-check script: verifies your
-  environment (torch/spandrel/CUDA), the fallback registry, and can load +
-  dummy-forward-pass a real checkpoint before you trust it in production.
-- **fp16/fp32 toggle**, tiling, pre-padding, and the rest of Real-ESRGAN's
-  original inference options are preserved as-is.
+| Feature | What you get |
+|---|---|
+| **Universal model loader** | Hybrid detection: [Spandrel](https://github.com/chaiNNer-org/spandrel) first (42 architectures, 52 with `spandrel_extra_arches`, hyperparameters inferred from the raw state_dict), then a hand-written `archs2/` registry (RRDBNet, SRVGGCompact, RealCUGAN 2x/3x/4x, CARN, MSRN, EDSR, MDSR, SRCNN, FSRCNN, ESPCN, VDSR, DRRN, LapSRN, RDN, DDBPN, ECBSR, SRFBN, MetaSR, RFDN, IMDN, WDSR, DRLN) for anything Spandrel doesn't recognize |
+| **Any checkpoint, directly** | `--model_path` + optional `--arch` hint - no more hand-editing the inference script to add a new `nn.Module` per model |
+| **Model from a link** | `--model_url` / `--dfl` - Google Drive, HuggingFace, CivitAI, GitHub/GitLab, OneDrive/SharePoint, and MediaFire share links auto-converted to direct downloads, cached under `weights/from_url/` |
+| **4 checkpoint formats** | `.pth` / `.safetensors` / `.onnx` / `.ckpt` out of the box; ONNX runs through a separate, honest ONNXRuntime path (`load_onnx_model()`) instead of being forced through the PyTorch detector |
+| **Automatic OOM recovery** | A tile that runs out of VRAM is retried at a reduced sub-tile size instead of crashing the run; memory is proactively freed between images in a batch |
+| **Structured logging** | `--log_level` / `--verbose` - from errors-only to every detection score, cache hit, and retry attempt |
+| **Python 3.10 - 3.14** | `requirements.txt` + `setup.py` updated; `basicsr` is no longer required for inference (optional `pip install .[train]` extra - see [Training](docs/Training.md)) |
+| **Sanity check script** | `test_universal_loader.py` verifies your environment (torch/spandrel/CUDA), the fallback registry, and can dummy-forward-pass a real checkpoint before you trust it |
+| **Real-ESRGAN options preserved** | fp16/fp32 toggle, tiling, pre-padding, GFPGAN face enhance - all as-is |
 
 See **[VERSION.md](VERSION.md)** for the full version history.
 
@@ -80,8 +85,6 @@ See **[VERSION.md](VERSION.md)** for the full version history.
 
 - Python 3.10, 3.11, 3.12, 3.13, or 3.14
 - [PyTorch >= 2.2](https://pytorch.org/) (CUDA build recommended for GPU inference)
-
-### Installation
 
 ```bash
 git clone https://github.com/Hanzet22/HG-ESR-NET.git
@@ -95,7 +98,7 @@ Training extras (only needed if you're fine-tuning, not for inference):
 pip install .[train]   # pulls in basicsr, facexlib, gfpgan
 ```
 
-### Sanity check before first use
+Sanity check before first use:
 
 ```bash
 python test_universal_loader.py
@@ -107,58 +110,50 @@ python test_universal_loader.py --model_path weights/your_model.pth
 
 ## ⚡ Quick Inference
 
-### Using any model (OpenModelDB / HuggingFace / your own)
+### Any model (OpenModelDB / HuggingFace / your own)
 
 ```bash
 python inference_realesrgan.py -i inputs/ --model_path weights/your_model.pth -o results/
 ```
 
 Point `-i` at any folder with your own images - the default `inputs/` is
-created automatically when you add your files there.
-
-Architecture and scale are auto-detected. If detection is ambiguous, force
-it manually:
+created automatically when you add your files there. If auto-detection is
+ambiguous, force it manually:
 
 ```bash
 python inference_realesrgan.py -i inputs/ --model_path weights/model.pth --arch rrdbnet --scale 4
+python inference_realesrgan.py --list_archs   # list fallback-registry archs
 ```
 
-List architectures known to the fallback registry:
-
-```bash
-python inference_realesrgan.py --list_archs
-```
-
-### Using a model from a link (auto-download)
+### A model from a link (auto-download)
 
 ```bash
 python inference_realesrgan.py -i inputs/ --dfl "https://drive.google.com/file/d/XXXXX/view?usp=sharing" -o results/
 ```
 
 `--dfl` (short for *download from link*) is the short alias of `--model_url`.
-Share links are automatically converted to direct downloads - not just Google
-Drive, but also:
+Share links are auto-converted to direct downloads - not just Google Drive,
+but also:
 
 - **HuggingFace** blob pages -> `.../resolve/...`
-  (`https://huggingface.co/<owner>/<repo>/blob/main/4x-UltraSharp.pth`)
-- **CivitAI** model pages -> API download endpoint
-  (`https://civitai.com/models/<id>`, honors `?modelVersionId=` for a
-  specific version)
+- **CivitAI** model pages -> API download endpoint (honors `?modelVersionId=`)
 - **GitHub / GitLab** blob pages -> raw URLs
 - **OneDrive / SharePoint / 1drv.ms** share links -> OneDrive shares API
-- **MediaFire** file pages -> resolved from the share page (the direct
-  `downloadNNN.mediafire.com` link is extracted automatically; deleted or
-  captcha-gated files fail with a clear error)
+- **MediaFire** file pages -> direct `downloadNNN.mediafire.com` link
+  extracted automatically (deleted or captcha-gated files fail with a clear
+  error)
 
-Direct links (GitHub releases, HuggingFace `resolve/` URLs, any `https://...`
-file) work as-is. The downloaded file is cached under `weights/from_url/`, so
-re-running with the same URL reuses it instead of downloading again.
+Direct links work as-is. Downloads are cached under `weights/from_url/`, so
+re-running with the same URL reuses the file instead of re-downloading.
 
-### Using an official Real-ESRGAN checkpoint (auto-downloaded)
+### An official Real-ESRGAN checkpoint (auto-downloaded)
 
 ```bash
 python inference_realesrgan.py -n RealESRGAN_x4plus -i inputs --face_enhance
 ```
+
+<details>
+<summary><strong>Full CLI reference</strong></summary>
 
 ```console
 Usage: python inference_realesrgan.py -n MODEL_NAME -i infile -o outfile [options]...
@@ -184,11 +179,11 @@ Usage: python inference_realesrgan.py -n MODEL_NAME -i infile -o outfile [option
   --verbose            Shortcut for --log_level debug.
 ```
 
+</details>
+
 Results are written to the `results/` folder. A tile that runs out of VRAM
 is automatically retried at a reduced size rather than failing the whole
 image - see [VERSION.md](VERSION.md) for details.
-
----
 
 ### Replicate / cog
 
@@ -198,35 +193,29 @@ image - see [VERSION.md](VERSION.md) for details.
 checkpoint URL - architecture and scale are auto-detected. Push your own copy
 with `cog push r8.im/<your-user>/hg-esr-net`.
 
+---
+
 ## 🏰 Supported architectures
 
-Handled automatically via Spandrel (no config needed): 42 architectures
-out of the box, 52 with `spandrel_extra_arches` installed. That includes
-ESRGAN/RRDBNet, SRVGGCompact, SPAN, OmniSR, SAFMN, HAT, DAT, SwinIR,
-Swin2SR, SRFormer, RGT, DRCT, ATD, RealCUGAN (2x/2x_fast/3x/4x),
-PLKSR/RealPLKSR, RestoreFormer, RetinexFormer, SCUNet, GRL, DITN, SeemoRe,
-MoSR, MoESR, DCTLSA, and more. Run `python inference_realesrgan.py
---list_archs` to print the complete, always-current list straight from the
-installed spandrel registry.
+| Source | Architectures |
+|---|---|
+| **Spandrel** (automatic, no config) | 42 out of the box, 52 with `spandrel_extra_arches` - ESRGAN/RRDBNet, SRVGGCompact, SPAN, OmniSR, SAFMN, HAT, DAT, SwinIR, Swin2SR, SRFormer, RGT, DRCT, ATD, RealCUGAN (2x/2x_fast/3x/4x), PLKSR/RealPLKSR, RestoreFormer, RetinexFormer, SCUNet, GRL, DITN, SeemoRe, MoSR, MoESR, DCTLSA, and more |
+| **`archs2/` fallback** (hand-written, used only if Spandrel doesn't recognize a checkpoint) | RRDBNet, SRVGGCompact, RealCUGAN 2x/3x/4x, CARN (MIT, ECCV 2018), MSRN (MIT, ECCV 2018), EDSR and MDSR (MIT, CVPRW 2017), SRCNN, FSRCNN, ESPCN (Apache-2.0), VDSR, RDN, DDBPN (MIT), LapSRN (Apache-2.0), DRRN, ECBSR, SRFBN, RFDN, IMDN, WDSR, DRLN (MIT), MetaSR (Apache-2.0) |
 
-Hand-written fallback (`archs2/`, used only if Spandrel doesn't recognize a
-checkpoint): RRDBNet, SRVGGCompact, RealCUGAN 2x/3x/4x, CARN (MIT, ECCV 2018),
-MSRN (MIT, ECCV 2018), EDSR and MDSR (MIT, CVPRW 2017), SRCNN, FSRCNN, ESPCN
-(Apache-2.0), VDSR, RDN, DDBPN (MIT), LapSRN (Apache-2.0), DRRN, ECBSR,
-SRFBN, RFDN, IMDN, WDSR, DRLN (MIT), MetaSR (Apache-2.0).
+`python inference_realesrgan.py --list_archs` prints the complete,
+always-current list straight from the installed registries.
 
-Architectures under restrictive/non-commercial licenses are available via
-the separate `spandrel_extra_arches` package - it is **not** a default
-dependency, but the universal loader uses it automatically whenever it is
-installed in the environment (no flag needed). Pass `--no_extra_arches`
-(or `use_extra_arches=False`) to guarantee those architectures never load,
-e.g. for commercial hosting. See the licensing note in
-[ATTRIBUTIONS.md](ATTRIBUTIONS.md) before using them beyond personal or
-non-commercial use.
+Architectures under restrictive/non-commercial licenses live in the separate
+`spandrel_extra_arches` package - **not** a default dependency, but the
+universal loader uses it automatically whenever it is installed (no flag
+needed). Pass `--no_extra_arches` (or `use_extra_arches=False`) to guarantee
+those architectures never load, e.g. for commercial hosting. See the
+licensing note in [ATTRIBUTIONS.md](ATTRIBUTIONS.md) before using them
+beyond personal or non-commercial use.
 
 ---
 
-## 🖼️ Showcase
+## 🎨 Showcase & comparison renders
 
 Before (left) / after (right), generated with the new `--compare` flag:
 
@@ -235,12 +224,16 @@ Before (left) / after (right), generated with the new `--compare` flag:
   <img src="assets/showcase/bw-portrait-compare.png" width="48%" alt="B&W portrait before/after (RealESRGAN_x2plus, 2x)">
 </p>
 
-Left: `3D_Furry.jpg` with the community model
+Left: a furry-art input with the community model
 [8x-BoyMeBob-Redux](https://openmodeldb.info/models/8x-BoyMeBob-Redux) at
-`--outscale 4`. Right: `Human_In_Photo_Effect_BW.png` (RGBA - the alpha is
-composited over white in the comparison) with the official
-`RealESRGAN_x2plus` at `--outscale 2`. Regenerate any time with
-`--compare`.
+`--outscale 4`. Right: a B&W RGBA portrait (alpha composited over white in
+the comparison) with the official `RealESRGAN_x2plus` at `--outscale 2`.
+Regenerate any time with `--compare`.
+
+Want more? **[Repo-Test.md](Repo-Test.md)** shows 6 bundled comparison
+models x 7 demo inputs as side-by-side Before/After tables, and each
+model's full renders live in
+[Comparison/](Comparison/README.md).
 
 ---
 
@@ -276,6 +269,9 @@ Full attribution for every architecture and library used is in
 Tencent ARC Lab; Shenzhen Institutes of Advanced Technology, Chinese Academy
 of Sciences
 
+<details>
+<summary><strong>BibTeX</strong></summary>
+
 ```bibtex
 @InProceedings{wang2021realesrgan,
     author    = {Xintao Wang and Liangbin Xie and Chao Dong and Ying Shan},
@@ -285,19 +281,17 @@ of Sciences
 }
 ```
 
+</details>
+
 Original project contact: `xintao.wang@outlook.com` or `xintaowang@tencent.com`.
 
 ### Core dependencies this fork is built on
 
-- **[BasicSR](https://github.com/XPixelGroup/BasicSR)** (XPixelGroup /
-  Xintao Wang, Liangbin Xie, Ke Yu, Kelvin C.K. Chan, Chen Change Loy, Chao
-  Dong) - reference architecture implementations the `archs2/` fallback is
-  based on.
-- **[Spandrel](https://github.com/chaiNNer-org/spandrel)** (chaiNNer team) -
-  the primary architecture auto-detection and loading engine that powers
-  this fork's universal model support.
-- **[OpenModelDB](https://openmodeldb.info)** - optional convenience utility
-  for browsing/downloading/converting model checkpoints.
+| Project | Role |
+|---|---|
+| **[BasicSR](https://github.com/XPixelGroup/BasicSR)** (XPixelGroup) | reference architecture implementations the `archs2/` fallback is based on |
+| **[Spandrel](https://github.com/chaiNNer-org/spandrel)** (chaiNNer team) | the primary architecture auto-detection and loading engine |
+| **[OpenModelDB](https://openmodeldb.info)** | optional utility for browsing/downloading/converting model checkpoints |
 
 See **[ATTRIBUTIONS.md](ATTRIBUTIONS.md)** for the complete list of
 architectures, authors, papers, and license terms.
