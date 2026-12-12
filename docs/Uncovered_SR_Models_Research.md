@@ -217,3 +217,112 @@ Face (GPEN, VQFR, OSDFace), Anime (waifu2x, Anime4K, APISR), Remote Sensing, Med
 
 *Last updated: December 2026*  
 *Living document — contributions welcome.*
+
+---
+
+# Addendum Part 2: Kategori yang Terlewat
+
+## Kategori Tambahan yang Belum Tercover
+
+### 1. Blind SR / Kernel Estimation
+Model yang mengestimasi blur kernel & degradasi (bukan asumsi bicubic):
+- **IKC** (2019, CVPR), **KernelGAN** (2019), **DAN** (2020), **DASR** (2021), **SRMD** (2018), **DLSR**, dll.
+- Perlu pipeline khusus (kernel estimation intermediate).
+
+### 2. Zero-Shot / Internal Learning SR
+Belajar dari gambar itu sendiri (tanpa external dataset):
+- **ZSSR** (2018), **MZSR** (2020), **RZSR**, **PAZS**, **TADASR**, dll.
+- Inference lambat (training on-the-fly).
+
+### 3. Burst / Multi-Frame SR
+Menggabungkan multiple near-duplicate frames (burst photography):
+- **DBSR**, **BIPNet**, **BSRT**, **Burstormer**, **BurstM**, dll.
+- Input multi-frame, sering di RAW domain. Berbeda dari VSR.
+
+### 4. INR Arbitrary-Scale — Tambahan
+- **UltraSR**, **IPE-LIIF**, **CrossSR**, **CiSR-GAN**, **CLIT**, **CiaoSR**, **HIIF**, **OPE-SR**, dll.
+
+### 5. Text-Guided / Language-Guided SR
+Menggunakan text prompt / LLM / OCR guidance:
+- **CoSeR**, **DaLPSR**, **PromptSR**, **TextSR**, **SRSR**, **DiffTSR**, dll.
+- Umumnya diffusion-based + text encoder. Inference berat.
+
+### 6. Reference-Based / Exemplar SR
+Transfer texture dari gambar referensi eksternal:
+- **SRNTT** (2019), **TTSR** (2020), **MASA-SR**, **C²-Matching**, **SSEN**, **DATSR**, dll.
+- Perlu input gambar referensi tambahan.
+
+### 7. Plug-and-Play / Test-Time Adaptation SR
+- **DPSR**, **DPIR**, **SRTTA**, **UTAL**, **GSNR**, dll.
+- Iterative optimization atau fine-tuning singkat di test time.
+
+### 8. Real-World SR — Detail Tambahan
+- Real-ESRGAN, BSRGAN, StableSR, ResShift, SinSR, SeeSR, SUPIR, DiffBIR, dll. (sebagian sudah disebutkan di bagian utama).
+
+### 9. Knowledge Distillation / NAS / Quantization SR
+Fokus efisiensi:
+- **FALSR**, **NAS-SR**, **QuantNAS**, **QuantSR**, **PAMS**, **DSCLoRA**, TinySR, MobileSR, EdgeSR, dll.
+
+### 10. RAW-to-RGB / Joint Demosaicing SR
+Bekerja di RAW Bayer domain:
+- **JDNDMSR**, **TENet**, **PyNet**, **HERN**, **UDDSFormer**, dll.
+
+### 11. Event Camera / Spike Camera SR
+Data neuromorphic (event stream / spike):
+- Event Stream SR, **SpikeSR-Net**, **Spk2SRImgNet**, SNN-based, dll.
+- Format data berbeda secara fundamental.
+
+### 12–15. Thermal / Infrared / RGB-Guided Thermal / Underwater / Night SR
+- Thermal: **TEN**, **DifIISR**, dll.
+- RGB-Guided: **SwinFuSR**, **CoReFusion**, **MGNet**, dll.
+- Underwater, Night/Low-light: berbagai CNN, diffusion, dan Retinex-based.
+
+### 16. Point Cloud SR
+Domain 3D (bukan gambar 2D):
+- **PU-Net**, **MPU**, **PUGAN**, **Dis-PU**, **SnowflakeNet**, **PoinTr**, dll.
+- Kemungkinan out-of-scope untuk HG-ESR-NET (fokus 2D).
+
+### 17. Stereo / Multi-View SR
+- **PASSRnet**, **iPASSR**, **HCASSR**, **DIFFSSR**, dll.
+- Perlu stereo pair sebagai input.
+
+### 18–24. Domain-Specific Tambahan
+- **Face**: GPEN, VQFR, DFDNet, HiFaceGAN, FSRNet, OSDFace, dll.
+- **Anime**: APISR, IllustrationJaNai, MangaJaNai, Anime4K, waifu2x, AnimeSR, dll.
+- **Document/Text**: TextSR, TBSRN, DocWaveDiff, DocRevive, OCR-guided, dll.
+- **Medical**: NExpR, MedGSSR, SRMRI, Diffusion Medical SR, dll.
+- **Remote Sensing**: DiffFuSR, LaMamba, HAMD-RSISR, RS-SwinIR, SAR/LiDAR SR, dll.
+- **Hyperspectral**: MetaHS, MossFuse, GSA-SAN, SSFTT, dll.
+- **Light Field**: DistgEPIT, LFTransMamba, L²FMamba, LF-InterNet, ResLF, dll.
+
+---
+
+## Ringkasan Prioritas (dari Addendum)
+
+### 🔴 Critical / High Priority
+- Blind SR / Kernel Estimation (IKC, DAN, DASR, SRMD)
+- Burst / Multi-Frame SR
+- Face Restoration tambahan (GPEN, VQFR, DFDNet)
+- Anime SR (APISR, waifu2x, Anime4K)
+
+### 🟡 Moderate Priority
+- Zero-Shot / Internal Learning (ZSSR, MZSR)
+- INR Arbitrary-Scale tambahan
+- Text-Guided SR
+- Reference-Based SR
+- Plug-and-Play / TTA
+- Document / Text SR
+- RAW-to-RGB joint
+- Thermal / Infrared
+
+### 🟢 Niche / Lower Priority
+- Event / Spike Camera
+- Point Cloud SR (3D)
+- Stereo / Multi-View
+- Knowledge Distillation / NAS / Quantization
+- Medical, Remote Sensing, Hyperspectral, Light Field, Underwater, Night (bisa sebagian dicover real-world SR umum)
+
+---
+
+*Addendum Part 2 digabungkan — total cakupan sekarang lebih lengkap (25+ kategori).*
+*Last updated: December 2026*
