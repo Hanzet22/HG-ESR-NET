@@ -13,7 +13,7 @@
 
 [![License](https://img.shields.io/github/license/Hanzet22/HG-ESR-NET.svg)](LICENSE)
 [![Python](https://img.shields.io/badge/python-3.10%20%7C%203.11%20%7C%203.12%20%7C%203.13%20%7C%203.14-blue.svg)](#-dependensi-dan-instalasi)
-[![Version](https://img.shields.io/badge/version-1.3.22-orange.svg)](VERSION.md)
+[![Version](https://img.shields.io/badge/version-1.3.23-orange.svg)](VERSION.md)
 [![Open issue](https://img.shields.io/github/issues/Hanzet22/HG-ESR-NET)](https://github.com/Hanzet22/HG-ESR-NET/issues)
 [![Closed issue](https://img.shields.io/github/issues-closed/Hanzet22/HG-ESR-NET)](https://github.com/Hanzet22/HG-ESR-NET/issues)
 
@@ -67,7 +67,7 @@ Arsitektur dan scale terdeteksi otomatis - tanpa config, tanpa kode arch.
 
 | Fitur | Yang kamu dapat |
 |---|---|
-| **Universal model loader** | Deteksi hybrid: [Spandrel](https://github.com/chaiNNer-org/spandrel) dulu (42 arsitektur, 52 dengan `spandrel_extra_arches`, hyperparameter disimpulkan langsung dari state_dict mentah), lalu fallback ke registry `archs2/` tulisan tangan (RRDBNet, SRVGGCompact, RealCUGAN 2x/3x/4x, CARN, MSRN, EDSR, MDSR, SRCNN, FSRCNN, ESPCN, VDSR, DRRN, LapSRN, RDN, DDBPN, ECBSR, SRFBN, MetaSR, RFDN, IMDN, WDSR, DRLN) untuk checkpoint yang tidak dikenali Spandrel |
+| **Universal model loader** | Deteksi hybrid: [Spandrel](https://github.com/chaiNNer-org/spandrel) dulu (42 arsitektur, 52 dengan `spandrel_extra_arches`, hyperparameter disimpulkan langsung dari state_dict mentah), lalu fallback ke registry `archs2/` tulisan tangan (RRDBNet, SRVGGCompact, RealCUGAN 2x/3x/4x, CARN, MSRN, EDSR, MDSR, SRCNN, FSRCNN, ESPCN, VDSR, DRRN, LapSRN, RDN, DDBPN, ECBSR, SRFBN, MetaSR, RFDN, IMDN, WDSR, DRLN, LIIF, LTE) untuk checkpoint yang tidak dikenali Spandrel - LIIF/LTE menambah dukungan arbitrary-scale (perbesaran kontinu) |
 | **Checkpoint apapun, langsung** | `--model_path` + hint `--arch` opsional - tidak perlu lagi mengedit script inference tiap kali mau coba model baru dari OpenModelDB |
 | **Model dari link** | `--model_url` / `--dfl` - link share Google Drive, HuggingFace, CivitAI, GitHub/GitLab, OneDrive/SharePoint, dan MediaFire otomatis dikonversi jadi direct download, di-cache di `weights/from_url/` |
 | **4 format checkpoint** | `.pth` / `.safetensors` / `.onnx` / `.ckpt` langsung didukung; ONNX berjalan lewat jalur ONNXRuntime terpisah yang jujur (`load_onnx_model()`), bukan dipaksa lewat detektor PyTorch |
@@ -200,7 +200,7 @@ dengan `cog push r8.im/<user-kamu>/hg-esr-net`.
 | Sumber | Arsitektur |
 |---|---|
 | **Spandrel** (otomatis, tanpa config) | 42 secara bawaan, 52 dengan `spandrel_extra_arches` - ESRGAN/RRDBNet, SRVGGCompact, SPAN, OmniSR, SAFMN, HAT, DAT, SwinIR, Swin2SR, SRFormer, RGT, DRCT, ATD, RealCUGAN (2x/2x_fast/3x/4x), PLKSR/RealPLKSR, RestoreFormer, RetinexFormer, SCUNet, GRL, DITN, SeemoRe, MoSR, MoESR, DCTLSA, dan lainnya |
-| **Fallback `archs2/`** (tulisan tangan, dipakai hanya jika Spandrel tidak mengenali checkpoint) | RRDBNet, SRVGGCompact, RealCUGAN 2x/3x/4x, CARN (MIT, ECCV 2018), MSRN (MIT, ECCV 2018), EDSR dan MDSR (MIT, CVPRW 2017), SRCNN, FSRCNN, ESPCN (Apache-2.0), VDSR, RDN, DDBPN (MIT), LapSRN (Apache-2.0), DRRN, ECBSR, SRFBN, RFDN, IMDN, WDSR, DRLN (MIT), MetaSR (Apache-2.0) |
+| **Fallback `archs2/`** (tulisan tangan, dipakai hanya jika Spandrel tidak mengenali checkpoint) | RRDBNet, SRVGGCompact, RealCUGAN 2x/3x/4x, CARN (MIT, ECCV 2018), MSRN (MIT, ECCV 2018), EDSR dan MDSR (MIT, CVPRW 2017), SRCNN, FSRCNN, ESPCN (Apache-2.0), VDSR, RDN, DDBPN (MIT), LapSRN (Apache-2.0), DRRN, ECBSR, SRFBN, RFDN, IMDN, WDSR, DRLN (MIT), MetaSR (Apache-2.0), LIIF dan LTE (BSD-3-Clause, arbitrary-scale) |
 
 `python inference_realesrgan.py --list_archs` mencetak daftar lengkap
 terkini langsung dari registry yang terpasang.
