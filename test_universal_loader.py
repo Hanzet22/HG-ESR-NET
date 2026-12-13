@@ -60,6 +60,8 @@ def check_registry():
         from realesrgan.archs2 import fsrcnn_arch  # noqa: F401
         from realesrgan.archs2 import imdn_arch  # noqa: F401
         from realesrgan.archs2 import lapsrn_arch  # noqa: F401
+        from realesrgan.archs2 import liif_arch  # noqa: F401
+        from realesrgan.archs2 import lte_arch  # noqa: F401
         from realesrgan.archs2 import mdsr_arch  # noqa: F401
         from realesrgan.archs2 import metasr_arch  # noqa: F401
         from realesrgan.archs2 import msrn_arch  # noqa: F401
