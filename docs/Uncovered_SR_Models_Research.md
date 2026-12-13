@@ -297,7 +297,7 @@ Domain 3D (bukan gambar 2D):
 
 ---
 
-## Ringkasan Prioritas (dari Addendum)
+## Ringkasan Prioritas (dari Addendum Part 2)
 
 ### 🔴 Critical / High Priority
 - Blind SR / Kernel Estimation (IKC, DAN, DASR, SRMD)
@@ -325,4 +325,106 @@ Domain 3D (bukan gambar 2D):
 ---
 
 *Addendum Part 2 digabungkan — total cakupan sekarang lebih lengkap (25+ kategori).*
-*Last updated: December 2026*
+
+---
+
+# Addendum Part 3: Keluarga yang Masih Lolos (Verifikasi Desember 2026)
+
+*(Riset lanjutan setelah membandingkan Addendum Part 2 dengan survei literatur — kategori di bawah belum disebut di bagian mana pun di atas. Setiap nama model diverifikasi via pencarian web Desember 2026.)*
+
+### 25. Wavelet / Frequency-Domain SR
+Bekerja di domain wavelet/Fourier, bukan di domain spasial:
+- **MWCNN** (CVPRW 2018, [arXiv 1805.07071](https://arxiv.org/abs/1907.03128)) — Multi-Level Wavelet-CNN, efektif untuk SR, denoising, dan JPEG artifact removal.
+- **Wavelet-SRNet** (ICCVW 2017), **DWSR** (2018) — wavelet decomposition sebagai target output jaringan.
+- Fourier/spectral attention kembali muncul di beberapa model restoration 2024–2026.
+- Relevansi: struktur CNN konvensional sehingga mudah di-port ke loader Spandrel-style, namun checkpoint komunitas minim.
+
+### 26. KAN (Kolmogorov-Arnold Network) SR
+Gelombang baru 2024–2026: menggantikan MLP dengan learnable spline activations.
+- **HSR-KAN** (2024/2025) — hyperspectral image SR via fusion LR-HSI + HR-MSI.
+- **EGKAN** (2025, Remote Sensing) — edge-guided KAN untuk remote sensing SR.
+- **FKAN-SR** (2026, Scientific Reports) — Fourier-KAN residual network, lightweight domain-specialized.
+- Relevansi: potensial jadi family lightweight baru; belum ada dukungan KAN di Spandrel — pantau perkembangannya.
+
+### 27. All-in-One / Prompt- & Instruction-Guided Restoration
+Satu model untuk banyak task sekaligus (denoise + deblur + dehaze + SR):
+- **AirNet** (CVPR 2022), **PromptIR** (NeurIPS 2023) — degradation-aware prompt.
+- **InstructIR** (ECCV 2024) — mengikuti instruksi bahasa manusia untuk restoration.
+- **Defusion** (CVPR 2025) — visual-instruction degradation diffusion.
+- Relevansi: butuh text/prompt encoder di pipeline; tidak cocok untuk model checkpoint .pth biasa, tapi penting untuk positioning.
+
+### 28. Semantic-Guided & Class-Routed SR
+- **SFT-GAN** (CVPR 2018) — spatial feature transform berbasis semantic segmentation untuk texture realistis.
+- **ClassSR** (CVPR 2021) — routing berbasis kesulitan region, hemat hingga ~50% FLOPs.
+- **WBSR** (2024) — weight-balancing plug-and-play untuk inference efisien.
+- Relevansi: routing ClassSR-type dapat diterapkan DI ATAS model yang sudah tercover (optimisasi inference, bukan arsitektur baru).
+
+### 29. Compressed-Domain SR / Enhancement
+Input adalah hasil kompresi (JPEG/HEVC), bukan degradasi bicubic:
+- **AR-CNN** (ICCVW 2015) — JPEG artifact reduction berbasis CNN pertama.
+- **MFQE** (CVPR 2018), **MFQE 2.0** (CVPR 2021), **Fast-MFQE** (2023) — multi-frame quality enhancement video terkompresi via PQF detection.
+- Relevansi: sebagian tertangani model artifact-removal yang sudah tercover (DnCNN, MWCNN, SCUNet), namun kategori video terkompresi tetap gap.
+
+### 30. Unpaired / Cross-Domain SR
+Training tanpa pasangan LR-HR (domain translation):
+- Family CycleGAN-based (2018+) dan turunannya untuk unpaired SR.
+- Relevansi: paradigma training, bukan arsitektur baru — loader tidak berubah.
+
+### 31. Optimization-Inspired / Deep Unfolding SR
+Jaringan yang meng-unfold iterative optimization menjadi layers:
+- **ISTA-Net** family (2018+), ADMM-based unfolding.
+- Bertetangga dengan Plug-and-Play (DPSR/DPIR, Addendum #7) dan USRNet (unified degradation, tabel utama 2020).
+- Relevansi: arsitektur khusus, checkpoint komunitas kecil.
+
+### 32. Self-Exemplar / Internal Self-Similarity
+Kategori klasik yang bertahan di era deep learning:
+- **Huang et al. (CVPR 2015)** — transformed self-exemplars (patch recurrences dalam gambar itu sendiri).
+- Sibling dari Zero-Shot / Internal Learning (Addendum #2); basis beberapa metode internal-learning modern.
+
+### 33. Neural-Rendering SR (NeRF)
+SR di ranah 3D view synthesis:
+- **NeRF-SR** (CVPR 2021, [arXiv 2112.01759](https://arxiv.org/abs/2112.01759)) — HR novel view synthesis dari mayoritas input LR.
+- **RefSR-NeRF** (CVPR 2023) — reference-guided SR NeRF.
+- Bertetangga dengan GSASR (Gaussian Splatting, tabel utama) dan Point Cloud SR (Addendum #16).
+
+### 34. Uncertainty-Aware / Bayesian SR
+- Deep ensembles, MC-Dropout, dekomposisi aleatoric/epistemic untuk SR (2019–2023).
+- Relevansi: umumnya modifikasi training/loss, bukan arsitektur baru; prioritas rendah untuk loader.
+
+### 35. Real-Time Game Upscaling (Konteks Industri — bukan riset checkpoint)
+- **NVIDIA DLSS 4** (CES 2025) — super resolution transformer real-time pertama di industri; **DLSS 4.5** (CES 2026) — transformer generasi ke-2 + Multi Frame Generation 6x.
+- **AMD FSR 4 / "FSR Upscaling"** (RDNA 4, 2025) — ML-based; bagian dari FSR Redstone.
+- **Intel XeSS** — ML upscaling multi-vendor (DP4a).
+- Relevansi: model tertutup + temporal multi-frame, tidak bisa dimuat sebagai checkpoint; konteks positioning untuk HG-ESR-NET di dunia upscaling.
+
+### 36. Microscopy / Scientific & Astronomy SR
+Domain ilmiah, sering self-supervised:
+- **ANNA-PALM** (2018) — fluorescence microscopy SR; **DFCAN** (2021) — feedback network untuk bio-image SR.
+- Astronomi: SR untuk citra HST/JWST/ground-based (berbagai studi 2020–2026).
+- Relevansi: niche, sering butuh training spesifik per instrumen/kalibrasi.
+
+### 37. Eksotik & Out-of-Scope
+- **Quantum SR** (2021–2026) — riset awal, belum praktis.
+- **Audio SR** (**AudioSR**, 2023, diffusion-based) — modality berbeda (audio, bukan gambar); out-of-scope untuk HG-ESR-NET tapi referensi lintas-modality menarik.
+
+---
+
+## Ringkasan Prioritas (dari Addendum Part 3)
+
+### 🟡 Moderate Priority
+- All-in-One prompt restoration (untuk positioning & roadmap, bukan loader)
+- Semantic/class routing (ClassSR-type) di atas model tercover
+- KAN SR — pantau; potensial family lightweight baru
+- Compressed-domain video enhancement
+
+### 🟢 Niche / Lower Priority
+- Wavelet/frequency domain (checkpoint komunitas minim)
+- Unpaired, deep unfolding, self-exemplar, uncertainty-aware
+- NeRF-SR, microscopy/astronomy, quantum
+- DLSS/FSR/XeSS — bukan target loader, konteks industri saja
+
+---
+
+*Addendum Part 3 digabungkan — total cakupan sekarang 40+ kategori (Part 1: arsitektur inti, Part 2: 24 kategori tambahan, Part 3: 13 kategori yang masih lolos).*  
+*Last updated: Desember 2026*  
+*Living document — contributions welcome.*
