@@ -14,6 +14,7 @@ it stands entirely on the work of the projects and people below.
 - [Universal architecture loading](#universal-architecture-loading)
 - [Individual architectures (via Spandrel)](#individual-architectures-via-spandrel--spandrel_extra_arches)
 - [Fallback architectures (`archs2/`)](#fallback-architectures-implemented-in-this-fork-archs2)
+- [Model-type licensing research (staged roadmap)](#model-type-licensing-research-staged-roadmap)
 - [This fork's own additions](#this-forks-own-additions)
 - [Demo images & derived media](#demo-images--derived-media)
 - [Licensing note](#licensing-note)
@@ -28,7 +29,7 @@ it stands entirely on the work of the projects and people below.
 | [Spandrel](https://github.com/chaiNNer-org/spandrel) | Primary architecture-detection / loading engine | MIT |
 | [spandrel_extra_arches](https://pypi.org/project/spandrel-extra-arches/) | Optional extra architectures (opt-in install) | MIT package; bundled arch code restrictive |
 | [OpenModelDB](https://openmodeldb.info) | Optional checkpoint browse/download utility | community project |
-| `realesrgan/archs2/` | 18 hand-transcribed fallback architectures | MIT / Apache-2.0 per architecture (see table below) |
+| `realesrgan/archs2/` | 20 hand-transcribed fallback architectures (incl. the arbitrary-scale LIIF/LTE pair) | MIT / Apache-2.0 per architecture (see table below) |
 | Demo media in `inputs/` / `assets/showcase/` | Maintainer's own originals, 3 external images credited below | see [Demo images](#demo-images--derived-media) |
 
 ## Original project
@@ -159,10 +160,65 @@ strict key matching.
 | ECBSR | Xindong Zhang, Xintao Wang, Chao Dong, Ying Shan - "Edge-oriented Convolution Block for Real-time Super Resolution on Mobile Devices" (ACM MM 2021) | https://github.com/xindongzhang/ECBSR (`models/ecbsr.py` + `models/ecb.py`) | Apache-2.0 | `ecbsr_arch.py` | eval-mode inference re-parameterizes each ECB's five branches into a single 3x3 conv, exactly as in the official code |
 | SRFBN | Yawei Li, Zhenyang Zhang, et al. - "Feedback Network for Image Super-Resolution" (CVPR 2019) | https://github.com/Paper99/SRFBN_CVPR19 (`models/srfbn_arch.py` + `blocks.py`) | MIT | `srfbn_arch.py` | official `FeedbackBlock.forward` hardcodes `.cuda()`; this transcription allocates on the input tensor's device. Only the final feedback step is returned; steps default to 4, scale follows the projection kernel (6/7/8/12 -> x2/x3/x4/x8) |
 | MetaSR | Xuecai Hu, Haoyu Mu, Xiangyu Zhang, Zihua Wang, Leijian Huang, Yong Liu - "Meta-SR: A Magnification-Arbitrary Network for Super-Resolution" (CVPR 2019) | https://github.com/Lornatang/MetaSR-PyTorch | Apache-2.0 | `metasr_arch.py` | predicts upsampling kernels from sub-pixel coordinates at run time; integer magnifications only, default x4; [0, 1] input/output range |
+| LIIF | Yinbo Chen, Sifei Liu, Shalini De Mello - "Learning Continuous Image Representation with Local Implicit Image Function" (CVPR 2021) | https://github.com/yinboc/liif | BSD-3-Clause | `liif_arch.py` | **arbitrary-scale**: one checkpoint upscales by any factor (x2, x3, x4, x1.5, ...). Encoders covered: EDSR baseline/r32f256, RDN. Official normalization ({sub: 0.5, div: 0.5}) applied inside forward so [0, 1] in/out matches the rest of archs2. RCAN/SwinIR encoders recognized-but-rejected until their stage |
+| LTE | Jaewon Lee, Jihoon Yang, Sohyeon Lee, Doyeon Kim, Kyoung Mu Lee - "Local Texture Estimator for Implicit Representation Function" (CVPR 2022) | https://github.com/jaewon-lee-b/lte | BSD-3-Clause | `lte_arch.py` | **arbitrary-scale**, LIIF-class with local Fourier features (sharper texture). Official residual + normalization semantics kept. SwinIR encoders recognized-but-rejected until their stage |
 | RFDN | Jie Liu, Jie Tang, Gangshan Wu - "Residual Feature Distillation network for Lightweight Image Super-Resolution" (ECCV 2020 Workshops) | https://github.com/njulj/RFDN (`RFDN.py` + `block.py`) | MIT | `rfdn_arch.py` | upsampler includes ESA attention |
 | IMDN | Zheng Hui, Xinbo Gao, Yunchu Yang, Xiumei Wang - "Lightweight Image Super-Resolution with Information Multi-distillation Network" (ACM MM 2019) | https://github.com/ofsoundof/IMDN (`models/IMDN.py` + `basicblock.py`) | MIT (official author's implementation; the better-known Zheng222/IMDN mirror is unlicensed) | `imdn_arch.py` | head / IMDBlocks / PixelShuffle layout of the official model |
 | WDSR | Jiahui Yu, Yuhang He, Oscal T.-C. Chen - "Wide Activation for Efficient and Accurate Image Super-Resolution" (ECCV 2018) | https://github.com/ychfan/wdsr (`models/wdsr.py`) | MIT (NTIRE18 repo unlicensed) | `wdsr_arch.py` | weight-normalized convolutions; `weight_norm` is re-applied at build time so the weight_g/weight_v decomposition loads strictly |
 | DRLN | Saeed Anwar, Nick Barnes - "DRLN: Densely Residual Learning for Image Super-Resolution" (2019) | https://github.com/saeed-anwar/DRLN (`TestCode/code/model/drln.py` + `ops.py`) | MIT | `drln_arch.py` | reuses the CARN helpers whose layouts are identical; the dilation-based channel-attention convolutions are declared locally |
+
+## Model-type licensing research (staged roadmap)
+
+docs/Uncovered_SR_Models_Research.md (branch `docs/uncovered-sr-models-research`)
+lists every SR model family HG-ESR-NET does not cover yet. **Before any of
+those families is transcribed into `archs2/`, the license its creator attached
+to the official implementation is researched and recorded here** - exactly as
+stated by the creators, not paraphrased. The attribution mechanism that
+implements this:
+
+1. Every arch file in `realesrgan/archs2/` opens with a docstring naming the
+   official repository, the copyright line / license the creator attached, and
+   the paper - so attribution travels with the code itself.
+2. This section tracks the license status of every family on the staged
+   roadmap (verified December 2026 via the repositories below). "Verified"
+   means the LICENSE file / README license statement was read directly.
+3. Families whose creators released **no license or a non-commercial license**
+   are still implemented (the user's call, marked here and in the file
+   header) - but you are responsible for respecting the creator's terms: do
+   not use those checkpoints/code in a commercial product before checking
+   with the creator, the same way spandrel_extra_arches architectures are
+   treated.
+4. `detect()` refuses checkpoint variants a stage cannot build yet, so an
+   unsupported family never loads silently.
+
+| Family / model | Official code | License as stated by the creator | Status | Stage |
+|---|---|---|---|---|
+| LIIF (arbitrary-scale) | https://github.com/yinboc/liif | **BSD-3-Clause** - "Copyright (c) 2020, Yinbo Chen" | Verified (LICENSE) | V1.3.23 - shipped |
+| LTE (arbitrary-scale) | https://github.com/jaewon-lee-b/lte | **BSD-3-Clause** - "Copyright (c) 2022, jaewon-lee-b" | Verified (LICENSE) | V1.3.23 - shipped |
+| MWCNN (wavelet) | https://github.com/lpj0/MWCNN | **No LICENSE file** - all rights reserved by default | Verified absent | next wave - flagged |
+| MambaIR / MambaIRv2 (SSM) | https://github.com/csguoh/MambaIR | **Apache-2.0** - "This project is released under the Apache 2.0 license" | Verified (README) | later (GPU-only `mamba_ssm`) |
+| BasicVSR / BasicVSR++ / EDVR (video) | https://github.com/open-mmlab/mmagic (ex-MMEditing) | **Apache-2.0** | Verified (repo) | later (multi-frame pipeline) |
+| DiffBIR (diffusion restoration) | https://github.com/XPixelGroup/DiffBIR | **Apache-2.0** - "This project is released under the Apache 2.0 license" | Verified (LICENSE) | later (diffusion pipeline) |
+| StableSR (diffusion SR) | https://github.com/IceClear/StableSR | **S-Lab License 1.0** - non-commercial, research-only | Verified (README/HF card) | later - NON-COMMERCIAL flagged |
+| SUPIR (SDXL restoration) | https://github.com/Fanghua-Yu/SUPIR | **Custom LICENSE** - non-exclusive, non-commercial research grant | Verified (LICENSE) | later - NON-COMMERCIAL flagged |
+| VQFR (face) | https://github.com/TencentARC/VQFR | **Apache-2.0** for code; pretrained-weight license left open by the authors (tracked in their issues) | Verified (README/setup.py) | later |
+| GPEN (face) | https://github.com/yangxy/GPEN | **No LICENSE file** found (checked Dec 2026) | Verified absent | later - flagged |
+| waifu2x (anime) | https://github.com/nagadomi/waifu2x | **MIT** - author confirms it covers the weights in `models/` (issue #478) | Verified (LICENSE + issue) | later |
+| Anime4K (anime, real-time) | https://github.com/bloc97/Anime4K | **MIT** | Verified (LICENSE) | later (shader-based, separate path) |
+| RLFN (efficient) | https://github.com/bytedance/RLFN | LICENSE file present; content not yet reviewed | Partially verified | later |
+| BSRN (efficient) | https://github.com/xiaom233/BSRN | **MIT** | Verified (repo) | later |
+| LatticeNet (efficient) | https://github.com/ymff0592/super-resolution (community impl) | No LICENSE visible | Unverified | later - flagged |
+| SRFlow (normalizing flow) | https://github.com/andreas128/SRFlow | License not yet reviewed | Unverified | later |
+| ZSSR (zero-shot) | https://github.com/assafshocher/ZSSR | License not yet reviewed | Unverified | later |
+| TTSR (reference-based) | https://github.com/researchmm/TTSR | License not yet reviewed | Unverified | later |
+| DPSR / DPIR (plug-and-play) | https://github.com/cszn/DPSR , https://github.com/cszn/DPIR | License not yet reviewed | Unverified | later |
+| ISTA-Net (deep unfolding) | https://github.com/jianzhangcs/ISTA-Net-PyTorch | License not yet reviewed | Unverified | later |
+
+"Unverified" rows are checked right before their implementation wave begins -
+the result goes here first, then the arch file carries it in its docstring
+header. License research for the remaining niche families (event/spike
+cameras, point cloud, NeRF-SR, thermal, RAW domain, text-guided, burst, etc.)
+is done the same way, wave by wave.
 
 ## This fork's own additions
 
@@ -171,7 +227,7 @@ Written specifically for this fork, not derived from the projects above:
 - `realesrgan/universal_loader.py` - the hybrid loader that tries Spandrel
   first, falls back to `archs2/`, and adds a separate ONNXRuntime path.
 - `realesrgan/archs2/` - the hand-written fallback registry (RRDBNet,
-  SRVGGCompact, RealCUGAN 2x/3x/4x, plus the 18 transcriptions in the
+  SRVGGCompact, RealCUGAN 2x/3x/4x, plus the 20 transcriptions in the
   [table above](#fallback-architectures-implemented-in-this-fork-archs2))
   used only when Spandrel cannot recognize a checkpoint. Layer definitions
   here follow the reference implementations in BasicSR / the official
@@ -227,6 +283,7 @@ This fork mixes code and dependencies under **different licenses**:
 | `msrn_arch.py` | MIT | transcribed from MIVRC/MSRN-PyTorch |
 | `srcnn_arch.py`, `fsrcnn_arch.py`, `espcn_arch.py`, `lapsrn_arch.py`, `metasr_arch.py` | Apache-2.0 | transcribed from the Lornatang implementations |
 | `vdsr_arch.py`, `rdn_arch.py`, `ddbpn_arch.py` | MIT | transcribed from sanghyun-son/EDSR-PyTorch model files |
+| `liif_arch.py`, `lte_arch.py` | BSD-3-Clause | transcribed from yinboc/liif and jaewon-lee-b/lte |
 | `drrn_arch.py`, `ecbsr_arch.py`, `srfbn_arch.py`, `rfdn_arch.py`, `imdn_arch.py`, `wdsr_arch.py`, `drln_arch.py` | MIT | transcribed from their respective official implementations |
 | spandrel_extra_arches | MIT package; bundled architecture code restrictive / non-commercial | review https://github.com/chaiNNer-org/spandrel/blob/main/libs/spandrel_extra_arches/README.md before using this in anything beyond a personal or non-commercial open-source project - some architectures inside it are not cleared for commercial use |
 
