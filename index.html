@@ -8,8 +8,8 @@
     [REPO-DATA]     = fact verified live on github.com/Hanzet22/HG-ESR-NET
                       (README.md, Repo-Test.md, VERSION.md, releases/tag/v1.3.22,
                        git tree — checked 2026-12-13)
-  NOTE: the requested folder "Comparison Foto yg Telah Diupacale" is 404 in the
-  repo. Real renders live in Comparison/<model>/<input-stem>.png (Repo-Test.md).
+  NOTE: the requested folder "Comparison photos that were upscaled" is 404 in
+  the repo. Real renders live in Comparison/<model>/<input-stem>.png (Repo-Test.md).
 ============================================================================= -->
 <html lang="en" data-theme="dark">
 <head>
@@ -77,6 +77,7 @@ input,select,output{font:inherit}
   padding:10px 16px;border-radius:10px;font-weight:700;transition:top .2s}
 .skip:focus{top:12px}
 .wrap{max-width:var(--maxw);margin:0 auto;padding:0 clamp(16px,4vw,32px)}
+img,svg,video{max-width:100%}
 .mono{font-family:var(--f-mono)}
 .disp{font-family:var(--f-disp);text-transform:uppercase;letter-spacing:.015em;font-weight:400}
 
@@ -185,7 +186,7 @@ h1 .thin{color:var(--acc)}
 .term-head i:nth-child(3){background:#28c840}
 .term-head span{margin-left:8px;font-family:var(--f-mono);font-size:.7rem;color:#8b98ab}
 .term pre{padding:16px 16px 6px;font-family:var(--f-mono);font-size:clamp(.68rem,1.6vw,.8rem);
-  line-height:1.9;overflow-x:auto;white-space:pre}
+  line-height:1.9;white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word;overflow-x:hidden}
 .term .p{color:#3fd6e8}.term .c{color:#e7ecf3}.term .cm{color:#66738a}
 .term-foot{display:flex;gap:8px;padding:10px 14px 14px;flex-wrap:wrap}
 .copy-btn{font-family:var(--f-mono);font-size:.72rem;font-weight:700;padding:8px 14px;
@@ -260,8 +261,9 @@ h1 .thin{color:var(--acc)}
 .pair-meta a{color:var(--acc2);text-decoration:none}
 .pair-meta a:hover{text-decoration:underline}
 .cmd-line{display:flex;gap:8px;align-items:center;margin-top:10px;background:var(--term);
-  border:1px solid var(--line2);border-radius:10px;padding:9px 12px;overflow-x:auto}
-.cmd-line code{font-family:var(--f-mono);font-size:.66rem;color:#d7e0ea;white-space:nowrap;flex:1}
+  border:1px solid var(--line2);border-radius:10px;padding:9px 12px;max-width:100%}
+.cmd-line code{font-family:var(--f-mono);font-size:.66rem;color:#d7e0ea;white-space:normal;
+  overflow-wrap:anywhere;word-break:break-word;flex:1;min-width:0}
 .notice{display:none;margin-top:10px;font-size:.76rem;color:var(--warn);border:1px dashed var(--warn);
   border-radius:10px;padding:9px 12px}
 .notice.on{display:block}
@@ -339,8 +341,9 @@ h1 .thin{color:var(--acc)}
 .rcard code{font-family:var(--f-mono);font-size:.85em;color:var(--acc2);background:var(--chip);
   padding:1px 5px;border-radius:5px}
 .rcard a.plain{color:var(--acc);text-decoration:none;font-weight:600}
-.matrix-wrap{overflow-x:auto;margin-top:14px;-webkit-overflow-scrolling:touch}
-.matrix{display:grid;grid-template-columns:118px repeat(7,minmax(52px,1fr));gap:4px;min-width:560px}
+.matrix-wrap{margin-top:14px}
+.matrix{display:grid;grid-template-columns:minmax(64px,118px) repeat(7,minmax(24px,1fr));
+  gap:4px;min-width:0;width:100%}
 .matrix .mh{font-family:var(--f-mono);font-size:.56rem;color:var(--mut);display:flex;align-items:center;
   justify-content:center;text-align:center;padding:4px 2px}
 .matrix .rh{justify-content:flex-start;color:var(--acc);font-size:.58rem}
@@ -362,9 +365,10 @@ h1 .thin{color:var(--acc)}
 /* CTA + footer */
 .cta-band{text-align:center;border-top:1px solid var(--line)}
 .cta-band h2{font-family:var(--f-disp);font-size:clamp(2rem,6vw,3.6rem);text-transform:uppercase}
-.cta-cmd{display:inline-flex;gap:10px;align-items:center;max-width:100%;margin:22px auto 0;
-  background:var(--term);border:1px solid var(--line2);border-radius:12px;padding:13px 16px;overflow-x:auto}
-.cta-cmd code{font-family:var(--f-mono);font-size:clamp(.6rem,1.7vw,.78rem);color:#d7e0ea;white-space:nowrap}
+.cta-cmd{display:flex;gap:10px;align-items:center;width:100%;max-width:100%;margin:22px auto 0;
+  background:var(--term);border:1px solid var(--line2);border-radius:12px;padding:13px 16px}
+.cta-cmd code{font-family:var(--f-mono);font-size:clamp(.6rem,1.7vw,.78rem);color:#d7e0ea;
+  white-space:normal;overflow-wrap:anywhere;word-break:break-word;min-width:0}
 footer{border-top:1px solid var(--line);background:var(--bg2);padding:44px 0 34px;position:relative;z-index:1}
 .foot-grid{display:grid;grid-template-columns:1.4fr 1fr 1fr 1.2fr;gap:26px}
 .foot-grid h4{font-family:var(--f-mono);font-size:.66rem;letter-spacing:.18em;color:var(--acc);
@@ -418,6 +422,9 @@ noscript .ns{display:block;background:var(--warn);color:#111;padding:12px;text-a
   .t-btn{padding:8px 11px}
   .brand b{font-size:.95rem}
   .term pre{font-size:.62rem}
+  .head-in{gap:8px}
+  .ver-chip{font-size:.6rem;padding:2px 5px}
+  .gh-btn span{display:none}
 }
 @media (prefers-reduced-motion:reduce){
   html{scroll-behavior:auto}
@@ -444,8 +451,8 @@ noscript .ns{display:block;background:var(--warn);color:#111;padding:12px;text-a
       <img src="https://raw.githubusercontent.com/Hanzet22/HG-ESR-NET/main/assets/New%20Project%2014%20%5BE30CFCE%5D.png" alt="HG-ESR-NET logo" width="32" height="32">
       <b>HG-ESR-NET</b>
     </a>
-    <!-- [REPO-DATA] version from VERSION.md / releases -->
-    <span class="ver-chip">v1.3.22</span>
+    <!-- [REPO-DATA] version baked from VERSION at deploy time; LIVE-SYNC keeps it current -->
+    <span class="ver-chip" data-live="tag">v1.3.22</span>
     <nav class="desk" aria-label="Primary">
       <a href="#capabilities">Capabilities</a>
       <a href="#lab">Lab</a>
@@ -493,8 +500,8 @@ noscript .ns{display:block;background:var(--warn);color:#111;padding:12px;text-a
         <a class="btn pri" href="https://github.com/Hanzet22/HG-ESR-NET/" target="_blank" rel="noopener">View on GitHub ↗</a>
         <a class="btn" href="#lab">Open the lab ↓</a>
       </div>
-      <!-- [REPO-DATA] real release tag + date (releases/tag/v1.3.22 → Dec 11, 2026) -->
-      <a class="release-badge" href="https://github.com/Hanzet22/HG-ESR-NET/releases/tag/v1.3.22" target="_blank" rel="noopener">
+      <!-- [REPO-DATA] fallback release baked at deploy time; LIVE-SYNC refreshes it from the GitHub API -->
+      <a class="release-badge" id="relBadge" href="https://github.com/Hanzet22/HG-ESR-NET/releases/tag/v1.3.22" target="_blank" rel="noopener">
         <span class="dot" aria-hidden="true"></span> Latest Release: v1.3.22 · Dec 11, 2026 · first tagged release
       </a>
       <!-- [REPO-DATA] all four numbers verified in README.md / Repo-Test.md -->
@@ -739,9 +746,9 @@ noscript .ns{display:block;background:var(--warn);color:#111;padding:12px;text-a
       </article>
       <article class="rcard rv">
         <div class="rel-head">
-          <!-- [REPO-DATA] releases/tag/v1.3.22 — title, date, assets, notes -->
-          <a href="https://github.com/Hanzet22/HG-ESR-NET/releases/tag/v1.3.22" target="_blank" rel="noopener">Latest Release: v1.3.22</a>
-          <time datetime="2026-12-11">December 11, 2026 · first tagged release</time>
+          <!-- [REPO-DATA] fallback baked at deploy time; LIVE-SYNC refreshes it from the GitHub API -->
+          <a id="relCardLink" href="https://github.com/Hanzet22/HG-ESR-NET/releases/tag/v1.3.22" target="_blank" rel="noopener">Latest Release: v1.3.22</a>
+          <time id="relCardTime" datetime="2026-12-11">December 11, 2026 · first tagged release</time>
         </div>
         <ul>
           <li><b>V1.3.20</b> — Tests CI moved into Debian containers (trixie for 3.11–3.14; bookworm + uv for 3.10).</li>
@@ -750,9 +757,10 @@ noscript .ns{display:block;background:var(--warn);color:#111;padding:12px;text-a
         </ul>
         <p style="margin-top:10px">Versioning: <code>VERSION.md</code> tracks <code>V1.3.x</code> newest-first; git tags use <code>v1.3.22</code>.</p>
         <div class="assets" aria-label="Release assets">
-          <a href="https://github.com/Hanzet22/HG-ESR-NET/releases/tag/v1.3.22" target="_blank" rel="noopener">Source code (zip)</a>
-          <a href="https://github.com/Hanzet22/HG-ESR-NET/releases/tag/v1.3.22" target="_blank" rel="noopener">Source code (tar.gz)</a>
-          <a href="https://github.com/Hanzet22/HG-ESR-NET/releases/tag/v1.3.22" target="_blank" rel="noopener">Release attestation (json)</a>
+          <!-- fixed: these previously pointed at the tag page; direct archive links now -->
+          <a id="dlZip" href="https://github.com/Hanzet22/HG-ESR-NET/archive/refs/tags/v1.3.22.zip" target="_blank" rel="noopener">Source code (zip)</a>
+          <a id="dlTar" href="https://github.com/Hanzet22/HG-ESR-NET/archive/refs/tags/v1.3.22.tar.gz" target="_blank" rel="noopener">Source code (tar.gz)</a>
+          <a href="https://github.com/Hanzet22/HG-ESR-NET/releases" target="_blank" rel="noopener">All releases →</a>
         </div>
       </article>
       <article class="rcard rv">
@@ -820,7 +828,7 @@ noscript .ns{display:block;background:var(--warn);color:#111;padding:12px;text-a
       </div>
     </div>
     <div class="foot-bottom">
-      <span>© 2026 HG-ESR-NET · BSD-3-Clause · v1.3.22</span>
+      <span>© 2026 HG-ESR-NET · BSD-3-Clause · <span data-live="tag">v1.3.22</span><span id="liveStatus" hidden> · <span class="dot" aria-hidden="true"></span> live</span></span>
       <span>Renderer: raw WebGL1 · zero JS dependencies · Bayer 8×8 / Floyd–Steinberg</span>
     </div>
   </div>
@@ -1430,6 +1438,58 @@ syncControls(); setPaused(RM);
 sizeStage(); renderArchs(); updateMeta(); setSplit(50);
 if(document.fonts && document.fonts.ready) document.fonts.ready.then(function(){ buildCrisp(); simDirty=true; });
 requestAnimationFrame(tick);
+})();
+</script>
+<script>
+/* ============================================================================
+   [LIVE-SYNC] realtime release sync — the moment a new version is tagged and
+   published on GitHub, this page shows it: the GitHub API is fetched on every
+   page load and every baked "vX.Y.Z" string (version chip, release badge,
+   release card, download links, footer) is replaced with the actual latest
+   release. If the API is unreachable (offline, file://, rate limit), the
+   baked fallbacks above stay — the page never breaks.
+============================================================================ */
+(function(){
+  'use strict';
+  var API='https://api.github.com/repos/Hanzet22/HG-ESR-NET';
+  function fmt(iso){
+    try{ return new Date(iso).toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'}); }
+    catch(e){ return String(iso||'').slice(0,10); }
+  }
+  function markLive(){
+    var s=document.getElementById('liveStatus');
+    if(s){ s.hidden=false; s.title='Version synced live with the GitHub API'; }
+  }
+  function applyRelease(rel){
+    if(!rel || !rel.tag_name) return;
+    var tag=rel.tag_name, when=fmt(rel.published_at);
+    var url=rel.html_url || ('https://github.com/Hanzet22/HG-ESR-NET/releases/tag/'+tag);
+    document.querySelectorAll('[data-live="tag"]').forEach(function(el){ el.textContent=tag; });
+    var badge=document.getElementById('relBadge');
+    if(badge){ badge.href=url;
+      badge.textContent='';
+      var dot=document.createElement('span'); dot.className='dot'; dot.setAttribute('aria-hidden','true');
+      badge.appendChild(dot);
+      badge.appendChild(document.createTextNode(' Latest Release: '+tag+' · '+when)); }
+    var cardLink=document.getElementById('relCardLink');
+    if(cardLink){ cardLink.href=url; cardLink.textContent='Latest Release: '+tag; }
+    var cardTime=document.getElementById('relCardTime');
+    if(cardTime){ cardTime.setAttribute('datetime', String(rel.published_at||'').slice(0,10));
+      cardTime.textContent=when+' · '+(rel.name||'published on GitHub'); }
+    var zip=document.getElementById('dlZip'), tar=document.getElementById('dlTar');
+    if(zip) zip.href='https://github.com/Hanzet22/HG-ESR-NET/archive/refs/tags/'+tag+'.zip';
+    if(tar) tar.href='https://github.com/Hanzet22/HG-ESR-NET/archive/refs/tags/'+tag+'.tar.gz';
+    markLive();
+  }
+  function ghFetch(url){
+    return fetch(url,{headers:{'Accept':'application/vnd.github+json'}})
+      .then(function(r){ if(!r.ok) throw new Error('HTTP '+r.status); return r.json(); });
+  }
+  function live(){
+    if(!('fetch' in window)) return;
+    ghFetch(API+'/releases/latest').then(applyRelease).catch(function(){});
+  }
+  live();
 })();
 </script>
 </body>
