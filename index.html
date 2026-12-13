@@ -8,8 +8,8 @@
     [REPO-DATA]     = fact verified live on github.com/Hanzet22/HG-ESR-NET
                       (README.md, Repo-Test.md, VERSION.md, releases/tag/v1.3.22,
                        git tree — checked 2026-12-13)
-  NOTE: the requested folder "Comparison Foto yg Telah Diupacale" is 404 in the
-  repo. Real renders live in Comparison/<model>/<input-stem>.png (Repo-Test.md).
+  NOTE: the requested folder "Comparison photos that were upscaled" is 404 in
+  the repo. Real renders live in Comparison/<model>/<input-stem>.png (Repo-Test.md).
 ============================================================================= -->
 <html lang="en" data-theme="dark">
 <head>
@@ -444,8 +444,8 @@ noscript .ns{display:block;background:var(--warn);color:#111;padding:12px;text-a
       <img src="https://raw.githubusercontent.com/Hanzet22/HG-ESR-NET/main/assets/New%20Project%2014%20%5BE30CFCE%5D.png" alt="HG-ESR-NET logo" width="32" height="32">
       <b>HG-ESR-NET</b>
     </a>
-    <!-- [REPO-DATA] version from VERSION.md / releases -->
-    <span class="ver-chip">v1.3.22</span>
+    <!-- [REPO-DATA] version baked from VERSION at deploy time; LIVE-SYNC keeps it current -->
+    <span class="ver-chip" data-live="tag">v1.3.22</span>
     <nav class="desk" aria-label="Primary">
       <a href="#capabilities">Capabilities</a>
       <a href="#lab">Lab</a>
@@ -493,8 +493,8 @@ noscript .ns{display:block;background:var(--warn);color:#111;padding:12px;text-a
         <a class="btn pri" href="https://github.com/Hanzet22/HG-ESR-NET/" target="_blank" rel="noopener">View on GitHub ↗</a>
         <a class="btn" href="#lab">Open the lab ↓</a>
       </div>
-      <!-- [REPO-DATA] real release tag + date (releases/tag/v1.3.22 → Dec 11, 2026) -->
-      <a class="release-badge" href="https://github.com/Hanzet22/HG-ESR-NET/releases/tag/v1.3.22" target="_blank" rel="noopener">
+      <!-- [REPO-DATA] fallback release baked at deploy time; LIVE-SYNC refreshes it from the GitHub API -->
+      <a class="release-badge" id="relBadge" href="https://github.com/Hanzet22/HG-ESR-NET/releases/tag/v1.3.22" target="_blank" rel="noopener">
         <span class="dot" aria-hidden="true"></span> Latest Release: v1.3.22 · Dec 11, 2026 · first tagged release
       </a>
       <!-- [REPO-DATA] all four numbers verified in README.md / Repo-Test.md -->
@@ -739,9 +739,9 @@ noscript .ns{display:block;background:var(--warn);color:#111;padding:12px;text-a
       </article>
       <article class="rcard rv">
         <div class="rel-head">
-          <!-- [REPO-DATA] releases/tag/v1.3.22 — title, date, assets, notes -->
-          <a href="https://github.com/Hanzet22/HG-ESR-NET/releases/tag/v1.3.22" target="_blank" rel="noopener">Latest Release: v1.3.22</a>
-          <time datetime="2026-12-11">December 11, 2026 · first tagged release</time>
+          <!-- [REPO-DATA] fallback baked at deploy time; LIVE-SYNC refreshes it from the GitHub API -->
+          <a id="relCardLink" href="https://github.com/Hanzet22/HG-ESR-NET/releases/tag/v1.3.22" target="_blank" rel="noopener">Latest Release: v1.3.22</a>
+          <time id="relCardTime" datetime="2026-12-11">December 11, 2026 · first tagged release</time>
         </div>
         <ul>
           <li><b>V1.3.20</b> — Tests CI moved into Debian containers (trixie for 3.11–3.14; bookworm + uv for 3.10).</li>
@@ -750,9 +750,10 @@ noscript .ns{display:block;background:var(--warn);color:#111;padding:12px;text-a
         </ul>
         <p style="margin-top:10px">Versioning: <code>VERSION.md</code> tracks <code>V1.3.x</code> newest-first; git tags use <code>v1.3.22</code>.</p>
         <div class="assets" aria-label="Release assets">
-          <a href="https://github.com/Hanzet22/HG-ESR-NET/releases/tag/v1.3.22" target="_blank" rel="noopener">Source code (zip)</a>
-          <a href="https://github.com/Hanzet22/HG-ESR-NET/releases/tag/v1.3.22" target="_blank" rel="noopener">Source code (tar.gz)</a>
-          <a href="https://github.com/Hanzet22/HG-ESR-NET/releases/tag/v1.3.22" target="_blank" rel="noopener">Release attestation (json)</a>
+          <!-- fixed: these previously pointed at the tag page; direct archive links now -->
+          <a id="dlZip" href="https://github.com/Hanzet22/HG-ESR-NET/archive/refs/tags/v1.3.22.zip" target="_blank" rel="noopener">Source code (zip)</a>
+          <a id="dlTar" href="https://github.com/Hanzet22/HG-ESR-NET/archive/refs/tags/v1.3.22.tar.gz" target="_blank" rel="noopener">Source code (tar.gz)</a>
+          <a href="https://github.com/Hanzet22/HG-ESR-NET/releases" target="_blank" rel="noopener">All releases →</a>
         </div>
       </article>
       <article class="rcard rv">
@@ -820,7 +821,7 @@ noscript .ns{display:block;background:var(--warn);color:#111;padding:12px;text-a
       </div>
     </div>
     <div class="foot-bottom">
-      <span>© 2026 HG-ESR-NET · BSD-3-Clause · v1.3.22</span>
+      <span>© 2026 HG-ESR-NET · BSD-3-Clause · <span data-live="tag">v1.3.22</span><span id="liveStatus" hidden> · <span class="dot" aria-hidden="true"></span> live</span></span>
       <span>Renderer: raw WebGL1 · zero JS dependencies · Bayer 8×8 / Floyd–Steinberg</span>
     </div>
   </div>
@@ -1430,6 +1431,58 @@ syncControls(); setPaused(RM);
 sizeStage(); renderArchs(); updateMeta(); setSplit(50);
 if(document.fonts && document.fonts.ready) document.fonts.ready.then(function(){ buildCrisp(); simDirty=true; });
 requestAnimationFrame(tick);
+})();
+</script>
+<script>
+/* ============================================================================
+   [LIVE-SYNC] realtime release sync — the moment a new version is tagged and
+   published on GitHub, this page shows it: the GitHub API is fetched on every
+   page load and every baked "vX.Y.Z" string (version chip, release badge,
+   release card, download links, footer) is replaced with the actual latest
+   release. If the API is unreachable (offline, file://, rate limit), the
+   baked fallbacks above stay — the page never breaks.
+============================================================================ */
+(function(){
+  'use strict';
+  var API='https://api.github.com/repos/Hanzet22/HG-ESR-NET';
+  function fmt(iso){
+    try{ return new Date(iso).toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'}); }
+    catch(e){ return String(iso||'').slice(0,10); }
+  }
+  function markLive(){
+    var s=document.getElementById('liveStatus');
+    if(s){ s.hidden=false; s.title='Version synced live with the GitHub API'; }
+  }
+  function applyRelease(rel){
+    if(!rel || !rel.tag_name) return;
+    var tag=rel.tag_name, when=fmt(rel.published_at);
+    var url=rel.html_url || ('https://github.com/Hanzet22/HG-ESR-NET/releases/tag/'+tag);
+    document.querySelectorAll('[data-live="tag"]').forEach(function(el){ el.textContent=tag; });
+    var badge=document.getElementById('relBadge');
+    if(badge){ badge.href=url;
+      badge.textContent='';
+      var dot=document.createElement('span'); dot.className='dot'; dot.setAttribute('aria-hidden','true');
+      badge.appendChild(dot);
+      badge.appendChild(document.createTextNode(' Latest Release: '+tag+' · '+when)); }
+    var cardLink=document.getElementById('relCardLink');
+    if(cardLink){ cardLink.href=url; cardLink.textContent='Latest Release: '+tag; }
+    var cardTime=document.getElementById('relCardTime');
+    if(cardTime){ cardTime.setAttribute('datetime', String(rel.published_at||'').slice(0,10));
+      cardTime.textContent=when+' · '+(rel.name||'published on GitHub'); }
+    var zip=document.getElementById('dlZip'), tar=document.getElementById('dlTar');
+    if(zip) zip.href='https://github.com/Hanzet22/HG-ESR-NET/archive/refs/tags/'+tag+'.zip';
+    if(tar) tar.href='https://github.com/Hanzet22/HG-ESR-NET/archive/refs/tags/'+tag+'.tar.gz';
+    markLive();
+  }
+  function ghFetch(url){
+    return fetch(url,{headers:{'Accept':'application/vnd.github+json'}})
+      .then(function(r){ if(!r.ok) throw new Error('HTTP '+r.status); return r.json(); });
+  }
+  function live(){
+    if(!('fetch' in window)) return;
+    ghFetch(API+'/releases/latest').then(applyRelease).catch(function(){});
+  }
+  live();
 })();
 </script>
 </body>
