@@ -77,6 +77,7 @@ input,select,output{font:inherit}
   padding:10px 16px;border-radius:10px;font-weight:700;transition:top .2s}
 .skip:focus{top:12px}
 .wrap{max-width:var(--maxw);margin:0 auto;padding:0 clamp(16px,4vw,32px)}
+img,svg,video{max-width:100%}
 .mono{font-family:var(--f-mono)}
 .disp{font-family:var(--f-disp);text-transform:uppercase;letter-spacing:.015em;font-weight:400}
 
@@ -185,7 +186,7 @@ h1 .thin{color:var(--acc)}
 .term-head i:nth-child(3){background:#28c840}
 .term-head span{margin-left:8px;font-family:var(--f-mono);font-size:.7rem;color:#8b98ab}
 .term pre{padding:16px 16px 6px;font-family:var(--f-mono);font-size:clamp(.68rem,1.6vw,.8rem);
-  line-height:1.9;overflow-x:auto;white-space:pre}
+  line-height:1.9;white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word;overflow-x:hidden}
 .term .p{color:#3fd6e8}.term .c{color:#e7ecf3}.term .cm{color:#66738a}
 .term-foot{display:flex;gap:8px;padding:10px 14px 14px;flex-wrap:wrap}
 .copy-btn{font-family:var(--f-mono);font-size:.72rem;font-weight:700;padding:8px 14px;
@@ -260,8 +261,9 @@ h1 .thin{color:var(--acc)}
 .pair-meta a{color:var(--acc2);text-decoration:none}
 .pair-meta a:hover{text-decoration:underline}
 .cmd-line{display:flex;gap:8px;align-items:center;margin-top:10px;background:var(--term);
-  border:1px solid var(--line2);border-radius:10px;padding:9px 12px;overflow-x:auto}
-.cmd-line code{font-family:var(--f-mono);font-size:.66rem;color:#d7e0ea;white-space:nowrap;flex:1}
+  border:1px solid var(--line2);border-radius:10px;padding:9px 12px;max-width:100%}
+.cmd-line code{font-family:var(--f-mono);font-size:.66rem;color:#d7e0ea;white-space:normal;
+  overflow-wrap:anywhere;word-break:break-word;flex:1;min-width:0}
 .notice{display:none;margin-top:10px;font-size:.76rem;color:var(--warn);border:1px dashed var(--warn);
   border-radius:10px;padding:9px 12px}
 .notice.on{display:block}
@@ -339,8 +341,9 @@ h1 .thin{color:var(--acc)}
 .rcard code{font-family:var(--f-mono);font-size:.85em;color:var(--acc2);background:var(--chip);
   padding:1px 5px;border-radius:5px}
 .rcard a.plain{color:var(--acc);text-decoration:none;font-weight:600}
-.matrix-wrap{overflow-x:auto;margin-top:14px;-webkit-overflow-scrolling:touch}
-.matrix{display:grid;grid-template-columns:118px repeat(7,minmax(52px,1fr));gap:4px;min-width:560px}
+.matrix-wrap{margin-top:14px}
+.matrix{display:grid;grid-template-columns:minmax(64px,118px) repeat(7,minmax(24px,1fr));
+  gap:4px;min-width:0;width:100%}
 .matrix .mh{font-family:var(--f-mono);font-size:.56rem;color:var(--mut);display:flex;align-items:center;
   justify-content:center;text-align:center;padding:4px 2px}
 .matrix .rh{justify-content:flex-start;color:var(--acc);font-size:.58rem}
@@ -362,9 +365,10 @@ h1 .thin{color:var(--acc)}
 /* CTA + footer */
 .cta-band{text-align:center;border-top:1px solid var(--line)}
 .cta-band h2{font-family:var(--f-disp);font-size:clamp(2rem,6vw,3.6rem);text-transform:uppercase}
-.cta-cmd{display:inline-flex;gap:10px;align-items:center;max-width:100%;margin:22px auto 0;
-  background:var(--term);border:1px solid var(--line2);border-radius:12px;padding:13px 16px;overflow-x:auto}
-.cta-cmd code{font-family:var(--f-mono);font-size:clamp(.6rem,1.7vw,.78rem);color:#d7e0ea;white-space:nowrap}
+.cta-cmd{display:flex;gap:10px;align-items:center;width:100%;max-width:100%;margin:22px auto 0;
+  background:var(--term);border:1px solid var(--line2);border-radius:12px;padding:13px 16px}
+.cta-cmd code{font-family:var(--f-mono);font-size:clamp(.6rem,1.7vw,.78rem);color:#d7e0ea;
+  white-space:normal;overflow-wrap:anywhere;word-break:break-word;min-width:0}
 footer{border-top:1px solid var(--line);background:var(--bg2);padding:44px 0 34px;position:relative;z-index:1}
 .foot-grid{display:grid;grid-template-columns:1.4fr 1fr 1fr 1.2fr;gap:26px}
 .foot-grid h4{font-family:var(--f-mono);font-size:.66rem;letter-spacing:.18em;color:var(--acc);
@@ -418,6 +422,9 @@ noscript .ns{display:block;background:var(--warn);color:#111;padding:12px;text-a
   .t-btn{padding:8px 11px}
   .brand b{font-size:.95rem}
   .term pre{font-size:.62rem}
+  .head-in{gap:8px}
+  .ver-chip{font-size:.6rem;padding:2px 5px}
+  .gh-btn span{display:none}
 }
 @media (prefers-reduced-motion:reduce){
   html{scroll-behavior:auto}
