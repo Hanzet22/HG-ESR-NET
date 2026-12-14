@@ -9,6 +9,87 @@ attribution specifics.
 
 ---
 
+## V1.3.25
+
+**Added**
+- MWCNN (Multi-level Wavelet-CNN, CVPR 2018 Workshops) in the `archs2/`
+  fallback registry: `mwcnn_arch.py`, transcribed from the author's official
+  PyTorch implementation (lpj0/MWCNN_PyTorch - the network class is named
+  "BSR" there - plus model/common.py DWT/IWT/BBlock). Covers the official
+  F160 configuration (the "MWCNN_Haart_SRx" models) plus community F64/RGB
+  and BN variants via checkpoint inference; VDSR-style pre-upsample
+  semantics (feed an already bicubic-upscaled image at target resolution,
+  scale-agnostic, even H/W required). Verified bitwise-identical to the
+  official code on CPU (max abs diff 0.0 at 32x32, 16x24, 48x40 inputs).
+- **NON-COMMERCIAL flag**: neither official repo (lpj0/MWCNN MatConvNet nor
+  lpj0/MWCNN_PyTorch) carries a LICENSE file or a license statement
+  (verified December 2026) - implemented per the owner's standing decision
+  and marked in ATTRIBUTIONS.md and the arch docstring.
+- `tests/test_mwcnn_arch.py` - 18 regression tests: registry round trip,
+  detect confidence matrix (F160 / F64 / RGB / BN / wrapped / rejection
+  cases), hyperparameter inference, odd-size rejection, DWT/IWT round trip
+  and channel layout.
+
+**Changed**
+- README x3, `universal_loader.py` docstring + fallback log message, and
+  `test_universal_loader.py` registry check now list MWCNN; ATTRIBUTIONS.md
+  gains the MWCNN row and the roadmap entry moves from "next wave - flagged"
+  to shipped (V1.3.25 - NON-COMMERCIAL flagged).
+
+---
+
+## V1.3.24
+
+**Added**
+- BSRN (Blueprint Separable Residual Network, ECCV 2022 Workshops / AIM,
+  arXiv:2205.05996) in the `archs2/` fallback registry: `bsrn_arch.py`,
+  transcribed from the official MIT implementation (xiaom233/BSRN,
+  "Copyright (c) 2022 Hoven Li", verified against the LICENSE file in
+  December 2026). Covers both variants the authors released - BSRN
+  x2/x3/x4 (ESDB blocks, Conv2d 1x1 pointwise) and BSRN-S (RFDNFINALB5:
+  nn.Linear pointwise, RFDB blocks with the learnable cw gain) - verified
+  bitwise-identical to the official code on CPU for all three shipped
+  checkpoints (max abs diff 0.0 at x2/x3/x4 and BSRN-S x4).
+- `tests/test_bsrn_arch.py` - 12 regression tests: registry round trip,
+  detect confidence for both pointwise flavours, BSConvS rejection,
+  wrapped-checkpoint loading, hyperparameter inference, output shape /
+  determinism.
+
+**Changed**
+- README x3, `universal_loader.py` docstring + fallback log message, and
+  `test_universal_loader.py` registry check now list BSRN; ATTRIBUTIONS.md
+  gains the BSRN row and the roadmap entry moves from "later" to shipped.
+
+---
+
+## V1.3.23
+
+**Added**
+- Arbitrary-scale (continuous magnification) support in the `archs2/`
+  fallback registry: `liif_arch.py` (LIIF, CVPR 2021) and `lte_arch.py`
+  (LTE, CVPR 2022), transcribed from the official BSD-3-Clause
+  implementations with strict key matching. Official configurations
+  (edsr-baseline / edsr r32f256 / rdn-B encoders, lte-full) verified
+  bitwise-identical to the official code on CPU - max abs diff 0.0 at x4
+  and x2.5. RCAN/SwinIR-encoder variants are detected-and-rejected with a
+  clear message until their follow-up stage. One LIIF/LTE checkpoint can
+  upscale by any factor, including fractional scales, per call
+  (`forward(x, out_scale=...)`).
+- Model-type licensing research section in ATTRIBUTIONS.md: before each
+  family from docs/Uncovered_SR_Models_Research.md is transcribed, the
+  license its creator attached is recorded exactly as stated (verified
+  December 2026) - the roadmap table covers LIIF, LTE, MWCNN, MambaIR,
+  BasicVSR/++/EDVR, DiffBIR, StableSR, SUPIR, VQFR, GPEN, waifu2x, Anime4K,
+  RLFN, BSRN, LatticeNet, SRFlow, ZSSR, TTSR, DPSR/DPIR, ISTA-Net.
+- `tests/test_implicit_archs.py` - 16 regression tests: registry round trip
+  (raw/params_ema/params/state_dict wrapping), detect-rejection matrix
+  (LIIF vs LTE vs EDSR vs RCAN-encoder), float-scale output, chunked-query
+  equivalence, output range/determinism.
+
+**Changed**
+- README x3, `universal_loader.py` docstring + fallback log message, and
+  `test_universal_loader.py` registry check now list LIIF and LTE.
+
 ## V1.3.22
 
 **Added**
