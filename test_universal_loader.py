@@ -50,6 +50,7 @@ def check_imports():
 def check_registry():
     print('\n=== 2. archs2/ fallback registry check ===')
     try:
+        from realesrgan.archs2 import bsrn_arch  # noqa: F401
         from realesrgan.archs2 import carn_arch  # noqa: F401
         from realesrgan.archs2 import ddbpn_arch  # noqa: F401
         from realesrgan.archs2 import drln_arch  # noqa: F401
@@ -65,6 +66,7 @@ def check_registry():
         from realesrgan.archs2 import mdsr_arch  # noqa: F401
         from realesrgan.archs2 import metasr_arch  # noqa: F401
         from realesrgan.archs2 import msrn_arch  # noqa: F401
+        from realesrgan.archs2 import mwcnn_arch  # noqa: F401
         from realesrgan.archs2 import rdn_arch  # noqa: F401
         from realesrgan.archs2 import realcugan_arch  # noqa: F401
         from realesrgan.archs2 import rfdn_arch  # noqa: F401

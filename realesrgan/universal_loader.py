@@ -23,7 +23,7 @@ Load order (hybrid, mirrors the --arch hybrid mode in archs2/registry.py):
        something only our own registry knows about, fall back to the
        hand-written archs2/ registry (RRDBNet, SRVGGCompact, RealCUGAN 2x,
        CARN, MSRN, EDSR, MDSR, SRCNN, FSRCNN, ESPCN, VDSR, DRRN, LapSRN, RDN,
-       DDBPN, ECBSR, SRFBN, MetaSR, RFDN, IMDN, WDSR, DRLN, LIIF, LTE - kept as a
+       DDBPN, ECBSR, SRFBN, MetaSR, RFDN, IMDN, WDSR, DRLN, LIIF, LTE, BSRN, MWCNN - kept as a
        safety net, not the primary path anymore; LIIF/LTE add arbitrary-scale
        (continuous magnification) inference to the fallback).
     4. If neither recognizes it, raise a clear combined error.
@@ -231,7 +231,7 @@ def load_sr_model(model_path: str, arch_hint: str = None, device='cpu', use_extr
         logger.warning('[universal_loader] spandrel is not installed - falling back to the '
                        'built-in archs2/ registry only (RRDBNet, SRVGGCompact, RealCUGAN, CARN, MSRN, EDSR, MDSR, '
                        'SRCNN, FSRCNN, ESPCN, VDSR, DRRN, LapSRN, RDN, DDBPN, ECBSR, SRFBN, MetaSR, RFDN, IMDN, WDSR, '
-                       'DRLN, LIIF, LTE). '
+                       'DRLN, LIIF, LTE, BSRN, MWCNN). '
                        'pip install spandrel to unlock its full architecture registry '
                        '(see spandrel_arch_names() for the exact list).')
     except Exception as e:
@@ -253,9 +253,11 @@ def load_sr_model(model_path: str, arch_hint: str = None, device='cpu', use_extr
     from .archs2 import lapsrn_arch  # noqa: F401
     from .archs2 import liif_arch  # noqa: F401
     from .archs2 import lte_arch  # noqa: F401
+    from .archs2 import bsrn_arch  # noqa: F401
     from .archs2 import mdsr_arch  # noqa: F401
     from .archs2 import metasr_arch  # noqa: F401
     from .archs2 import msrn_arch  # noqa: F401
+    from .archs2 import mwcnn_arch  # noqa: F401
     from .archs2 import rdn_arch  # noqa: F401
     from .archs2 import realcugan_arch  # noqa: F401
     from .archs2 import rfdn_arch  # noqa: F401
