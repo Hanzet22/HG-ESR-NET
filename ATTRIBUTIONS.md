@@ -29,7 +29,7 @@ it stands entirely on the work of the projects and people below.
 | [Spandrel](https://github.com/chaiNNer-org/spandrel) | Primary architecture-detection / loading engine | MIT |
 | [spandrel_extra_arches](https://pypi.org/project/spandrel-extra-arches/) | Optional extra architectures (opt-in install) | MIT package; bundled arch code restrictive |
 | [OpenModelDB](https://openmodeldb.info) | Optional checkpoint browse/download utility | community project |
-| `realesrgan/archs2/` | 36 hand-transcribed fallback architectures (incl. the arbitrary-scale LIIF/LTE pair, the wavelet MWCNN, the reference-based texture transformer TTSR, the NON-COMMERCIAL SRFlow/ClassSR/PromptIR/AirNet/ISTA-Net group, the deep-unfolding USRNet, the neural-operator SRNO, the compressed-domain FBCNN, the zero-shot ZSSR, the microscopy DFCAN and the model-free AMD FSR 1) | MIT / Apache-2.0 / BSD-3-Clause per architecture; MWCNN, ClassSR, PromptIR, AirNet, ZSSR and ISTA-Net are non-commercial - see table below |
+| `realesrgan/archs2/` | 40 hand-transcribed fallback architectures (incl. the arbitrary-scale LIIF/LTE pair, the wavelet MWCNN, the reference-based texture transformer TTSR, the NON-COMMERCIAL SRFlow/ClassSR/PromptIR/AirNet/ISTA-Net group, the deep-unfolding USRNet, the neural-operator SRNO, the compressed-domain FBCNN, the zero-shot ZSSR, the microscopy DFCAN, the anime waifu2x family and the model-free AMD FSR 1) | MIT / Apache-2.0 / BSD-3-Clause per architecture; MWCNN, ClassSR, PromptIR, AirNet, ZSSR and ISTA-Net are non-commercial - see table below |
 | Demo media in `inputs/` / `assets/showcase/` | Maintainer's own originals, 3 external images credited below | see [Demo images](#demo-images--derived-media) |
 
 ## Original project
@@ -107,7 +107,7 @@ citations.
 | HAT | Xiangyu Chen et al., "Activating More Pixels in Image Super-Resolution Transformer" |
 | DAT | Zheng Chen et al., "Dual Aggregation Transformer for Image Super-Resolution" |
 | SwinIR | Jingyun Liang et al., "SwinIR: Image Restoration Using Swin Transformer" |
-| Swin2SR | Marcos V. Conde et al., "Swin2SR: SwinV2 Transformer for Compressed Image Super-Resolution and Restoration" |
+| Swin2SR | Marcos V. Conde et al., "SwinV2 Transformer for Compressed Image Super-Resolution and Restoration" |
 | SRFormer | Yupeng Zhou et al., "SRFormer: Permuted Self-Attention for Single Image Super-Resolution" |
 | RGT | Zheng Chen et al., "Recursive Generalization Transformer for Image Super-Resolution" |
 | DRCT | Yi-Hsin Chen et al., "DRCT: Saving Image Super-Resolution away from Information Bottleneck" |
@@ -181,6 +181,7 @@ strict key matching.
 | FSR 1 | AMD FidelityFX Super Resolution Sample - "Copyright (c) 2021 Advanced Micro Devices, Inc." | https://github.com/GPUOpen-Effects/FidelityFX-FSR (`ffx-fsr/ffx_fsr1.h`, v1.20210629, float paths FSR_EASU_F / FSR_RCAS_F) | MIT (verified verbatim, December 2026) | `fsr1_arch.py` | **model-free real-time game upscaling family (Addendum #35)** - no weights at all: EASU (12-tap edge-adaptive spatial upsampling with the official direction/anisotropy shaping and min/max-of-4 dering clamp) + RCAS (5-tap robust contrast adaptive sharpening with the clip-limiting shared cross-channel lobe, FSR_RCAS_LIMIT = 0.25 - 1/16, sharpness in stops like FsrRcasCon). The shader's fast-approximate reciprocals are replaced by exact reciprocals (documented deviation); gather4 sampling is explicit clamped texel indexing. detect() never claims a state_dict - used explicitly via `--arch fsr1`. Cross-checked in float64 against independent scalar references (max diff < 1e-6, summation-order only) |
 | ISTA-Net | Jian Zhang, Bernard Ghanem - "ISTA-Net: Interpretable Optimization-Inspired Deep Network for Image Compressive Sensing" (CVPR 2018) | https://github.com/jianzhangcs/ISTA-Net-PyTorch (`Train_CS_ISTA_Net.py`, classes BasicBlock / ISTANet) | **No LICENSE in the official repo** - all rights reserved by default | `istanet_arch.py` | **NON-COMMERCIAL flagged**. Optimization-inspired deep unfolding (Addendum #31), sibling of USRNet: 9 ISTA phases with lambda_step / soft_thr parameters, the forward/backward conv pairs and the soft-threshold prox; parameter names (fcs.<i>.*) kept identical so the released net_params_*.pkl checkpoints load strictly. The sampling matrix Phi and initialization Qinit stay run-time inputs (official signature `forward_official(Phix, Phi, Qinit)`); the image convenience path defaults to Phi = Qinit = I_1089 on 33x33 stride-32 blocks. Verified bitwise vs the official classes on CPU (max abs diff 0.0) |
 | DFCAN | Chang Qiao et al. - "Evaluation and development of deep neural networks for image super-resolution in optical microscopy" (Nature Methods 2021) | https://github.com/qc17-THU/DL-SR (`src/models/DFCAN16.py` + `src/models/common.py`, official Keras/TF implementation of DFCAN/DFGAN) | MIT - "Copyright (c) 2021 Chang Qiao" | `dfcan_arch.py` | **microscopy / scientific SR family (Addendum #36)**: Fourier Channel Attention (|FFT|^0.8 + 1e-8, fftshift quadrant swap, bilinear resize to size_psc=128, global average, reduction-16 sigmoid gate) inside 4 ResidualGroups x 4 FCABs, erf-exact gelu, PixelShuffle upsampler, grayscale [0, 1] in/out. Released checkpoints are Keras .h5 (no PyTorch state_dict exists), so detect() matches the layer layout at moderate confidence; verified functionally (FFT helper vs numpy float64 reference, quadrant-swap semantics, contract tests) |
+| waifu2x (upconv_7 / vgg_7 / upcunet / cunet) | nagadomi - waifu2x (Torch/Lua, `lib/srcnn.lua`) + the author's own PyTorch port https://github.com/nagadomi/nunif (`waifu2x/models/upconv_7.py`, `vgg_7.py`, `cunet.py`) | https://github.com/nagadomi/waifu2x | MIT - "Copyright (c) 2016 nagadomi" (waifu2x, weights covered per issue #478); nagadomi/nunif MIT (verified verbatim December 2026) | `waifu2x_arch.py` | **anime / illustration SR family (roadmap row "waifu2x (anime)")**: all four official architectures - upconv_7 (scale 2, offset 14), vgg_7 (scale 1, offset 7), the cascaded U-Net pair upcunet (scale 2, offset 36) and cunet (scale 1, offset 28, the default art model since November 2018) with SE blocks (reduction 8). Net output sizes follow the official `scale*H - 2*offset` valid-convolution semantics and `forward_full` reproduces the official whole-image path (replicate pad ceil(offset/scale) -> exactly scale*H). detect() matches the nunif state_dict layout (`net.*` Sequentials / `unet1.*`+`unet2.*` cascades). Note: Real-CUGAN's UpCunet2x generator derives from waifu2x cunet and shares the exact upcunet key/shape signature - auto-detect keeps realcugan (1.0) winning that documented tie; use `--arch waifu2x_upcunet` for the waifu2x pipeline semantics (z1 clamp + replicate padding), and realcugan detect was taught to reject the plain-conv cunet bottom. Verified bitwise on CPU against verbatim official nunif reference classes (max abs diff 0.0) |
 
 ## Model-type licensing research (staged roadmap)
 
@@ -218,7 +219,7 @@ implements this:
 | SUPIR (SDXL restoration) | https://github.com/Fanghua-Yu/SUPIR | **Custom LICENSE** - non-exclusive, non-commercial research grant | Verified (LICENSE) | later - NON-COMMERCIAL flagged |
 | VQFR (face) | https://github.com/TencentARC/VQFR | **Apache-2.0** for code; pretrained-weight license left open by the authors (tracked in their issues) | Verified (README/setup.py) | later |
 | GPEN (face) | https://github.com/yangxy/GPEN | **No LICENSE file** found (checked Dec 2026) | Verified absent | later - flagged |
-| waifu2x (anime) | https://github.com/nagadomi/waifu2x | **MIT** - author confirms it covers the weights in `models/` (issue #478) | Verified (LICENSE + issue) | later |
+| waifu2x (anime) | https://github.com/nagadomi/waifu2x (Torch/Lua) + the author's own PyTorch port https://github.com/nagadomi/nunif (**MIT**, verified verbatim December 2026) | **MIT** - author confirms it covers the weights in `models/` (issue #478) | Verified (LICENSE + issue + nunif LICENSE, December 2026) | shipped as `waifu2x_arch.py` (upconv_7 / vgg_7 / upcunet / cunet) |
 | Anime4K (anime, real-time) | https://github.com/bloc97/Anime4K | **MIT** | Verified (LICENSE) | later (shader-based, separate path) |
 | RLFN (efficient) | https://github.com/bytedance/RLFN | **Apache-2.0** - "Copyright 2022 ByteDance" (file headers) | Verified (LICENSE, December 2026) | V1.3.26 - shipped |
 | BSRN (efficient) | https://github.com/xiaom233/BSRN | **MIT** - "Copyright (c) 2022 Hoven Li" | Verified (LICENSE, December 2026) | V1.3.24 - shipped |
@@ -256,7 +257,7 @@ Written specifically for this fork, not derived from the projects above:
 - `realesrgan/universal_loader.py` - the hybrid loader that tries Spandrel
   first, falls back to `archs2/`, and adds a separate ONNXRuntime path.
 - `realesrgan/archs2/` - the hand-written fallback registry (RRDBNet,
-  SRVGGCompact, RealCUGAN 2x/3x/4x, plus the 36 transcriptions in the
+  SRVGGCompact, RealCUGAN 2x/3x/4x, plus the 40 transcriptions in the
   [table above](#fallback-architectures-implemented-in-this-fork-archs2))
   used only when Spandrel cannot recognize a checkpoint. Layer definitions
   here follow the reference implementations in BasicSR / the official
@@ -296,8 +297,8 @@ license as the rest of the repository.
 Everything under `assets/showcase/` is the maintainer's own material.
 
 For the historical record: an earlier demo set (V1.3.20 and before) used
-different stock inputs; those were removed in V1.3.21 and the three
-external images above are the only ones carried over into the current set.
+different stock inputs; those were removed in V1.3.21 and the three external
+images above are the only ones carried over into the current set.
 
 ## Licensing note
 
@@ -328,6 +329,7 @@ This fork mixes code and dependencies under **different licenses**:
 | `fsr1_arch.py` | MIT | transcribed from GPUOpen-Effects/FidelityFX-FSR ffx_fsr1.h ("Copyright (c) 2021 Advanced Micro Devices, Inc.") - model-free EASU + RCAS port, no weights |
 | `istanet_arch.py` | None (all rights reserved) | transcribed from jianzhangcs/ISTA-Net-PyTorch - **NON-COMMERCIAL**: no LICENSE file in the official repo (verified absent December 2026) |
 | `dfcan_arch.py` | MIT | transcribed from qc17-THU/DL-SR ("Copyright (c) 2021 Chang Qiao") - Keras/TF official ported to PyTorch, microscopy SR |
+| `waifu2x_arch.py` | MIT | transcribed from the author's own PyTorch port nagadomi/nunif ("nagadomi/nunif is licensed under the MIT License") and the original nagadomi/waifu2x (Torch/Lua, MIT - weights covered per issue #478); covers upconv_7, vgg_7, upcunet and cunet |
 | `drrn_arch.py`, `ecbsr_arch.py`, `srfbn_arch.py`, `rfdn_arch.py`, `imdn_arch.py`, `wdsr_arch.py`, `drln_arch.py` | MIT | transcribed from their respective official implementations |
 | spandrel_extra_arches | MIT package; bundled architecture code restrictive / non-commercial | review https://github.com/chaiNNer-org/spandrel/blob/main/libs/spandrel_extra_arches/README.md before using this in anything beyond a personal or non-commercial open-source project - some architectures inside it are not cleared for commercial use |
 
