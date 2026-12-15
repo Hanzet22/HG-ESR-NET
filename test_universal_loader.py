@@ -69,6 +69,7 @@ def check_registry():
         from realesrgan.archs2 import metasr_arch  # noqa: F401
         from realesrgan.archs2 import msrn_arch  # noqa: F401
         from realesrgan.archs2 import mwcnn_arch  # noqa: F401
+        from realesrgan.archs2 import promptir_arch  # noqa: F401
         from realesrgan.archs2 import rdn_arch  # noqa: F401
         from realesrgan.archs2 import realcugan_arch  # noqa: F401
         from realesrgan.archs2 import rlfn_arch  # noqa: F401

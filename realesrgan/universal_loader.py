@@ -24,7 +24,7 @@ Load order (hybrid, mirrors the --arch hybrid mode in archs2/registry.py):
        hand-written archs2/ registry (RRDBNet, SRVGGCompact, RealCUGAN 2x,
        CARN, MSRN, EDSR, MDSR, SRCNN, FSRCNN, ESPCN, VDSR, DRRN, LapSRN, RDN,
        DDBPN, ECBSR, SRFBN, MetaSR, RFDN, IMDN, WDSR, DRLN, LIIF, LTE, BSRN,
-       MWCNN, RLFN, TTSR, SRFlow, ClassSR, USRNet, SRNO, FBCNN - kept as a
+       MWCNN, RLFN, TTSR, SRFlow, ClassSR, USRNet, SRNO, FBCNN, PromptIR - kept as a
        safety net, not the primary path anymore; LIIF/LTE/SRNO add
        arbitrary-scale (continuous magnification) inference, TTSR adds
        reference-based texture transformer inference, SRFlow adds stochastic
@@ -32,7 +32,8 @@ Load order (hybrid, mirrors the --arch hybrid mode in archs2/registry.py):
        (NON-COMMERCIAL), ClassSR adds per-tile class routing across three
        RCAN widths (NON-COMMERCIAL), USRNet adds non-blind deep-unfolding
        inference (kernel + noise aware) and FBCNN adds blind JPEG artifact
-       removal with a predicted quality factor).
+       removal with a predicted quality factor, and PromptIR all-in-one prompt
+       restoration (NON-COMMERCIAL).
     4. If neither recognizes it, raise a clear combined error.
 
 ONNX note: spandrel and archs2/ both work on PyTorch state_dicts. .onnx
@@ -238,7 +239,7 @@ def load_sr_model(model_path: str, arch_hint: str = None, device='cpu', use_extr
         logger.warning('[universal_loader] spandrel is not installed - falling back to the '
                        'built-in archs2/ registry only (RRDBNet, SRVGGCompact, RealCUGAN, CARN, MSRN, EDSR, MDSR, '
                        'SRCNN, FSRCNN, ESPCN, VDSR, DRRN, LapSRN, RDN, DDBPN, ECBSR, SRFBN, MetaSR, RFDN, IMDN, WDSR, '
-                       'DRLN, LIIF, LTE, BSRN, MWCNN, RLFN, TTSR, SRFlow, ClassSR, USRNet, SRNO, FBCNN). '
+                       'DRLN, LIIF, LTE, BSRN, MWCNN, RLFN, TTSR, SRFlow, ClassSR, USRNet, SRNO, FBCNN, PromptIR). '
                        'pip install spandrel to unlock its full architecture registry '
                        '(see spandrel_arch_names() for the exact list).')
     except Exception as e:
@@ -267,6 +268,7 @@ def load_sr_model(model_path: str, arch_hint: str = None, device='cpu', use_extr
     from .archs2 import metasr_arch  # noqa: F401
     from .archs2 import msrn_arch  # noqa: F401
     from .archs2 import mwcnn_arch  # noqa: F401
+    from .archs2 import promptir_arch  # noqa: F401
     from .archs2 import rdn_arch  # noqa: F401
     from .archs2 import realcugan_arch  # noqa: F401
     from .archs2 import rlfn_arch  # noqa: F401
