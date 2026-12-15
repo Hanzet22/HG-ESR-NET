@@ -9,6 +9,32 @@ attribution specifics.
 
 ---
 
+## V1.3.26
+
+**Added**
+- RLFN (Residual Local Feature Network, ECCV 2022 Workshops / AIM,
+  arXiv:2205.05674) in the `archs2/` fallback registry: `rlfn_arch.py`,
+  transcribed from the official Apache-2.0 implementation
+  (bytedance/RLFN, "Copyright 2022 ByteDance", verified against the
+  LICENSE file in December 2026 - completing the roadmap's "partially
+  verified" entry). Covers all three variants the authors released - RLFN
+  (6 RLFB blocks, 52 features), RLFN_S (48 features) and the NTIRE 2022
+  Efficient SR winner RLFN_Prune (4 blocks, separate mid_channels) - all
+  inferred from the checkpoint. Verified bitwise-identical to the official
+  code on CPU for all three variants (max abs diff 0.0).
+- `tests/test_rlfn_arch.py` - 19 regression tests: registry round trip,
+  detect confidence for all three variants, RFDB/RFDN cross-rejection in
+  both directions, wrapped checkpoints, hyperparameter + scale inference,
+  official LeakyReLU(0.05) slope, ESA dead-relu fidelity.
+
+**Changed**
+- README x3, `universal_loader.py` docstring + fallback log message, and
+  `test_universal_loader.py` registry check now list RLFN; ATTRIBUTIONS.md
+  gains the RLFN row and the roadmap entry moves from "partially verified /
+  later" to shipped (V1.3.26).
+
+---
+
 ## V1.3.25
 
 **Added**
