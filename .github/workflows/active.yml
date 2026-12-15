@@ -1,0 +1,138 @@
+name: HG-ESR-NET Active Analyzer
+
+on:
+  push:
+    branches:
+      - main
+      - master
+      - 'feat/**'
+  pull_request:
+    branches:
+      - main
+      - master
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  analyze:
+    name: Deep Analysis
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Trigger Cloudflare Worker Analysis
+        id: analyze
+        run: |
+          echo "::group::Analysis Request"
+          echo "Branch: ${{ github.ref_name }}"
+          echo "Commit: ${{ github.sha }}"
+          echo "Actor: ${{ github.actor }}"
+          echo "::endgroup::"
+
+          RESPONSE=$(curl -s -w "\n%{http_code}"             -X POST             -H "Content-Type: application/json"             -H "x-github-event: push"             -d "{
+              \"ref\": \"refs/heads/${{ github.ref_name }}\",
+              \"after\": \"${{ github.sha }}\",
+              \"repository\": {
+                \"full_name\": \"${{ github.repository }}\"
+              },
+              \"pusher\": {
+                \"name\": \"${{ github.actor }}\"
+              }
+            }"             "${{ secrets.ANALYZER_WORKER_URL || 'https://hg-analyzer-active.farhanzet4.workers.dev/webhook' }}")
+
+          HTTP_CODE=$(echo "$RESPONSE" | tail -n 1)
+          BODY=$(echo "$RESPONSE" | sed '$d')
+
+          echo "::group::Worker Response (HTTP $HTTP_CODE)"
+          echo "$BODY" | jq .
+          echo "::endgroup::"
+
+          echo "$BODY" > analysis-result.json
+          echo "http_code=$HTTP_CODE" >> "$GITHUB_OUTPUT"
+
+          if [ "$HTTP_CODE" != "200" ]; then
+            echo "::error::Analysis worker returned HTTP $HTTP_CODE"
+            exit 1
+          fi
+
+      - name: Parse Analysis Summary
+        if: success()
+        run: |
+          echo "### HG-ESR-NET Active Analysis Result" >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+
+          REPO=$(jq -r '.repo // "N/A"' analysis-result.json)
+          BRANCH=$(jq -r '.branch // "N/A"' analysis-result.json)
+          AT=$(jq -r '.analyzed_at // "N/A"' analysis-result.json)
+
+          CODE_QUALITY=$(jq -r '.summary.code_quality // "N/A"' analysis-result.json)
+          DOCS=$(jq -r '.summary.documentation // "N/A"' analysis-result.json)
+          ARCH=$(jq -r '.summary.architecture // "N/A"' analysis-result.json)
+          ARCH_DIV=$(jq -r '.summary.arch_diversity // "N/A"' analysis-result.json)
+          TESTS=$(jq -r '.summary.test_coverage // "N/A"' analysis-result.json)
+          MATURITY=$(jq -r '.summary.maturity // "N/A"' analysis-result.json)
+          HAS_LOADER=$(jq -r '.summary.has_universal_loader // "N/A"' analysis-result.json)
+
+          TOTAL=$(jq -r '.structure.totalFiles // "N/A"' analysis-result.json)
+          PY=$(jq -r '.structure.pythonFiles // "N/A"' analysis-result.json)
+          ARCH_FILES=$(jq -r '.structure.archRelated // "N/A"' analysis-result.json)
+          TEST_FILES=$(jq -r '.structure.testFiles // "N/A"' analysis-result.json)
+
+          echo "**Repository:** $REPO" >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "**Branch:** $BRANCH" >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "**Analyzed At:** $AT" >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+
+          echo "#### Clef AI Scores" >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "| Metric | Score / Value |" >> "$GITHUB_STEP_SUMMARY"
+          echo "|--------|---------------|" >> "$GITHUB_STEP_SUMMARY"
+          echo "| Code Quality | $CODE_QUALITY / 4 |" >> "$GITHUB_STEP_SUMMARY"
+          echo "| Documentation | $DOCS / 4 |" >> "$GITHUB_STEP_SUMMARY"
+          echo "| Architecture Design | $ARCH / 4 |" >> "$GITHUB_STEP_SUMMARY"
+          echo "| Arch Diversity | $ARCH_DIV / 4 |" >> "$GITHUB_STEP_SUMMARY"
+          echo "| Test Coverage | $TESTS |" >> "$GITHUB_STEP_SUMMARY"
+          echo "| Project Maturity | $MATURITY |" >> "$GITHUB_STEP_SUMMARY"
+          echo "| Has Universal Loader | $HAS_LOADER |" >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+
+          echo "#### Repository Structure" >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "| Metric | Count |" >> "$GITHUB_STEP_SUMMARY"
+          echo "|--------|-------|" >> "$GITHUB_STEP_SUMMARY"
+          echo "| Total Files | $TOTAL |" >> "$GITHUB_STEP_SUMMARY"
+          echo "| Python Files | $PY |" >> "$GITHUB_STEP_SUMMARY"
+          echo "| Arch-Related Files | $ARCH_FILES |" >> "$GITHUB_STEP_SUMMARY"
+          echo "| Test Files | $TEST_FILES |" >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+
+          # Deep analysis summary (first 500 chars)
+          SUMMARY=$(jq -r '.deep_analysis.summary // "N/A"' analysis-result.json | head -c 500)
+          echo "#### Deep Analysis Summary" >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "> $SUMMARY" >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "Download full result from artifact below." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload Analysis Artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: analysis-result-${{ github.sha }}
+          path: analysis-result.json
+          retention-days: 30
+
+      - name: Report Failure
+        if: failure()
+        run: |
+          echo "### Analysis Failed" >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "Worker URL may be unreachable or returned non-200 status." >> "$GITHUB_STEP_SUMMARY"
+          echo "Check the Actions logs for details." >> "$GITHUB_STEP_SUMMARY"
