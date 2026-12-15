@@ -13,7 +13,7 @@
 
 [![License](https://img.shields.io/github/license/Hanzet22/HG-ESR-NET.svg)](LICENSE)
 [![Python](https://img.shields.io/badge/python-3.10%20%7C%203.11%20%7C%203.12%20%7C%203.13%20%7C%203.14-blue.svg)](#-dependencies-and-installation)
-[![Version](https://img.shields.io/badge/version-1.3.25-orange.svg)](VERSION.md)
+[![Version](https://img.shields.io/badge/version-1.3.26-orange.svg)](VERSION.md)
 [![Open issue](https://img.shields.io/github/issues/Hanzet22/HG-ESR-NET)](https://github.com/Hanzet22/HG-ESR-NET/issues)
 [![Closed issue](https://img.shields.io/github/issues-closed/Hanzet22/HG-ESR-NET)](https://github.com/Hanzet22/HG-ESR-NET/issues)
 
@@ -67,7 +67,7 @@ Architecture and scale are auto-detected - no config, no arch code.
 
 | Feature | What you get |
 |---|---|
-| **Universal model loader** | Hybrid detection: [Spandrel](https://github.com/chaiNNer-org/spandrel) first (42 architectures, 52 with `spandrel_extra_arches`, hyperparameters inferred from the raw state_dict), then a hand-written `archs2/` registry (RRDBNet, SRVGGCompact, RealCUGAN 2x/3x/4x, CARN, MSRN, EDSR, MDSR, SRCNN, FSRCNN, ESPCN, VDSR, DRRN, LapSRN, RDN, DDBPN, ECBSR, SRFBN, MetaSR, RFDN, IMDN, WDSR, DRLN, LIIF, LTE, BSRN, MWCNN) for anything Spandrel doesn't recognize - LIIF/LTE add arbitrary-scale (continuous magnification) support |
+| **Universal model loader** | Hybrid detection: [Spandrel](https://github.com/chaiNNer-org/spandrel) first (42 architectures, 52 with `spandrel_extra_arches`, hyperparameters inferred from the raw state_dict), then a hand-written `archs2/` registry (RRDBNet, SRVGGCompact, RealCUGAN 2x/3x/4x, CARN, MSRN, EDSR, MDSR, SRCNN, FSRCNN, ESPCN, VDSR, DRRN, LapSRN, RDN, DDBPN, ECBSR, SRFBN, MetaSR, RFDN, IMDN, WDSR, DRLN, LIIF, LTE, BSRN, MWCNN, RLFN) for anything Spandrel doesn't recognize - LIIF/LTE add arbitrary-scale (continuous magnification) support |
 | **Any checkpoint, directly** | `--model_path` + optional `--arch` hint - no more hand-editing the inference script to add a new `nn.Module` per model |
 | **Model from a link** | `--model_url` / `--dfl` - Google Drive, HuggingFace, CivitAI, GitHub/GitLab, OneDrive/SharePoint, and MediaFire share links auto-converted to direct downloads, cached under `weights/from_url/` |
 | **4 checkpoint formats** | `.pth` / `.safetensors` / `.onnx` / `.ckpt` out of the box; ONNX runs through a separate, honest ONNXRuntime path (`load_onnx_model()`) instead of being forced through the PyTorch detector |
@@ -200,7 +200,7 @@ with `cog push r8.im/<your-user>/hg-esr-net`.
 | Source | Architectures |
 |---|---|
 | **Spandrel** (automatic, no config) | 42 out of the box, 52 with `spandrel_extra_arches` - ESRGAN/RRDBNet, SRVGGCompact, SPAN, OmniSR, SAFMN, HAT, DAT, SwinIR, Swin2SR, SRFormer, RGT, DRCT, ATD, RealCUGAN (2x/2x_fast/3x/4x), PLKSR/RealPLKSR, RestoreFormer, RetinexFormer, SCUNet, GRL, DITN, SeemoRe, MoSR, MoESR, DCTLSA, and more |
-| **`archs2/` fallback** (hand-written, used only if Spandrel doesn't recognize a checkpoint) | RRDBNet, SRVGGCompact, RealCUGAN 2x/3x/4x, CARN (MIT, ECCV 2018), MSRN (MIT, ECCV 2018), EDSR and MDSR (MIT, CVPRW 2017), SRCNN, FSRCNN, ESPCN (Apache-2.0), VDSR, RDN, DDBPN (MIT), LapSRN (Apache-2.0), DRRN, ECBSR, SRFBN, RFDN, IMDN, WDSR, DRLN (MIT), MetaSR (Apache-2.0), LIIF and LTE (BSD-3-Clause, arbitrary-scale), BSRN (MIT, ECCV 2022 AIM), MWCNN (no license - NON-COMMERCIAL, CVPRW 2018 wavelet) |
+| **`archs2/` fallback** (hand-written, used only if Spandrel doesn't recognize a checkpoint) | RRDBNet, SRVGGCompact, RealCUGAN 2x/3x/4x, CARN (MIT, ECCV 2018), MSRN (MIT, ECCV 2018), EDSR and MDSR (MIT, CVPRW 2017), SRCNN, FSRCNN, ESPCN (Apache-2.0), VDSR, RDN, DDBPN (MIT), LapSRN (Apache-2.0), DRRN, ECBSR, SRFBN, RFDN, IMDN, WDSR, DRLN (MIT), MetaSR (Apache-2.0), LIIF and LTE (BSD-3-Clause, arbitrary-scale), BSRN (MIT, ECCV 2022 AIM), MWCNN (no license - NON-COMMERCIAL, CVPRW 2018 wavelet), RLFN (Apache-2.0, ECCV 2022 AIM) |
 
 `python inference_realesrgan.py --list_archs` prints the complete,
 always-current list straight from the installed registries.
