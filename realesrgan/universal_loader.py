@@ -23,9 +23,12 @@ Load order (hybrid, mirrors the --arch hybrid mode in archs2/registry.py):
        something only our own registry knows about, fall back to the
        hand-written archs2/ registry (RRDBNet, SRVGGCompact, RealCUGAN 2x,
        CARN, MSRN, EDSR, MDSR, SRCNN, FSRCNN, ESPCN, VDSR, DRRN, LapSRN, RDN,
-       DDBPN, ECBSR, SRFBN, MetaSR, RFDN, IMDN, WDSR, DRLN, LIIF, LTE, BSRN, MWCNN, RLFN - kept as a
-       safety net, not the primary path anymore; LIIF/LTE add arbitrary-scale
-       (continuous magnification) inference to the fallback).
+       DDBPN, ECBSR, SRFBN, MetaSR, RFDN, IMDN, WDSR, DRLN, LIIF, LTE, BSRN,
+       MWCNN, RLFN, TTSR, SRFlow - kept as a safety net, not the primary
+       path anymore; LIIF/LTE add arbitrary-scale (continuous magnification)
+       inference to the fallback, TTSR adds reference-based texture
+       transformer inference and SRFlow adds stochastic normalizing-flow
+       sampling with mean/std uncertainty maps - NON-COMMERCIAL).
     4. If neither recognizes it, raise a clear combined error.
 
 ONNX note: spandrel and archs2/ both work on PyTorch state_dicts. .onnx
@@ -231,7 +234,7 @@ def load_sr_model(model_path: str, arch_hint: str = None, device='cpu', use_extr
         logger.warning('[universal_loader] spandrel is not installed - falling back to the '
                        'built-in archs2/ registry only (RRDBNet, SRVGGCompact, RealCUGAN, CARN, MSRN, EDSR, MDSR, '
                        'SRCNN, FSRCNN, ESPCN, VDSR, DRRN, LapSRN, RDN, DDBPN, ECBSR, SRFBN, MetaSR, RFDN, IMDN, WDSR, '
-                       'DRLN, LIIF, LTE, BSRN, MWCNN, RLFN). '
+                       'DRLN, LIIF, LTE, BSRN, MWCNN, RLFN, TTSR, SRFlow). '
                        'pip install spandrel to unlock its full architecture registry '
                        '(see spandrel_arch_names() for the exact list).')
     except Exception as e:
@@ -264,8 +267,10 @@ def load_sr_model(model_path: str, arch_hint: str = None, device='cpu', use_extr
     from .archs2 import rfdn_arch  # noqa: F401
     from .archs2 import rrdbnet_arch  # noqa: F401
     from .archs2 import srcnn_arch  # noqa: F401
+    from .archs2 import srflow_arch  # noqa: F401
     from .archs2 import srfbn_arch  # noqa: F401
     from .archs2 import srvgg_arch  # noqa: F401
+    from .archs2 import ttsr_arch  # noqa: F401
     from .archs2 import vdsr_arch  # noqa: F401
     from .archs2 import wdsr_arch  # noqa: F401
     from .archs2.registry import ARCH2_REGISTRY, AmbiguousArchError, UnknownArchError

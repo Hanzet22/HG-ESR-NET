@@ -73,8 +73,10 @@ def check_registry():
         from realesrgan.archs2 import rfdn_arch  # noqa: F401
         from realesrgan.archs2 import rrdbnet_arch  # noqa: F401
         from realesrgan.archs2 import srcnn_arch  # noqa: F401
+        from realesrgan.archs2 import srflow_arch  # noqa: F401
         from realesrgan.archs2 import srfbn_arch  # noqa: F401
         from realesrgan.archs2 import srvgg_arch  # noqa: F401
+        from realesrgan.archs2 import ttsr_arch  # noqa: F401
         from realesrgan.archs2 import vdsr_arch  # noqa: F401
         from realesrgan.archs2 import wdsr_arch  # noqa: F401
         from realesrgan.archs2.registry import ARCH2_REGISTRY
