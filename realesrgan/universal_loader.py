@@ -37,7 +37,9 @@ Load order (hybrid, mirrors the --arch hybrid mode in archs2/registry.py):
        restoration (NON-COMMERCIAL), AirNet all-in-one degradation-guided
        restoration (NON-COMMERCIAL), ZSSR zero-shot deep-internal-learning SR
        (per-image training, NON-COMMERCIAL), ISTA-Net deep unfolding for CS
-       reconstruction (NON-COMMERCIAL), DFCAN microscopy SR (MIT) and the
+       reconstruction (NON-COMMERCIAL), DFCAN microscopy SR (MIT), the waifu2x
+       anime family upconv_7 / vgg_7 / upcunet / cunet (MIT, the author's own
+       nunif PyTorch port) and the
        model-free AMD FSR 1 (EASU + RCAS, MIT) real-time game-upscaling
        algorithm - the only archs2 entry with no weights at all, selected
        explicitly via --arch fsr1.
@@ -246,7 +248,7 @@ def load_sr_model(model_path: str, arch_hint: str = None, device='cpu', use_extr
         logger.warning('[universal_loader] spandrel is not installed - falling back to the '
                        'built-in archs2/ registry only (RRDBNet, SRVGGCompact, RealCUGAN, CARN, MSRN, EDSR, MDSR, '
                        'SRCNN, FSRCNN, ESPCN, VDSR, DRRN, LapSRN, RDN, DDBPN, ECBSR, SRFBN, MetaSR, RFDN, IMDN, WDSR, '
-                       'DRLN, LIIF, LTE, BSRN, MWCNN, RLFN, TTSR, SRFlow, ClassSR, USRNet, SRNO, FBCNN, PromptIR, AirNet, ZSSR, ISTANet, DFCAN, FSR1). '
+                       'DRLN, LIIF, LTE, BSRN, MWCNN, RLFN, TTSR, SRFlow, ClassSR, USRNet, SRNO, FBCNN, PromptIR, AirNet, ZSSR, ISTANet, DFCAN, waifu2x (upconv_7/vgg_7/upcunet/cunet), FSR1). '
                        'pip install spandrel to unlock its full architecture registry '
                        '(see spandrel_arch_names() for the exact list).')
     except Exception as e:
@@ -293,6 +295,7 @@ def load_sr_model(model_path: str, arch_hint: str = None, device='cpu', use_extr
     from .archs2 import ttsr_arch  # noqa: F401
     from .archs2 import usrnet_arch  # noqa: F401
     from .archs2 import vdsr_arch  # noqa: F401
+    from .archs2 import waifu2x_arch  # noqa: F401
     from .archs2 import wdsr_arch  # noqa: F401
     from .archs2 import zssr_arch  # noqa: F401
     from .archs2.registry import ARCH2_REGISTRY, AmbiguousArchError, UnknownArchError
