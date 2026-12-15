@@ -24,11 +24,15 @@ Load order (hybrid, mirrors the --arch hybrid mode in archs2/registry.py):
        hand-written archs2/ registry (RRDBNet, SRVGGCompact, RealCUGAN 2x,
        CARN, MSRN, EDSR, MDSR, SRCNN, FSRCNN, ESPCN, VDSR, DRRN, LapSRN, RDN,
        DDBPN, ECBSR, SRFBN, MetaSR, RFDN, IMDN, WDSR, DRLN, LIIF, LTE, BSRN,
-       MWCNN, RLFN, TTSR, SRFlow - kept as a safety net, not the primary
-       path anymore; LIIF/LTE add arbitrary-scale (continuous magnification)
-       inference to the fallback, TTSR adds reference-based texture
-       transformer inference and SRFlow adds stochastic normalizing-flow
-       sampling with mean/std uncertainty maps - NON-COMMERCIAL).
+       MWCNN, RLFN, TTSR, SRFlow, ClassSR, USRNet, SRNO, FBCNN - kept as a
+       safety net, not the primary path anymore; LIIF/LTE/SRNO add
+       arbitrary-scale (continuous magnification) inference, TTSR adds
+       reference-based texture transformer inference, SRFlow adds stochastic
+       normalizing-flow sampling with mean/std uncertainty maps
+       (NON-COMMERCIAL), ClassSR adds per-tile class routing across three
+       RCAN widths (NON-COMMERCIAL), USRNet adds non-blind deep-unfolding
+       inference (kernel + noise aware) and FBCNN adds blind JPEG artifact
+       removal with a predicted quality factor).
     4. If neither recognizes it, raise a clear combined error.
 
 ONNX note: spandrel and archs2/ both work on PyTorch state_dicts. .onnx
@@ -234,7 +238,7 @@ def load_sr_model(model_path: str, arch_hint: str = None, device='cpu', use_extr
         logger.warning('[universal_loader] spandrel is not installed - falling back to the '
                        'built-in archs2/ registry only (RRDBNet, SRVGGCompact, RealCUGAN, CARN, MSRN, EDSR, MDSR, '
                        'SRCNN, FSRCNN, ESPCN, VDSR, DRRN, LapSRN, RDN, DDBPN, ECBSR, SRFBN, MetaSR, RFDN, IMDN, WDSR, '
-                       'DRLN, LIIF, LTE, BSRN, MWCNN, RLFN, TTSR, SRFlow). '
+                       'DRLN, LIIF, LTE, BSRN, MWCNN, RLFN, TTSR, SRFlow, ClassSR, USRNet, SRNO, FBCNN). '
                        'pip install spandrel to unlock its full architecture registry '
                        '(see spandrel_arch_names() for the exact list).')
     except Exception as e:
@@ -245,12 +249,14 @@ def load_sr_model(model_path: str, arch_hint: str = None, device='cpu', use_extr
     # ensure fallback archs are registered (import triggers their
     # ARCH2_REGISTRY.register(...) calls at module load time)
     from .archs2 import carn_arch  # noqa: F401
+    from .archs2 import classsr_arch  # noqa: F401
     from .archs2 import ddbpn_arch  # noqa: F401
     from .archs2 import drln_arch  # noqa: F401
     from .archs2 import drrn_arch  # noqa: F401
     from .archs2 import ecbsr_arch  # noqa: F401
     from .archs2 import edsr_arch  # noqa: F401
     from .archs2 import espcn_arch  # noqa: F401
+    from .archs2 import fbcnn_arch  # noqa: F401
     from .archs2 import fsrcnn_arch  # noqa: F401
     from .archs2 import imdn_arch  # noqa: F401
     from .archs2 import lapsrn_arch  # noqa: F401
@@ -269,8 +275,10 @@ def load_sr_model(model_path: str, arch_hint: str = None, device='cpu', use_extr
     from .archs2 import srcnn_arch  # noqa: F401
     from .archs2 import srflow_arch  # noqa: F401
     from .archs2 import srfbn_arch  # noqa: F401
+    from .archs2 import srno_arch  # noqa: F401
     from .archs2 import srvgg_arch  # noqa: F401
     from .archs2 import ttsr_arch  # noqa: F401
+    from .archs2 import usrnet_arch  # noqa: F401
     from .archs2 import vdsr_arch  # noqa: F401
     from .archs2 import wdsr_arch  # noqa: F401
     from .archs2.registry import ARCH2_REGISTRY, AmbiguousArchError, UnknownArchError

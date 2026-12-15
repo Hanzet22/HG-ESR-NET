@@ -52,12 +52,14 @@ def check_registry():
     try:
         from realesrgan.archs2 import bsrn_arch  # noqa: F401
         from realesrgan.archs2 import carn_arch  # noqa: F401
+        from realesrgan.archs2 import classsr_arch  # noqa: F401
         from realesrgan.archs2 import ddbpn_arch  # noqa: F401
         from realesrgan.archs2 import drln_arch  # noqa: F401
         from realesrgan.archs2 import drrn_arch  # noqa: F401
         from realesrgan.archs2 import ecbsr_arch  # noqa: F401
         from realesrgan.archs2 import edsr_arch  # noqa: F401
         from realesrgan.archs2 import espcn_arch  # noqa: F401
+        from realesrgan.archs2 import fbcnn_arch  # noqa: F401
         from realesrgan.archs2 import fsrcnn_arch  # noqa: F401
         from realesrgan.archs2 import imdn_arch  # noqa: F401
         from realesrgan.archs2 import lapsrn_arch  # noqa: F401
@@ -75,8 +77,10 @@ def check_registry():
         from realesrgan.archs2 import srcnn_arch  # noqa: F401
         from realesrgan.archs2 import srflow_arch  # noqa: F401
         from realesrgan.archs2 import srfbn_arch  # noqa: F401
+        from realesrgan.archs2 import srno_arch  # noqa: F401
         from realesrgan.archs2 import srvgg_arch  # noqa: F401
         from realesrgan.archs2 import ttsr_arch  # noqa: F401
+        from realesrgan.archs2 import usrnet_arch  # noqa: F401
         from realesrgan.archs2 import vdsr_arch  # noqa: F401
         from realesrgan.archs2 import wdsr_arch  # noqa: F401
         from realesrgan.archs2.registry import ARCH2_REGISTRY
