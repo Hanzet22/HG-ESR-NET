@@ -24,7 +24,7 @@ Load order (hybrid, mirrors the --arch hybrid mode in archs2/registry.py):
        hand-written archs2/ registry (RRDBNet, SRVGGCompact, RealCUGAN 2x,
        CARN, MSRN, EDSR, MDSR, SRCNN, FSRCNN, ESPCN, VDSR, DRRN, LapSRN, RDN,
        DDBPN, ECBSR, SRFBN, MetaSR, RFDN, IMDN, WDSR, DRLN, LIIF, LTE, BSRN,
-       MWCNN, RLFN, TTSR, SRFlow, ClassSR, USRNet, SRNO, FBCNN, PromptIR - kept as a
+       MWCNN, RLFN, TTSR, SRFlow, ClassSR, USRNet, SRNO, FBCNN, PromptIR, AirNet - kept as a
        safety net, not the primary path anymore; LIIF/LTE/SRNO add
        arbitrary-scale (continuous magnification) inference, TTSR adds
        reference-based texture transformer inference, SRFlow adds stochastic
@@ -32,7 +32,8 @@ Load order (hybrid, mirrors the --arch hybrid mode in archs2/registry.py):
        (NON-COMMERCIAL), ClassSR adds per-tile class routing across three
        RCAN widths (NON-COMMERCIAL), USRNet adds non-blind deep-unfolding
        inference (kernel + noise aware) and FBCNN adds blind JPEG artifact
-       removal with a predicted quality factor, and PromptIR all-in-one prompt
+       removal with a predicted quality factor, PromptIR all-in-one prompt
+       restoration (NON-COMMERCIAL) and AirNet all-in-one degradation-guided
        restoration (NON-COMMERCIAL).
     4. If neither recognizes it, raise a clear combined error.
 
@@ -239,7 +240,7 @@ def load_sr_model(model_path: str, arch_hint: str = None, device='cpu', use_extr
         logger.warning('[universal_loader] spandrel is not installed - falling back to the '
                        'built-in archs2/ registry only (RRDBNet, SRVGGCompact, RealCUGAN, CARN, MSRN, EDSR, MDSR, '
                        'SRCNN, FSRCNN, ESPCN, VDSR, DRRN, LapSRN, RDN, DDBPN, ECBSR, SRFBN, MetaSR, RFDN, IMDN, WDSR, '
-                       'DRLN, LIIF, LTE, BSRN, MWCNN, RLFN, TTSR, SRFlow, ClassSR, USRNet, SRNO, FBCNN, PromptIR). '
+                       'DRLN, LIIF, LTE, BSRN, MWCNN, RLFN, TTSR, SRFlow, ClassSR, USRNet, SRNO, FBCNN, PromptIR, AirNet). '
                        'pip install spandrel to unlock its full architecture registry '
                        '(see spandrel_arch_names() for the exact list).')
     except Exception as e:
@@ -249,6 +250,7 @@ def load_sr_model(model_path: str, arch_hint: str = None, device='cpu', use_extr
     # --- Fallback: archs2/ hand-written registry ---
     # ensure fallback archs are registered (import triggers their
     # ARCH2_REGISTRY.register(...) calls at module load time)
+    from .archs2 import airnet_arch  # noqa: F401
     from .archs2 import carn_arch  # noqa: F401
     from .archs2 import classsr_arch  # noqa: F401
     from .archs2 import ddbpn_arch  # noqa: F401
