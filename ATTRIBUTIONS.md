@@ -29,7 +29,7 @@ it stands entirely on the work of the projects and people below.
 | [Spandrel](https://github.com/chaiNNer-org/spandrel) | Primary architecture-detection / loading engine | MIT |
 | [spandrel_extra_arches](https://pypi.org/project/spandrel-extra-arches/) | Optional extra architectures (opt-in install) | MIT package; bundled arch code restrictive |
 | [OpenModelDB](https://openmodeldb.info) | Optional checkpoint browse/download utility | community project |
-| `realesrgan/archs2/` | 22 hand-transcribed fallback architectures (incl. the arbitrary-scale LIIF/LTE pair and the wavelet MWCNN) | MIT / Apache-2.0 / BSD-3-Clause per architecture; MWCNN has no license (NON-COMMERCIAL) - see table below |
+| `realesrgan/archs2/` | 23 hand-transcribed fallback architectures (incl. the arbitrary-scale LIIF/LTE pair, the wavelet MWCNN and the efficient RLFN) | MIT / Apache-2.0 / BSD-3-Clause per architecture; MWCNN has no license (NON-COMMERCIAL) - see table below |
 | Demo media in `inputs/` / `assets/showcase/` | Maintainer's own originals, 3 external images credited below | see [Demo images](#demo-images--derived-media) |
 
 ## Original project
@@ -168,6 +168,7 @@ strict key matching.
 | WDSR | Jiahui Yu, Yuhang He, Oscal T.-C. Chen - "Wide Activation for Efficient and Accurate Image Super-Resolution" (ECCV 2018) | https://github.com/ychfan/wdsr (`models/wdsr.py`) | MIT (NTIRE18 repo unlicensed) | `wdsr_arch.py` | weight-normalized convolutions; `weight_norm` is re-applied at build time so the weight_g/weight_v decomposition loads strictly |
 | DRLN | Saeed Anwar, Nick Barnes - "DRLN: Densely Residual Learning for Image Super-Resolution" (2019) | https://github.com/saeed-anwar/DRLN (`TestCode/code/model/drln.py` + `ops.py`) | MIT | `drln_arch.py` | reuses the CARN helpers whose layouts are identical; the dilation-based channel-attention convolutions are declared locally |
 | MWCNN | Pengju Liu, Hongzhi Zhang, Kai Zhang, Liang Lin, Wangmeng Zuo - "Multi-Level Wavelet-CNN for Image Restoration" (CVPR 2018 Workshops) | https://github.com/lpj0/MWCNN (MatConvNet, `Demo_SISR.m`) + https://github.com/lpj0/MWCNN_PyTorch (`model/mw.py` - class "BSR" - + `model/common.py` DWT/IWT/BBlock) | **No LICENSE in either official repo - all rights reserved (NON-COMMERCIAL, owner-approved transcription)** | `mwcnn_arch.py` | VDSR-style pre-upsample (bicubic-upscaled input at target resolution), scale-agnostic; official F160 models restore the grayscale Y channel, community F64/RGB variants covered via inference. 24-conv wavelet U-Net with Haar DWT/IWT (even H/W required). Official `iwt_init` hardcodes `.cuda()` - transcribed to allocate on the input device. Verified bitwise-identical to the official PyTorch code on CPU (max abs diff 0.0) |
+| RLFN | Jie Liu, Jie Tang, Gangshan Wu - "Residual Local Feature Network for Efficient Super-Resolution" (ECCV 2022 Workshops / AIM, arXiv:2205.05674) | https://github.com/bytedance/RLFN (`model/rlfn.py` + `rlfn_s.py` + `rlfn_ntire.py` + `model/block.py`) | Apache-2.0 - "Copyright 2022 ByteDance" | `rlfn_arch.py` | Covers all three released variants: RLFN (6 RLFB blocks, 52 features), RLFN_S (48) and the NTIRE 2022 Efficient SR winner RLFN_Prune (4 blocks, separate mid_channels) - all sizes inferred from the checkpoint. Official ESA drops conv_max/conv3_ and its declared relu module is never called (parameter-less dead module kept for fidelity). Prefix layout (conv_1/block_i/conv_2) does not collide with the RFDN entry; detect() additionally rejects RFDB-style c4_r/c1_d keys both ways. Verified bitwise-identical to the official code on CPU (max abs diff 0.0) |
 
 ## Model-type licensing research (staged roadmap)
 
@@ -207,7 +208,7 @@ implements this:
 | GPEN (face) | https://github.com/yangxy/GPEN | **No LICENSE file** found (checked Dec 2026) | Verified absent | later - flagged |
 | waifu2x (anime) | https://github.com/nagadomi/waifu2x | **MIT** - author confirms it covers the weights in `models/` (issue #478) | Verified (LICENSE + issue) | later |
 | Anime4K (anime, real-time) | https://github.com/bloc97/Anime4K | **MIT** | Verified (LICENSE) | later (shader-based, separate path) |
-| RLFN (efficient) | https://github.com/bytedance/RLFN | LICENSE file present; content not yet reviewed | Partially verified | later |
+| RLFN (efficient) | https://github.com/bytedance/RLFN | **Apache-2.0** - "Copyright 2022 ByteDance" (file headers) | Verified (LICENSE, December 2026) | V1.3.26 - shipped |
 | BSRN (efficient) | https://github.com/xiaom233/BSRN | **MIT** - "Copyright (c) 2022 Hoven Li" | Verified (LICENSE, December 2026) | V1.3.24 - shipped |
 | LatticeNet (efficient) | https://github.com/ymff0592/super-resolution (community impl) | No LICENSE visible | Unverified | later - flagged |
 | SRFlow (normalizing flow) | https://github.com/andreas128/SRFlow | License not yet reviewed | Unverified | later |
@@ -229,7 +230,7 @@ Written specifically for this fork, not derived from the projects above:
 - `realesrgan/universal_loader.py` - the hybrid loader that tries Spandrel
   first, falls back to `archs2/`, and adds a separate ONNXRuntime path.
 - `realesrgan/archs2/` - the hand-written fallback registry (RRDBNet,
-  SRVGGCompact, RealCUGAN 2x/3x/4x, plus the 23 transcriptions in the
+  SRVGGCompact, RealCUGAN 2x/3x/4x, plus the 24 transcriptions in the
   [table above](#fallback-architectures-implemented-in-this-fork-archs2))
   used only when Spandrel cannot recognize a checkpoint. Layer definitions
   here follow the reference implementations in BasicSR / the official
@@ -288,6 +289,7 @@ This fork mixes code and dependencies under **different licenses**:
 | `liif_arch.py`, `lte_arch.py` | BSD-3-Clause | transcribed from yinboc/liif and jaewon-lee-b/lte |
 | `bsrn_arch.py` | MIT | transcribed from xiaom233/BSRN ("Copyright (c) 2022 Hoven Li"; covers BSRN x2/x3/x4 and the BSRN-S RFDNFINALB5 variant) |
 | `mwcnn_arch.py` | None (all rights reserved) | transcribed from the author's official lpj0/MWCNN_PyTorch - **NON-COMMERCIAL**: no LICENSE file exists in either official repo (lpj0/MWCNN, lpj0/MWCNN_PyTorch, both checked December 2026); do not use MWCNN arch code or checkpoints commercially without clearing it with the author (contact per the official README: lpj008@126.com) |
+| `rlfn_arch.py` | Apache-2.0 | transcribed from bytedance/RLFN ("Copyright 2022 ByteDance"; covers RLFN, RLFN_S and the NTIRE 2022 RLFN_Prune variant) |
 | `drrn_arch.py`, `ecbsr_arch.py`, `srfbn_arch.py`, `rfdn_arch.py`, `imdn_arch.py`, `wdsr_arch.py`, `drln_arch.py` | MIT | transcribed from their respective official implementations |
 | spandrel_extra_arches | MIT package; bundled architecture code restrictive / non-commercial | review https://github.com/chaiNNer-org/spandrel/blob/main/libs/spandrel_extra_arches/README.md before using this in anything beyond a personal or non-commercial open-source project - some architectures inside it are not cleared for commercial use |
 
