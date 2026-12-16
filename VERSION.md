@@ -9,6 +9,77 @@ attribution specifics.
 
 ---
 
+## V1.3.28
+
+**Changed**
+- ATTRIBUTIONS.md documentation wave for the remaining Full-Run audit
+  rows: every family now has a re-verified (December 2026) license status
+  plus its recorded source. Newly re-verified this wave: BasicVSR lineage
+  (Apache-2.0, source = MMagic + Pami-VSR), DiffBIR (Apache-2.0 verified
+  verbatim), StableSR (S-Lab 1.0), SUPIR (custom non-commercial),
+  VQFR (Apache-2.0 code, weight license tracked in their issue #41),
+  GPEN (no LICENSE - the author removed the README License section),
+  Anime4K (MIT, shader-based, no .pth state_dict), SOUP-GAN (BSD-3,
+  2.5D multi-slice), MFQEv2.0 (Apache-2.0, repo archived March 2025),
+  Self-Exemplar (no LICENSE, MATLAB), KAN-SR (no official SR code at
+  all), CinCGAN (no official repo, community impls unlicensed),
+  NeRF-SR (no LICENSE, per-scene optimization - not loader-applicable),
+  DLSS 4 / FSR 4 / XeSS (proprietary vendor weights). Shipped members of
+  the audited table remain DPIR / MambaIR / LatticeNet (V1.3.27).
+
+---
+
+## V1.3.27
+
+**Added**
+- DPIR (Plug-and-Play Image Restoration with Deep Denoiser Prior, IEEE
+  TPAMI 2021) in the `archs2/` fallback registry: `dpir_arch.py`,
+  transcribed from the official MIT implementation (cszn/DPIR, "Copyright
+  (c) 2020 Kai Zhang", verified verbatim December 2026). The DRUNet
+  denoiser prior (UNetRes, bias-free, noise-level map concatenated as the
+  extra input channel; released drunet_gray.pth / drunet_color.pth load
+  strict) plus the parameter-free HQS loop with the official cv2 bicubic
+  initialization, get_rho_sigma schedule, closed-form FFT data step
+  (modern complex-torch utils_sisr verbatim), modulo-16 denoiser padding
+  and the optional x8 self-ensemble. sf / kernel / noise level are
+  run-time inputs. Verified bitwise vs the official code on CPU (trunk
+  variants, schedule, data step, full 24-iteration loop with and without
+  x8 - all max abs diff 0.0).
+- MambaIR (ECCV 2024 state space model) in the `archs2/` fallback
+  registry: `mambair_arch.py`, transcribed from the official Apache-2.0
+  implementation (csguoh/MambaIR, LICENSE verified December 2026). The
+  fused CUDA `mamba_ssm` dependency (not importable on CPU) is replaced by
+  a pure-PyTorch transcription of the authors' own `selective_scan_ref`
+  reference - same op sequence, documented deviation. Covers all released
+  head variants (pixelshuffle SR x2/x3/x4, pixelshuffledirect lightweight,
+  restoration '') and both residual connections, all hyperparameters
+  inferred from the checkpoint. Verified bitwise vs the official code
+  driven by its own selective_scan_ref on CPU (all max abs diff 0.0).
+- LatticeNet (ECCV 2020 lightweight) in the `archs2/` fallback registry:
+  `latticenet_arch.py`. The paper authors never released code; the only
+  public PyTorch implementation (ymff0592/super-resolution) carries **no
+  LICENSE file** (verified absent, 404, December 2026) - implemented with
+  the NON-COMMERCIAL treatment and the source recorded in
+  ATTRIBUTIONS.md per the no-license policy. Lattice Blocks with the CC
+  mean+std attention and the backward TDM fusion; x2/x3/x4 scales
+  inferred from the checkpoint. Verified bitwise vs the reference
+  implementation on CPU (max abs diff 0.0).
+- `tests/test_dpir_arch.py` (26 tests), `tests/test_mambair_arch.py`
+  (18 tests) and `tests/test_latticenet_arch.py` (17 tests): registry
+  round trips, detect confidence/rejection matrices, hyperparameter
+  inference, official-quirk fidelity (CC unbiased std, LeakyReLU(0.05),
+  x8 augment table, HQS schedule, SS2D manual-recurrence check).
+
+**Changed**
+- ATTRIBUTIONS.md: fallback-table rows for DPIR / MambaIR / LatticeNet;
+  roadmap entries moved to shipped (DPIR, MambaIR) and verified-absent +
+  NON-COMMERCIAL shipped (LatticeNet, source recorded despite no
+  detectable license); licensing-note rows for the three new files;
+  at-a-glance count 40 -> 43. README x3: version badge 1.3.27 + fallback
+  registry lists extended.
+
+---
+
 ## V1.3.26
 
 **Added**
