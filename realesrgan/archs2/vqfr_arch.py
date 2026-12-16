@@ -682,6 +682,7 @@ class VQGANDecoderV1(nn.Module):
         dec_res = {}
 
         x = quant_res_dict['Level_%d' % 2**self.log_size]  # set quant final as the begin of decoder
+
         for scale in range(self.log_size, -1, -1):
             x = self.pre_upsample_dict['Level_%d' % 2**scale](x)
             x = self.decoder_dict['Level_%d' % 2**scale](x)
