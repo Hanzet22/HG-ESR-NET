@@ -39,7 +39,8 @@ Load order (hybrid, mirrors the --arch hybrid mode in archs2/registry.py):
        (per-image training, NON-COMMERCIAL), ISTA-Net deep unfolding for CS
        reconstruction (NON-COMMERCIAL), DFCAN microscopy SR (MIT), the waifu2x
        anime family upconv_7 / vgg_7 / upcunet / cunet (MIT, the author's own
-       nunif PyTorch port) and the
+       nunif PyTorch port), DPIR plug-and-play denoiser-prior SISR (MIT, the
+       HQS loop around the DRUNet denoiser) and the
        model-free AMD FSR 1 (EASU + RCAS, MIT) real-time game-upscaling
        algorithm - the only archs2 entry with no weights at all, selected
        explicitly via --arch fsr1.
@@ -248,7 +249,7 @@ def load_sr_model(model_path: str, arch_hint: str = None, device='cpu', use_extr
         logger.warning('[universal_loader] spandrel is not installed - falling back to the '
                        'built-in archs2/ registry only (RRDBNet, SRVGGCompact, RealCUGAN, CARN, MSRN, EDSR, MDSR, '
                        'SRCNN, FSRCNN, ESPCN, VDSR, DRRN, LapSRN, RDN, DDBPN, ECBSR, SRFBN, MetaSR, RFDN, IMDN, WDSR, '
-                       'DRLN, LIIF, LTE, BSRN, MWCNN, RLFN, TTSR, SRFlow, ClassSR, USRNet, SRNO, FBCNN, PromptIR, AirNet, ZSSR, ISTANet, DFCAN, waifu2x (upconv_7/vgg_7/upcunet/cunet), FSR1). '
+                       'DRLN, LIIF, LTE, BSRN, MWCNN, RLFN, TTSR, SRFlow, ClassSR, USRNet, SRNO, FBCNN, PromptIR, AirNet, ZSSR, ISTANet, DFCAN, waifu2x (upconv_7/vgg_7/upcunet/cunet), FSR1, DPIR, LatticeNet, MambaIR). '
                        'pip install spandrel to unlock its full architecture registry '
                        '(see spandrel_arch_names() for the exact list).')
     except Exception as e:
@@ -262,6 +263,7 @@ def load_sr_model(model_path: str, arch_hint: str = None, device='cpu', use_extr
     from .archs2 import carn_arch  # noqa: F401
     from .archs2 import classsr_arch  # noqa: F401
     from .archs2 import ddbpn_arch  # noqa: F401
+    from .archs2 import dpir_arch  # noqa: F401
     from .archs2 import dfcan_arch  # noqa: F401
     from .archs2 import drln_arch  # noqa: F401
     from .archs2 import drrn_arch  # noqa: F401
@@ -272,12 +274,13 @@ def load_sr_model(model_path: str, arch_hint: str = None, device='cpu', use_extr
     from .archs2 import fsr1_arch  # noqa: F401
     from .archs2 import fsrcnn_arch  # noqa: F401
     from .archs2 import imdn_arch  # noqa: F401
+    from .archs2 import latticenet_arch  # noqa: F401
     from .archs2 import istanet_arch  # noqa: F401
     from .archs2 import lapsrn_arch  # noqa: F401
     from .archs2 import liif_arch  # noqa: F401
     from .archs2 import lte_arch  # noqa: F401
     from .archs2 import bsrn_arch  # noqa: F401
-    from .archs2 import mdsr_arch  # noqa: F401
+    from .archs2 import mambair_arch  # noqa: F401
     from .archs2 import metasr_arch  # noqa: F401
     from .archs2 import msrn_arch  # noqa: F401
     from .archs2 import mwcnn_arch  # noqa: F401
