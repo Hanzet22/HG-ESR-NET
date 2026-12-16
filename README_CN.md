@@ -13,7 +13,7 @@
 
 [![License](https://img.shields.io/github/license/Hanzet22/HG-ESR-NET.svg)](LICENSE)
 [![Python](https://img.shields.io/badge/python-3.10%20%7C%203.11%20%7C%203.12%20%7C%203.13%20%7C%203.14-blue.svg)](#-依赖与安装)
-[![Version](https://img.shields.io/badge/version-1.3.26-orange.svg)](VERSION.md)
+[![Version](https://img.shields.io/badge/version-1.3.28-orange.svg)](VERSION.md)
 [![Open issue](https://img.shields.io/github/issues/Hanzet22/HG-ESR-NET)](https://github.com/Hanzet22/HG-ESR-NET/issues)
 [![Closed issue](https://img.shields.io/github/issues-closed/Hanzet22/HG-ESR-NET)](https://github.com/Hanzet22/HG-ESR-NET/issues)
 
@@ -65,7 +65,7 @@ python inference_realesrgan.py -i inputs/ --dfl "https://drive.google.com/file/d
 
 | 功能 | 说明 |
 |---|---|
-| **通用模型加载器** | 混合检测机制：优先使用 [Spandrel](https://github.com/chaiNNer-org/spandrel)（42 种架构，安装 `spandrel_extra_arches` 后为 52 种，直接从原始 state_dict 推断超参数），无法识别时回退到手写的 `archs2/` 注册表（RRDBNet、SRVGGCompact、RealCUGAN 2x/3x/4x、CARN、MSRN、EDSR、MDSR、SRCNN、FSRCNN、ESPCN、VDSR、DRRN、LapSRN、RDN、DDBPN、ECBSR、SRFBN、MetaSR、RFDN、IMDN、WDSR、DRLN、LIIF、LTE、BSRN、MWCNN、RLFN），其中 LIIF/LTE 提供任意倍率（连续缩放）支持 |
+| **通用模型加载器** | 混合检测机制：优先使用 [Spandrel](https://github.com/chaiNNer-org/spandrel)（42 种架构，安装 `spandrel_extra_arches` 后为 52 种，直接从原始 state_dict 推断超参数），无法识别时回退到手写的 `archs2/` 注册表（RRDBNet、SRVGGCompact、RealCUGAN 2x/3x/4x、CARN、MSRN、EDSR、MDSR、SRCNN、FSRCNN、ESPCN、VDSR、DRRN、LapSRN、RDN、DDBPN、ECBSR、SRFBN、MetaSR、RFDN、IMDN、WDSR、DRLN、LIIF、LTE、BSRN、MWCNN、RLFN、TTSR、SRFlow、ClassSR、USRNet、SRNO、FBCNN、PromptIR、AirNet、ZSSR、ISTA-Net、DFCAN、waifu2x、FSR1、DPIR、LatticeNet、MambaIR），其中 LIIF/LTE 提供任意倍率（连续缩放）支持 |
 | **直接加载任意模型** | `--model_path` + 可选的 `--arch` 提示 —— 不再需要每次尝试新模型时手动修改推理脚本来添加 `nn.Module` |
 | **通过链接下载模型** | `--model_url` / `--dfl` —— Google Drive、HuggingFace、CivitAI、GitHub/GitLab、OneDrive/SharePoint 和 MediaFire 的分享链接自动转换为直接下载，缓存于 `weights/from_url/` |
 | **4 种模型格式** | 开箱即用支持 `.pth` / `.safetensors` / `.onnx` / `.ckpt`；ONNX 通过独立且清晰的 ONNXRuntime 路径运行（`load_onnx_model()`），而非强行通过 PyTorch 检测器 |
@@ -192,7 +192,7 @@ python inference_realesrgan.py -n RealESRGAN_x4plus -i inputs --face_enhance
 | 来源 | 架构 |
 |---|---|
 | **Spandrel**（自动，无需配置） | 开箱即用 42 种，安装 `spandrel_extra_arches` 后 52 种 —— ESRGAN/RRDBNet、SRVGGCompact、SPAN、OmniSR、SAFMN、HAT、DAT、SwinIR、Swin2SR、SRFormer、RGT、DRCT、ATD、RealCUGAN (2x/2x_fast/3x/4x)、PLKSR/RealPLKSR、RestoreFormer、RetinexFormer、SCUNet、GRL、DITN、SeemoRe、MoSR、MoESR、DCTLSA 等 |
-| **`archs2/` 回退**（手写，仅在 Spandrel 无法识别时使用） | RRDBNet、SRVGGCompact、RealCUGAN 2x/3x/4x、CARN (MIT, ECCV 2018)、MSRN (MIT, ECCV 2018)、EDSR 和 MDSR (MIT, CVPRW 2017)、SRCNN、FSRCNN、ESPCN (Apache-2.0)、VDSR、RDN、DDBPN (MIT)、LapSRN (Apache-2.0)、DRRN、ECBSR、SRFBN、RFDN、IMDN、WDSR、DRLN (MIT)、MetaSR (Apache-2.0)、LIIF 与 LTE (BSD-3-Clause，任意倍率)、BSRN (MIT, ECCV 2022 AIM)、MWCNN（无许可证 - 非商用，CVPRW 2018 wavelet）、RLFN (Apache-2.0, ECCV 2022 AIM) |
+| **`archs2/` 回退**（手写，仅在 Spandrel 无法识别时使用） | RRDBNet、SRVGGCompact、RealCUGAN 2x/3x/4x、CARN (MIT, ECCV 2018)、MSRN (MIT, ECCV 2018)、EDSR 和 MDSR (MIT, CVPRW 2017)、SRCNN、FSRCNN、ESPCN (Apache-2.0)、VDSR、RDN、DDBPN (MIT)、LapSRN (Apache-2.0)、DRRN、ECBSR、SRFBN、RFDN、IMDN、WDSR、DRLN (MIT)、MetaSR (Apache-2.0)、LIIF 与 LTE (BSD-3-Clause，任意倍率)、BSRN (MIT, ECCV 2022 AIM)、MWCNN（无许可证 - 非商用，CVPRW 2018 wavelet）、RLFN (Apache-2.0, ECCV 2022 AIM)、TTSR (MIT, CVPR 2020 texture transformer)、SRFlow (CC BY-NC-SA 4.0, 不确定性流)、ClassSR（无许可证 - 非商用）、USRNet (MIT, 深度展开)、SRNO (MIT, 神经算子)、FBCNN (Apache-2.0, JPEG 修复)、PromptIR（学术公共许可证 - 非商用）、AirNet（无许可证 - 非商用）、ZSSR（魏茨曼非商业许可，零样本）、ISTA-Net（无许可证 - 非商用）、DFCAN (MIT, 显微)、waifu2x (MIT, 动漫)、FSR 1 (MIT, AMD 无模型)、DPIR (MIT, 即插即用去噪先验)、LatticeNet（无许可证 - 非商用, ECCV 2020）、MambaIR (Apache-2.0, ECCV 2024 SSM) |
 
 `python inference_realesrgan.py --list_archs` 会直接从已安装的注册表打印
 完整且始终最新的列表。
