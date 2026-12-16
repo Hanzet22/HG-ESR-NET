@@ -546,3 +546,362 @@ documented-only with a recorded, verified reason.
   registry size and a required subset of well-known architectures, then
   round-trips 17 default-constructible spandrel architectures (OmniSR, DITN,
   CRAFT, Swift-SRGAN, DCTLSA, MixDehazeNet, ATD, DAT, MoSR, PLKSR, GRL,
+  RetinexFormer, ESRGAN, RGT, DRCT, FDAT, SeemoRe) through the production
+  `load_sr_model()` path - build, save, reload, compare outputs (state_dict
+  equality for GRL, which re-generates non-persistent random hash tables on
+  construction). Verified passing on Python 3.10 and 3.14.
+- `.github/workflows/tests.yml` runs `test_spandrel_archs.py` in every matrix
+  job (Python 3.10-3.14), so the architecture-support claim stays continuously
+  verified on CI.
+
+**Changed**
+- READMEs (EN/ID/CN) now state the accurate support count (42/52) and point
+  to `--list_archs` as the always-current full list instead of a static
+  "25+" claim and an external link.
+
+---
+
+## V1.3.7
+
+**Added**
+- A Python 3.10-3.14 test matrix (`.github/workflows/tests.yml`) that runs on
+  every push to / pull request against `main` (and on demand via
+  `workflow_dispatch`), keeping the cross-version support claim continuously
+  verified instead of relying on one-off manual checks:
+  - Installs CPU-only torch/torchvision wheels for speed, then the remaining
+    `requirements.txt`.
+  - Downloads one real OpenModelDB checkpoint - **8x-BoyMeBob-Redux** (an 8x
+    ESRGAN+ model by Joey, 64nf/23nb) - via the new dependency-free
+    `scripts/fetch_test_model.py`, which resolves the pCloud share link and
+    verifies the file's SHA-256 against OpenModelDB's published metadata; the
+    model is cached between runs and never committed (CC-BY-NC-SA-4.0, not
+    redistributable).
+  - Runs `test_universal_loader.py` (environment + archs2 registry), the same
+    script against the real model (auto-detect + build + dummy forward), and
+    one end-to-end `inference_realesrgan.py` run (fp32, isolated `ci-smoke/`
+    directories so the repo's bundled demo images in `inputs/` are untouched)
+    over a generated 64x96 input, asserting the upscaled output PNG exists.
+- Ignore `weights/`, `results/`, and `ci-smoke/` in `.gitignore` so test
+  artifacts can never be committed by accident.
+
+**Fixed**
+- `setup.py`: `get_version()` executed the generated `realesrgan/version.py`
+  with no explicit namespace and read the result back from `locals()` -
+  relying on CPython's undocumented exec-into-frame-locals behavior, which
+  PEP 667 removed in Python 3.13. Every `pip install` of the package
+  therefore failed on Python 3.13 and 3.14 with `KeyError: '__version__'`
+  (caught by the first run of the new test matrix; Python <= 3.12 was
+  unaffected). The exec now targets an explicit dict, and installs work
+  across the full 3.10-3.14 range.
+
+---
+
+## V1.3.6
+
+**Fixed**
+- Commit attribution: the V1.3.4 commit was authored with the default agent
+  identity `Vibe Code <vibe@users.noreply.github.com>`, which GitHub resolves
+  to the unrelated personal account with username `vibe` - making a stranger
+  appear in the repository's contributor list. That commit is
+  machine-generated agent work co-credited to Hanzet22; the `vibe` account
+  holder has no involvement in and no access to this project.
+  - Added a root `.mailmap` mapping that identity to the correct agent
+    identity (`Vibe Nuage Agent <vibe@mistral.ai>`), so `git log`,
+    `git shortlog`, and `git blame` display it correctly.
+  - Added a commit-authorship note to `ATTRIBUTIONS.md` explaining the
+    coincidence. GitHub's web UI attribution derives from the raw commit
+    email and would only change via a history rewrite of `main`, which is
+    deliberately not done for a cosmetic issue.
+
+---
+
+## V1.3.5
+
+**Changed**
+- Widened the supported Python range from 3.11–3.13 to **3.10–3.14**:
+  - `setup.py`: classifiers now list 3.10 / 3.11 / 3.12 / 3.13 / 3.14, and
+    `python_requires` is `>=3.10,<3.15`.
+  - `requirements.txt` torch comment updated: Python 3.14 wheels (cp314)
+    ship with torch 2.9.0+ (which is also the first torch release requiring
+    Python >= 3.10, so the `torch>=2.2.0` floor kept working for 3.10–3.13
+    and pip resolves a cp314 build automatically on 3.14; the floor was
+    later raised to `torch>=2.4.0` when the V1.3 dependency refresh below
+    was merged into this line).
+  - README badges and dependency sections updated (EN / ID / CN).
+- No source changes were needed: the codebase uses no syntax newer than
+  Python 3.10 (no `tomllib`, no PEP 701 f-string nesting, no `match`, and
+  the PEP 604 unions it uses are runtime-valid on 3.10).
+
+---
+
+## V1.3.4
+
+**Added**
+- Fifteen more model types in the `archs2/` fallback registry (all absent from
+  spandrel 0.4.2), each transcribed from a permissively-licensed
+  implementation with identical parameter names so released checkpoints load
+  with strict key matching:
+  - **SRCNN** (ECCV 2014) and **ESPCN** (CVPR 2016), from the
+    Lornatang/SRCNN-PyTorch and Lornatang/ESPCN-PyTorch implementations
+    (Apache-2.0; the original repos are unlicensed).
+  - **FSRCNN** (ECCV 2016), from Lornatang/FSRCNN-PyTorch (Apache-2.0). The
+    deconvolution stride (scale) is not recoverable from a checkpoint and
+    defaults to 4.
+  - **VDSR** (CVPR 2016), **RDN** (CVPR 2018), and **DDBPN** (CVPR 2018),
+    from the official sanghyun-son/EDSR-PyTorch model files (MIT).
+  - **DRRN** (CVPR 2017), from jt827859032/DRRN-pytorch (MIT).
+  - **LapSRN** (CVPR 2017), from Lornatang/LapSRN-PyTorch (Apache-2.0, copy
+    of the MIT original); returns the highest-resolution pyramid output and
+    infers x2/x4/x8 from the number of levels present.
+  - **ECBSR** (ACM MM 2021), from the official xindongzhang/ECBSR
+    (Apache-2.0); eval-mode inference uses the official branch
+    re-parameterization.
+  - **SRFBN** (CVPR 2019), from the official Paper99/SRFBN_CVPR19 (MIT); the
+    official `.cuda()` hardcode is replaced with device-aware allocation and
+    only the final feedback step is returned.
+  - **MetaSR** (CVPR 2019), from Lornatang/MetaSR-PyTorch (Apache-2.0);
+    builds the weight-prediction pos_matrix internally (default x4, integer
+    magnifications).
+  - **RFDN** (ECCV 2020 Workshops), from the official njulj/RFDN (MIT).
+  - **IMDN** (ACM MM 2019), from the official author's ofsoundof/IMDN (MIT;
+    the better-known Zheng222 mirror is unlicensed).
+  - **WDSR** (ECCV 2018), from ychfan/wdsr (MIT); `weight_norm` is re-applied
+    at build time so the weight_g/weight_v decomposition loads strictly.
+  - **DRLN** (2019), from the official saeed-anwar/DRLN (MIT), reusing the
+    identical CARN helper blocks.
+- All fifteen auto-detect from state_dict signatures (each name also works as
+  a manual `--arch` override), are listed by `--list_archs`, and are credited
+  with their license in `ATTRIBUTIONS.md`.
+- Full cross-detection coverage: every new arch scores 1.0 on its own
+  synthetic checkpoints and 0.0 on all other registered archs, including
+  `params_ema`-wrapped and `module.`-prefixed variants.
+
+**Deliberately excluded** (still unlicensed upstream): MemNet, the
+Zheng222/IMDN mirror, yjn870/FSRCNN-pytorch, leftthomas/ESPCN,
+JiahuiYu/wdsr_ntire2018, A2N, SAFMN.
+
+---
+
+## V1.3.3
+
+**Added**
+- Two more model types in the `archs2/` fallback registry (both absent from
+  spandrel), transcribed from the official sanghyun-son/EDSR-PyTorch
+  implementation (MIT) with identical parameter names:
+  - **EDSR** (Enhanced Deep Residual Network, CVPRW 2017): single-scale
+    x2/x3/x4/x8, including the EDSR-baseline releases and community variants -
+    feature width, block count, and scale are auto-inferred from the
+    checkpoint.
+  - **MDSR** (Multi-scale Deep Super-Resolution, CVPRW 2017): one checkpoint
+    carries all trained scales (standard releases: x2/x3/x4), selected at run
+    time via `set_scale(index)`; the scale list is inferred from the
+    checkpoint.
+- Both auto-detect from state_dict signatures (`--arch edsr` / `--arch mdsr`
+  also work as manual overrides), are listed by `--list_archs`, and are
+  credited with their license in the "Fallback architectures implemented in
+  this fork" section of `ATTRIBUTIONS.md`.
+
+---
+
+## V1.3.2
+
+**Added**
+- Two new model types in the `archs2/` fallback registry, so their
+  checkpoints load even without spandrel installed:
+  - **CARN** (Cascading Residual Network, ECCV 2018 - official
+    nmhkahn/CARN-pytorch, MIT): x2/x3/x4/x8 single-scale, the CARN-M
+    grouped-convolution variant, and the official multi-scale model.
+  - **MSRN** (Multi-scale Residual Network, ECCV 2018 - official
+    MIVRC/MSRN-PyTorch, MIT): x2/x3/x4 with feature width and block count
+    auto-inferred from the checkpoint.
+- Both are transcribed from the official implementations with identical
+  parameter names, auto-detected from checkpoint state_dict signatures, and
+  listed by `--list_archs` (`--arch carn` / `--arch msrn` also work as
+  manual overrides).
+- `ATTRIBUTIONS.md` now credits both architectures with their licenses in a
+  dedicated "Fallback architectures implemented in this fork" section.
+
+---
+
+## V1.3.1
+
+**Added**
+- `--dfl` short alias for `--model_url` (*download from link*) - one short
+  flag to hand the engine any model link.
+- Share-link conversion is no longer Google Drive only. `--model_url`/`--dfl`
+  now also auto-converts HuggingFace blob pages (`/blob/` -> `/resolve/`),
+  CivitAI model pages (`civitai.com/models/<id>` -> the API download
+  endpoint, honoring `?modelVersionId=`), GitHub/GitLab blob pages ->
+  raw URLs, OneDrive / SharePoint / 1drv.ms share links (via the OneDrive
+  shares API), and MediaFire file pages (the direct downloadNNN.mediafire.com
+  link is scraped from the share page - strictly restricted to *.mediafire.com
+  hosts, and deleted/captcha-gated files fail with a clear error). Direct
+  links (GitHub releases, HuggingFace `resolve/`, any `https://...` file)
+  continue to pass through unchanged.
+
+**Security**
+- `inference_realesrgan_video.py`: replaced `eval()` on the video's
+  `avg_frame_rate` metadata with a safe fraction parser. A crafted video
+  file could carry arbitrary Python in that metadata field, and `eval()`
+  executed it (arbitrary code execution from an input file).
+- `inference_realesrgan_video.py`: removed all `shell=True` / `os.system`
+  ffmpeg invocations (sub-video splitting, frame extraction, .flv
+  conversion). Filenames are user-controlled input and were previously
+  re-parsed by a shell - a filename containing shell metacharacters could
+  execute arbitrary commands. All ffmpeg calls are now list-form
+  `subprocess.call` with no shell involved.
+- `inference_realesrgan_video.py`: no longer runs `pip install` as an import
+  side-effect when `ffmpeg-python` is missing - it raises a clear error
+  instead (auto-installing packages on import is a supply-chain risk and
+  breaks in sandboxes/offline environments).
+- `model_url.py`: cache filenames are now the deterministic URL hash for
+  ALL downloads, not just Google Drive. Previously, two different URLs
+  sharing a basename (e.g. Drive serves every file as `download`, or
+  `.../get?id=1` vs `.../get?id=2`) collided in `weights/from_url/` and
+  the loader silently served the WRONG cached model. Extensions are now
+  inferred from the file's magic bytes (ONNX / safetensors / torch) instead of
+  the URL, so `.safetensors` downloads are no longer misnamed `.pth`.
+- `SECURITY.md`: replaced the upstream template with the project's actual
+  policy (supported versions, private vulnerability reporting, and an honest
+  list of security-relevant behaviors: untrusted checkpoints, URL downloads,
+  no telemetry).
+
+**Fixed**
+- `inference_realesrgan_video.py` no longer imports `basicsr` - it uses the
+  universal loader like the image pipeline, matching the documented V1.2
+  behavior (basicsr is an optional `train` extra, not an inference
+  dependency). The video script was broken on a plain inference install.
+- `inference_realesrgan_video.py`: `torch.cuda.synchronize()` is guarded so
+  CPU-only runs do not crash; truncated ffmpeg frame reads now fail with a
+  clear error instead of a confusing reshape error; GFPGAN import failure
+  reports install instructions; unknown `--model_name` fails with a clear
+  message instead of an `UnboundLocalError`.
+- `inference_realesrgan_video.py`: multi-GPU worker count is clamped to at
+  least 1 - on CPU-only machines `num_gpus * num_process_per_gpu` was 0 and
+  `multiprocessing.Pool(0)` crashed video inference entirely (found by an
+  end-to-end CPU test run). Sub-video splitting also no longer passes
+  `-to` timestamps at/before `-ss` when a video is shorter than the worker
+  count (ffmpeg rejected the command).
+- `cog_predict.py`: unknown version raises a clear error (previously
+  `AttributeError` on an unset upsampler), and a failed prediction no longer
+  raises `UnboundLocalError` on the return path.
+- `realesrgan/utils.py`: `model_path` given as an `http://` URL is now
+  downloaded too (previously only `https://` was recognized and an http URL
+  was treated as a local file path).
+## V1.3
+
+**Fixed**
+- `gpu_id=0` (the first GPU) was silently ignored because of a truthiness
+  check in `RealESRGANer.__init__` - multi-GPU users selecting GPU 0 got the
+  default device instead. The check now uses `gpu_id is not None`.
+- The universal-loader dni path (two-checkpoint weight interpolation, e.g.
+  `realesr-general-x4v3` + its WDN variant) loaded the second checkpoint
+  twice - the first load was built and immediately discarded, doubling load
+  time and peak memory for large models. It now loads the second checkpoint
+  exactly once, and fails with a clear error message when the two
+  checkpoints do not share identical state_dict keys/shapes instead of
+  crashing with a bare `KeyError`.
+- `dni()` now uses `weights_only=True` first (with a loud fallback warning),
+  consistent with the rest of the loader - untrusted checkpoints are no
+  longer fully unpickled by default on the legacy explicit-arch path.
+- `--face_enhance` without `gfpgan` installed now exits with a clear,
+  actionable message instead of a raw `ModuleNotFoundError` traceback.
+
+**Changed**
+- `torch>=2.4.0` / `torchvision>=0.19.0` minimums - first releases with
+  NumPy 2.x wheel support, so a fresh install can no longer mix a NumPy 2.x
+  wheel with a torch build compiled against NumPy 1.x.
+- `spandrel>=0.4.2`, `safetensors>=0.4.5` minimums refreshed to current
+  stable releases.
+
+---
+
+## V1.2
+
+**Added**
+- RealCUGAN 3x and 4x support in the `archs2/` fallback registry (previously
+  only 2x was implemented; 3x/4x now transcribed from the official
+  bilibili/ailab source).
+- `--model_url` - download a model directly from a link instead of requiring
+  a local file first. Automatically converts Google Drive share links to
+  direct-download links. Downloads are cached under `weights/from_url/`.
+- `--log_level` and `--verbose` - structured logging with configurable
+  verbosity (debug/info/warning/error), replacing scattered bare `print()`
+  calls with consistent, timestamped, filterable log output.
+- Automatic OOM recovery during tile processing: a tile that runs out of
+  VRAM is now automatically retried at a reduced sub-tile size (split into
+  quadrants, recursively) instead of the run silently continuing with
+  corrupted output or crashing on an unrelated error.
+- `torch.cuda.empty_cache()` called automatically between images in a batch
+  run, reducing memory fragmentation across a long run.
+- Official Python 3.13 support (`setup.py` classifiers and
+  `python_requires` updated; verified against real Colab runs on 3.13).
+- Run summary at the end of a batch (`N succeeded, N skipped, N failed`).
+
+**Fixed**
+- `spandrel_extra_arches` was never actually being activated - the
+  integration called a non-existent API (`EXTRA_REGISTRY` /
+  `MAIN_REGISTRY.add`) instead of the real one (`spandrel_extra_arches.install()`).
+  Architectures under restrictive/non-commercial licenses are now properly
+  available when that package is installed.
+- `tile_process()`'s OOM handling previously just `print()`-ed the error and
+  continued execution with no `output_tile` assigned - a silent failure mode
+  that could crash on an unrelated `UnboundLocalError` or corrupt output with
+  a stale tile from the previous iteration. Now raises a clear, actionable
+  error after automatic retry is exhausted.
+
+---
+
+## V1.1
+
+**Added**
+- Confirmed and documented Spandrel's much broader architecture coverage
+  than initially scoped (GRL, DITN, SeemoRe, MoSR, MoESR, DCTLSA, RCAN, and
+  more all covered automatically, alongside categories like face
+  restoration, inpainting, denoising, dejpeg, colorization, dehazing, and
+  low-light enhancement).
+
+**Fixed**
+- `inference_realesrgan.py` crashed with `AttributeError: 'NoneType' object
+  has no attribute 'shape'` when a non-image file (e.g. a video) was present
+  in the input folder, since `cv2.imread()` silently returns `None` instead
+  of raising. Now skipped with a clear warning instead of crashing the
+  whole batch.
+- Removed stray `.pyc` / `__pycache__` files that had been accidentally
+  bundled into release zips; confirmed `.gitignore` covers them and fixed
+  it to stop ignoring `version.py` (which this project intentionally commits
+  so `import realesrgan` works without a build step first).
+
+---
+
+## V1.0
+
+**Initial release** - forked from
+[xinntao/Real-ESRGAN](https://github.com/xinntao/Real-ESRGAN) and rebuilt
+around universal architecture support.
+
+**Added**
+- `realesrgan/universal_loader.py` - hybrid model loader: tries
+  [Spandrel](https://github.com/chaiNNer-org/spandrel) first (25+
+  architectures with automatic hyperparameter inference from the raw
+  state_dict), falls back to a hand-written `archs2/` registry (RRDBNet,
+  SRVGGCompact, RealCUGAN 2x) for anything Spandrel doesn't recognize, and a
+  separate ONNXRuntime path for `.onnx` checkpoints.
+- `--model_path` and `--arch` CLI flags - load any local checkpoint
+  (`.pth` / `.ckpt` / `.pt` / `.safetensors`) with architecture
+  auto-detected, with an optional manual override.
+- `--list_archs` - list architectures known to the `archs2/` fallback.
+- `test_universal_loader.py` - environment + model-loading sanity check
+  script (import check, registry check, CUDA check, optional real-model
+  load-and-forward-pass test).
+- Python 3.11/3.12 support - `requirements.txt` and `setup.py` updated;
+  `basicsr` made an optional `train` extra instead of a hard dependency
+  (it's only needed for the original training pipeline, not inference).
+- `ATTRIBUTIONS.md`, updated `CODE_OF_CONDUCT.md` and `LICENSE` (BSD-3-Clause,
+  dual copyright) for the HG-ESR-NET fork.
+
+**Verified**
+- End-to-end tested on Google Colab (Tesla T4) across three architecture
+  tiers: SRVGGCompact (lightweight), RRDBNet (medium), and HAT-L (heavy
+  transformer-based) - all loading and running successfully via Spandrel
+  with no manual architecture code required.
