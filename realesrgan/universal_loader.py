@@ -40,7 +40,8 @@ Load order (hybrid, mirrors the --arch hybrid mode in archs2/registry.py):
        reconstruction (NON-COMMERCIAL), DFCAN microscopy SR (MIT), the waifu2x
        anime family upconv_7 / vgg_7 / upcunet / cunet (MIT, the author's own
        nunif PyTorch port), DPIR plug-and-play denoiser-prior SISR (MIT, the
-       HQS loop around the DRUNet denoiser) and the
+       HQS loop around the DRUNet denoiser), MambaIRv2 attentive state-space
+       restoration (Apache-2.0, the CVPR 2025 successor of MambaIR) and the
        model-free AMD FSR 1 (EASU + RCAS, MIT) real-time game-upscaling
        algorithm - the only archs2 entry with no weights at all, selected
        explicitly via --arch fsr1.
@@ -249,7 +250,7 @@ def load_sr_model(model_path: str, arch_hint: str = None, device='cpu', use_extr
         logger.warning('[universal_loader] spandrel is not installed - falling back to the '
                        'built-in archs2/ registry only (RRDBNet, SRVGGCompact, RealCUGAN, CARN, MSRN, EDSR, MDSR, '
                        'SRCNN, FSRCNN, ESPCN, VDSR, DRRN, LapSRN, RDN, DDBPN, ECBSR, SRFBN, MetaSR, RFDN, IMDN, WDSR, '
-                       'DRLN, LIIF, LTE, BSRN, MWCNN, RLFN, TTSR, SRFlow, ClassSR, USRNet, SRNO, FBCNN, PromptIR, AirNet, ZSSR, ISTANet, DFCAN, waifu2x (upconv_7/vgg_7/upcunet/cunet), FSR1, DPIR, LatticeNet, MambaIR). '
+                       'DRLN, LIIF, LTE, BSRN, MWCNN, RLFN, TTSR, SRFlow, ClassSR, USRNet, SRNO, FBCNN, PromptIR, AirNet, ZSSR, ISTANet, DFCAN, waifu2x (upconv_7/vgg_7/upcunet/cunet), FSR1, DPIR, LatticeNet, MambaIR, MambaIRv2). '
                        'pip install spandrel to unlock its full architecture registry '
                        '(see spandrel_arch_names() for the exact list).')
     except Exception as e:
@@ -281,6 +282,7 @@ def load_sr_model(model_path: str, arch_hint: str = None, device='cpu', use_extr
     from .archs2 import lte_arch  # noqa: F401
     from .archs2 import bsrn_arch  # noqa: F401
     from .archs2 import mambair_arch  # noqa: F401
+    from .archs2 import mambairv2_arch  # noqa: F401
     from .archs2 import metasr_arch  # noqa: F401
     from .archs2 import msrn_arch  # noqa: F401
     from .archs2 import mwcnn_arch  # noqa: F401
