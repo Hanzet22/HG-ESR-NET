@@ -258,7 +258,7 @@ HG-ESR-NET 是 **Real-ESRGAN** 的 fork，其推理/模型加载路径围绕通�
 
 ```bibtex
 @InProceedings{wang2021realesrgan,
-    author    = {Xintao Wang, Liangbin Xie, Chao Dong, Ying Shan},
+    author    = {Xintao Wang and Liangbin Xie and Chao Dong and Ying Shan},
     title     = {Real-ESRGAN: Training Real-World Blind Super-Resolution with Pure Synthetic Data},
     booktitle = {International Conference on Computer Vision Workshops (ICCVW)},
     date      = {2021}
