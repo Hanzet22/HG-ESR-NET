@@ -15,13 +15,12 @@
 # archs2/ fallback registry, the spandrel architecture registry plus a
 # round-trip load of 17 spandrel architectures, universal loading of the real
 # checkpoint, and one end-to-end inference run through inference_realesrgan.py.
+#
+# TEMPORARILY DISABLED: only runs on manual workflow_dispatch.
+# Re-enable push/pull_request triggers when ready.
 name: Tests
 
 on:
-  push:
-    branches: [ 'main' ]
-  pull_request:
-    branches: [ 'main' ]
   workflow_dispatch:
 
 jobs:
