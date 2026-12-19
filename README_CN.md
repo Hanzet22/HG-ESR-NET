@@ -27,6 +27,7 @@
 ## 📑 目录
 
 - [🚀 30 秒快速开始](#-30-秒快速开始)
+- [☁️ Google Colab 演示](#-google-colab-演示)
 - [✨ HG-ESR-NET 新增了什么](#-hg-esr-net-新增了什么)
 - [🔧 依赖与安装](#-依赖与安装)
 - [⚡ 快速推理](#-快速推理)
@@ -58,6 +59,26 @@ python inference_realesrgan.py -i inputs/ --dfl "https://drive.google.com/file/d
 ```
 
 架构与放大倍数自动检测 —— 无需配置，无需编写架构代码。
+
+---
+
+## ☁️ Google Colab 演示
+
+无需在本地配置 Python 环境，即可在 Google Colab 中试用 **HG-ESR-NET**。
+
+<p align="center">
+  <a href="https://colab.research.google.com/drive/1O6kK9pWSDGZg5NjcoeIG2PMPkQHyI9M5">
+    <img src="https://colab.research.google.com/assets/colab-badge.svg" alt="在 Google Colab 中打开 HG-ESR-NET 演示">
+  </a>
+</p>
+
+演示 notebook 将引导你完成推理流程。使用自己的输入图片和兼容的模型 checkpoint，然后按顺序运行单元格以生成放大结果。
+
+**快速提示：**
+- 点击上方徽章打开 notebook。
+- 按顺序运行设置和推理单元格。
+- 根据提示上传自己的图片并选择或提供模型 checkpoint。
+- 可用的 GPU 和运行时硬件取决于你的 Google Colab 会话。
 
 ---
 
