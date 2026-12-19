@@ -19,3 +19,4 @@
 19. [Fur_Starfire_New_Character_Addition.jpg](https://x.com/fur_starfire/status/2102708726230827487?s=19)
 20. [Furtasy_Duo_Shadow_Assault.jpg](https://x.com/Furtasy_Meta/status/2084127444441669776?s=19)
 21. [FurPolis_Showcase_BW_RGBA.png](https://x.com/FurpolisCity/status/2130240981895467342?s=19)
+22. [Duskon_With_His_Friends.jpg](https://x.com/DuskonZeon/status/2122840220018393229?s=19)
