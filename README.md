@@ -29,6 +29,7 @@ SwinIR, HAT, DAT, RealCUGAN, and 50+ more.
 ## 📑 Contents
 
 - [🚀 30-second quickstart](#-30-second-quickstart)
+- [☁️ Google Colab Demo](#-google-colab-demo)
 - [✨ What HG-ESR-NET adds](#-what-hg-esr-net-adds)
 - [🔧 Dependencies and Installation](#-dependencies-and-installation)
 - [⚡ Quick Inference](#-quick-inference)
@@ -60,6 +61,28 @@ python inference_realesrgan.py -i inputs/ --dfl "https://drive.google.com/file/d
 ```
 
 Architecture and scale are auto-detected - no config, no arch code.
+
+---
+
+## ☁️ Google Colab Demo
+
+Try **HG-ESR-NET** in Google Colab without setting up a local Python environment.
+
+<p align="center">
+  <a href="https://colab.research.google.com/drive/1O6kK9pWSDGZg5NjcoeIG2PMPkQHyI9M5">
+    <img src="https://colab.research.google.com/assets/colab-badge.svg" alt="Open HG-ESR-NET Demo in Google Colab">
+  </a>
+</p>
+
+The demo notebook walks through the inference workflow in a hosted Colab
+runtime. Use your own input images and a compatible model checkpoint, then
+run the cells to generate upscaled results.
+
+**Quick notes:**
+- Open the notebook using the badge above.
+- Run the setup and inference cells in order.
+- Upload your own images and select/provide a model checkpoint as prompted.
+- Runtime hardware and available GPU access depend on your Google Colab session.
 
 ---
 

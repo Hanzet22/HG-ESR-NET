@@ -29,6 +29,7 @@ ESRGAN, SPAN, OmniSR, SwinIR, HAT, DAT, RealCUGAN, dan 50+ arsitektur lain.
 ## 📑 Daftar Isi
 
 - [🚀 Quickstart 30 detik](#-quickstart-30-detik)
+- [☁️ Demo Google Colab](#-demo-google-colab)
 - [✨ Yang Ditambahkan HG-ESR-NET](#-yang-ditambahkan-hg-esr-net)
 - [🔧 Dependensi dan Instalasi](#-dependensi-dan-instalasi)
 - [⚡ Quick Inference](#-quick-inference)
@@ -60,6 +61,26 @@ python inference_realesrgan.py -i inputs/ --dfl "https://drive.google.com/file/d
 ```
 
 Arsitektur dan scale terdeteksi otomatis - tanpa config, tanpa kode arch.
+
+---
+
+## ☁️ Demo Google Colab
+
+Coba **HG-ESR-NET** langsung di Google Colab tanpa perlu menyiapkan environment Python lokal.
+
+<p align="center">
+  <a href="https://colab.research.google.com/drive/1O6kK9pWSDGZg5NjcoeIG2PMPkQHyI9M5">
+    <img src="https://colab.research.google.com/assets/colab-badge.svg" alt="Buka Demo HG-ESR-NET di Google Colab">
+  </a>
+</p>
+
+Notebook demo memandu alur inference di runtime Colab. Gunakan gambar input milikmu sendiri dan checkpoint model yang kompatibel, lalu jalankan cell secara berurutan untuk menghasilkan gambar yang telah di-upscale.
+
+**Catatan singkat:**
+- Buka notebook melalui badge di atas.
+- Jalankan cell setup dan inference secara berurutan.
+- Upload gambar sendiri dan pilih atau masukkan checkpoint model sesuai petunjuk.
+- Ketersediaan GPU dan hardware runtime bergantung pada sesi Google Colab yang kamu dapatkan.
 
 ---
 
