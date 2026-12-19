@@ -1,0 +1,1496 @@
+<!DOCTYPE html>
+<!-- ============================================================================
+  FINAL-HG-ESR-NET.html — v1.3.22 landing page (single file, zero JS dependencies)
+  MERGE: Qwen.html (production base) + DeepSeek.html (lightweight engine)
+  PROVENANCE TAGS USED THROUGHOUT:
+    [QWEN-KEEP]     = feature kept from the Qwen production version
+    [DEEPSEEK-TAKE] = idea taken from the DeepSeek MVP (rebuilt production-grade)
+    [REPO-DATA]     = fact verified live on github.com/Hanzet22/HG-ESR-NET
+                      (README.md, Repo-Test.md, VERSION.md, releases/tag/v1.3.22,
+                       git tree — checked 2026-12-13)
+  NOTE: the requested folder "Comparison photos that were upscaled" is 404 in
+  the repo. Real renders live in Comparison/<model>/<input-stem>.png (Repo-Test.md).
+============================================================================= -->
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>HG-ESR-NET — Universal Architecture Super-Resolution Inference Engine</title>
+<meta name="description" content="Point it at any .pth / .safetensors / .onnx / .ckpt checkpoint — HG-ESR-NET detects the architecture, builds the network, runs inference. 42/52 architectures, Python 3.10–3.14, BSD-3-Clause.">
+<meta name="color-scheme" content="dark light">
+<meta name="theme-color" id="metaTheme" content="#07090d">
+
+<!-- [REPO-DATA] LOGO — exact file required by the brief, used as favicon + apple-touch-icon.
+     Verified in git tree: assets/New Project 14 [E30CFCE].png -->
+<link rel="icon" href="https://raw.githubusercontent.com/Hanzet22/HG-ESR-NET/main/assets/New%20Project%2014%20%5BE30CFCE%5D.png">
+<link rel="apple-touch-icon" href="https://raw.githubusercontent.com/Hanzet22/HG-ESR-NET/main/assets/New%20Project%2014%20%5BE30CFCE%5D.png">
+<meta property="og:title" content="HG-ESR-NET — Universal Super-Resolution Inference Engine">
+<meta property="og:image" content="https://raw.githubusercontent.com/Hanzet22/HG-ESR-NET/main/assets/New%20Project%2014%20%5BE30CFCE%5D.png">
+
+<!-- [QWEN-KEEP] Typography: Anton / Archivo (variable) / JetBrains Mono.
+     [MERGE] Loaded from Google Fonts when online; full local fallback stacks
+     below keep the page working offline from file:// (hard rule). -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Anton&family=Archivo:wght@100..900&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+
+<style>
+/* ==========================================================================
+   [QWEN-KEEP] Design system — themes, typography, multi-level responsive grid
+   ========================================================================== */
+:root{
+  --f-disp:'Anton','Arial Narrow',Impact,sans-serif;
+  --f-body:'Archivo',system-ui,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;
+  --f-mono:'JetBrains Mono',ui-monospace,'SF Mono',Menlo,Consolas,monospace;
+  --head-h:64px; --rad:14px; --maxw:1180px;
+}
+:root[data-theme="dark"]{
+  --bg:#07090d; --bg2:#0b0e15; --panel:#10141c; --panel2:#161b26;
+  --line:#242c3a; --line2:#33405a; --ink:#e9edf3; --mut:#9aa4b4;
+  --acc:#3fd6e8; --acc2:#a78bfa; --lime:#a3e635; --warn:#fbbf24;
+  --term:#0b0f16; --chip:#1a2130; --shadow:0 18px 50px rgba(0,0,0,.5);
+  --paper:#0b0e15; --inkSim:#e9edf3;
+}
+:root[data-theme="light"]{
+  --bg:#f2f4f8; --bg2:#e9edf3; --panel:#ffffff; --panel2:#f4f6fb;
+  --line:#d7dde8; --line2:#b9c3d6; --ink:#11151d; --mut:#5c6675;
+  --acc:#0a8aa3; --acc2:#6d4fd1; --lime:#4d7c0f; --warn:#b45309;
+  --term:#10141c; --chip:#e7ebf3; --shadow:0 14px 40px rgba(30,40,60,.14);
+  --paper:#f7f8fb; --inkSim:#141821;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html{scroll-behavior:smooth;scroll-padding-top:calc(var(--head-h) + 16px)}
+body{
+  font-family:var(--f-body); background:var(--bg); color:var(--ink);
+  line-height:1.55; -webkit-font-smoothing:antialiased; overflow-x:hidden;
+  /* static fallback painted under the WebGL canvas — page never looks broken */
+  background-image:radial-gradient(1100px 600px at 80% -10%, rgba(63,214,232,.07), transparent 60%),
+                   radial-gradient(900px 600px at 0% 110%, rgba(167,139,250,.06), transparent 60%);
+}
+::selection{background:var(--acc);color:#04141a}
+a{color:var(--acc)}
+img{display:block;max-width:100%}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+input,select,output{font:inherit}
+:focus-visible{outline:2px solid var(--acc);outline-offset:3px;border-radius:6px}
+.skip{position:fixed;left:12px;top:-60px;z-index:200;background:var(--acc);color:#04141a;
+  padding:10px 16px;border-radius:10px;font-weight:700;transition:top .2s}
+.skip:focus{top:12px}
+.wrap{max-width:var(--maxw);margin:0 auto;padding:0 clamp(16px,4vw,32px)}
+img,svg,video{max-width:100%}
+.mono{font-family:var(--f-mono)}
+.disp{font-family:var(--f-disp);text-transform:uppercase;letter-spacing:.015em;font-weight:400}
+
+/* [DEEPSEEK-TAKE] Lightweight raw-WebGL background canvas (replaces Qwen's
+   heavy Three.js renderer — no library, one shader, capped DPR, pauses hidden) */
+#bg{position:fixed;inset:0;width:100%;height:100%;z-index:-1;display:block}
+/* [QWEN-KEEP] Grain overlay — static SVG turbulence texture, near-zero cost */
+.grain{position:fixed;inset:0;z-index:70;pointer-events:none;opacity:.05;mix-blend-mode:overlay;
+  background-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/><feColorMatrix type='saturate' values='0'/></filter><rect width='160' height='160' filter='url(%23n)' opacity='0.6'/></svg>")}
+
+/* ==========================================================================
+   [QWEN-KEEP] Fixed header + scroll progress + hamburger + theme toggle
+   ========================================================================== */
+#progress{position:fixed;top:0;left:0;height:3px;width:0;z-index:120;
+  background:linear-gradient(90deg,var(--acc),var(--acc2));transition:width .08s linear}
+header{position:fixed;top:0;left:0;right:0;z-index:110;height:var(--head-h);
+  display:flex;align-items:center;transition:background .25s,border-color .25s;
+  border-bottom:1px solid transparent}
+header.scrolled{background:color-mix(in srgb, var(--bg) 82%, transparent);
+  -webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);border-color:var(--line)}
+@supports not (background:color-mix(in srgb,red,blue)){header.scrolled{background:var(--bg)}}
+.head-in{display:flex;align-items:center;gap:14px;width:100%;max-width:var(--maxw);
+  margin:0 auto;padding:0 clamp(14px,3vw,28px)}
+.brand{display:flex;align-items:center;gap:10px;text-decoration:none;color:var(--ink);min-width:0}
+/* [REPO-DATA] exact logo file, aspect preserved via max-height + width:auto */
+.brand img{max-height:32px;width:auto;height:32px;object-fit:contain}
+.brand b{font-family:var(--f-disp);font-weight:400;font-size:1.06rem;letter-spacing:.04em;white-space:nowrap}
+.ver-chip{font-family:var(--f-mono);font-size:.66rem;color:var(--acc);border:1px solid var(--line2);
+  padding:2px 7px;border-radius:99px;white-space:nowrap}
+nav.desk{margin-left:auto;display:flex;gap:4px;align-items:center}
+nav.desk a{color:var(--mut);text-decoration:none;font-size:.86rem;font-weight:600;
+  padding:8px 11px;border-radius:9px}
+nav.desk a:hover{color:var(--ink);background:var(--chip)}
+nav.desk a[aria-current="true"]{color:var(--acc)}
+.head-actions{display:flex;gap:8px;align-items:center;margin-left:8px}
+.icon-btn{width:38px;height:38px;border:1px solid var(--line);border-radius:10px;display:grid;
+  place-items:center;background:var(--panel);transition:border-color .2s}
+.icon-btn:hover{border-color:var(--acc)}
+.icon-btn svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+:root[data-theme="dark"] .sun{display:block}:root[data-theme="dark"] .moon{display:none}
+:root[data-theme="light"] .sun{display:none}:root[data-theme="light"] .moon{display:block}
+.gh-btn{display:inline-flex;align-items:center;gap:8px;background:var(--ink);color:var(--bg);
+  font-weight:700;font-size:.84rem;padding:9px 15px;border-radius:10px;text-decoration:none;white-space:nowrap}
+.gh-btn:hover{opacity:.88}
+#menuBtn{display:none}
+#drawer{position:fixed;inset:var(--head-h) 0 auto 0;z-index:105;background:var(--panel);
+  border-bottom:1px solid var(--line);padding:10px clamp(16px,4vw,28px) 18px;display:none;box-shadow:var(--shadow)}
+#drawer.open{display:block}
+#drawer a{display:block;padding:13px 6px;color:var(--ink);text-decoration:none;font-weight:600;
+  border-bottom:1px solid var(--line)}
+#drawer a:last-child{border-bottom:0;color:var(--acc)}
+
+/* ==========================================================================
+   [DEEPSEEK-TAKE] Clean core structure: HERO → CAPABILITIES → LAB
+   (Architectures + Receipts kept as compact supporting sections — Qwen features
+   the brief explicitly says to keep)
+   ========================================================================== */
+main{position:relative;z-index:1}
+section{padding:clamp(56px,9vw,104px) 0}
+.kicker{font-family:var(--f-mono);font-size:.72rem;letter-spacing:.22em;color:var(--acc);
+  text-transform:uppercase;display:flex;align-items:center;gap:10px}
+.kicker::after{content:"";height:1px;flex:0 0 44px;background:var(--line2)}
+h2.sec{font-family:var(--f-disp);font-size:clamp(1.9rem,5vw,3.3rem);text-transform:uppercase;
+  line-height:1.04;margin:14px 0 10px}
+.sec-sub{color:var(--mut);max-width:62ch;font-size:.98rem}
+
+/* HERO */
+#top{padding-top:calc(var(--head-h) + clamp(36px,7vw,84px));padding-bottom:clamp(36px,6vw,64px)}
+.hero-grid{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:clamp(24px,4vw,56px);align-items:center}
+/* [REPO-DATA] hero logo — exact file, max-width, aspect preserved */
+.hero-logo{max-width:clamp(88px,16vw,132px);width:100%;height:auto;margin-bottom:18px;
+  filter:drop-shadow(0 10px 30px rgba(63,214,232,.25))}
+h1{font-family:var(--f-disp);font-size:clamp(2.7rem,10.5vw,6.4rem);line-height:.98;
+  text-transform:uppercase;letter-spacing:.01em}
+h1 .thin{color:var(--acc)}
+.hero-tag{font-family:var(--f-mono);color:var(--acc2);font-size:clamp(.8rem,2vw,.95rem);
+  margin:10px 0 14px;letter-spacing:.06em}
+.hero-p{color:var(--mut);max-width:56ch;font-size:clamp(.92rem,2vw,1.02rem)}
+.hero-p code{font-family:var(--f-mono);font-size:.85em;color:var(--ink);background:var(--chip);
+  padding:1px 6px;border-radius:6px}
+.cta-row{display:flex;flex-wrap:wrap;gap:12px;margin-top:24px}
+.btn{display:inline-flex;align-items:center;gap:9px;padding:13px 22px;border-radius:12px;
+  font-weight:700;font-size:.92rem;text-decoration:none;border:1px solid var(--line2);
+  color:var(--ink);background:var(--panel);transition:transform .15s,border-color .2s}
+.btn:hover{transform:translateY(-2px);border-color:var(--acc)}
+.btn.pri{background:var(--acc);border-color:var(--acc);color:#04141a}
+:root[data-theme="light"] .btn.pri{color:#fff}
+/* [REPO-DATA] release badge — real tag + real date from releases/tag/v1.3.22 */
+.release-badge{display:inline-flex;align-items:center;gap:9px;margin-top:20px;font-family:var(--f-mono);
+  font-size:.74rem;color:var(--lime);text-decoration:none;border:1px dashed var(--line2);
+  padding:7px 13px;border-radius:99px}
+.release-badge .dot{width:7px;height:7px;border-radius:99px;background:var(--lime);
+  box-shadow:0 0 10px var(--lime)}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-top:30px}
+.stat{border:1px solid var(--line);background:var(--panel);border-radius:var(--rad);padding:13px 14px}
+.stat b{font-family:var(--f-disp);font-size:clamp(1.35rem,3.4vw,2rem);display:block;color:var(--acc)}
+.stat span{font-size:.68rem;color:var(--mut);font-family:var(--f-mono);letter-spacing:.04em}
+
+/* [DEEPSEEK-TAKE] Simple terminal — one-click copy of the full quickstart */
+.term{background:var(--term);border:1px solid var(--line2);border-radius:var(--rad);
+  box-shadow:var(--shadow);overflow:hidden;color:#d7e0ea}
+.term-head{display:flex;align-items:center;gap:8px;padding:11px 14px;border-bottom:1px solid #223046;
+  background:rgba(255,255,255,.03)}
+.term-head i{width:11px;height:11px;border-radius:99px;display:block}
+.term-head i:nth-child(1){background:#ff5f57}.term-head i:nth-child(2){background:#febc2e}
+.term-head i:nth-child(3){background:#28c840}
+.term-head span{margin-left:8px;font-family:var(--f-mono);font-size:.7rem;color:#8b98ab}
+.term pre{padding:16px 16px 6px;font-family:var(--f-mono);font-size:clamp(.68rem,1.6vw,.8rem);
+  line-height:1.9;white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word;overflow-x:hidden}
+.term .p{color:#3fd6e8}.term .c{color:#e7ecf3}.term .cm{color:#66738a}
+.term-foot{display:flex;gap:8px;padding:10px 14px 14px;flex-wrap:wrap}
+.copy-btn{font-family:var(--f-mono);font-size:.72rem;font-weight:700;padding:8px 14px;
+  border-radius:9px;border:1px solid #2c3a52;color:#3fd6e8;background:rgba(63,214,232,.07)}
+.copy-btn:hover{background:rgba(63,214,232,.16)}
+.copy-btn.ghost{color:#9aa4b4;background:transparent}
+
+/* Ticker (Qwen) — pure CSS, duplicated track, killed by reduced-motion */
+.ticker{border-block:1px solid var(--line);overflow:hidden;background:var(--bg2)}
+.ticker-track{display:flex;gap:0;width:max-content;animation:tick 30s linear infinite}
+.ticker span{font-family:var(--f-mono);font-size:.72rem;color:var(--mut);padding:10px 0;white-space:nowrap}
+.ticker b{color:var(--acc);font-weight:500;padding:0 14px}
+@keyframes tick{to{transform:translateX(-50%)}}
+
+/* Capability cards */
+.cards{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-top:34px}
+.card{border:1px solid var(--line);background:var(--panel);border-radius:var(--rad);
+  padding:22px;position:relative;overflow:hidden;transition:border-color .2s,transform .2s}
+.card:hover{border-color:var(--acc);transform:translateY(-3px)}
+.card .num{font-family:var(--f-mono);font-size:.68rem;color:var(--acc2)}
+.card h3{font-size:1.06rem;font-weight:800;margin:8px 0 8px}
+.card p{font-size:.86rem;color:var(--mut)}
+.flags{display:flex;flex-wrap:wrap;gap:6px;margin-top:14px}
+.flags code{font-family:var(--f-mono);font-size:.66rem;color:var(--acc);background:var(--chip);
+  border:1px solid var(--line);padding:3px 8px;border-radius:7px}
+.mini-row{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-top:14px}
+.mini{border:1px dashed var(--line2);border-radius:var(--rad);padding:16px 18px;background:var(--bg2)}
+.mini h4{font-size:.9rem;margin-bottom:5px}
+.mini p{font-size:.78rem;color:var(--mut)}
+.mini code{font-family:var(--f-mono);font-size:.72em;color:var(--acc2)}
+
+/* ==========================================================================
+   [QWEN-KEEP] LAB — full console; [REPO-DATA] real repo photos drive the slider
+   ========================================================================== */
+.lab-shell{border:1px solid var(--line);background:var(--panel);border-radius:18px;
+  padding:clamp(14px,2.6vw,26px);margin-top:30px;box-shadow:var(--shadow)}
+.lab-top{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;margin-bottom:14px}
+.tabs{display:flex;border:1px solid var(--line2);border-radius:11px;overflow:hidden}
+.tabs button{padding:9px 16px;font-size:.8rem;font-weight:700;color:var(--mut);background:var(--bg2)}
+.tabs button[aria-selected="true"]{background:var(--acc);color:#04141a}
+:root[data-theme="light"] .tabs button[aria-selected="true"]{color:#fff}
+.pair-selects{display:flex;gap:8px;flex-wrap:wrap}
+.pair-selects label{font-family:var(--f-mono);font-size:.64rem;color:var(--mut);display:block;margin-bottom:3px}
+.pair-selects select{background:var(--bg2);color:var(--ink);border:1px solid var(--line2);
+  border-radius:9px;padding:8px 10px;font-size:.78rem;font-family:var(--f-mono);max-width:230px}
+.stage{position:relative;border-radius:12px;overflow:hidden;border:1px solid var(--line2);
+  background:var(--paper);touch-action:pan-y;user-select:none;-webkit-user-select:none}
+.stage canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+#afterCv{z-index:2}
+.lab-chip{position:absolute;top:10px;z-index:4;font-family:var(--f-mono);font-size:.6rem;
+  letter-spacing:.06em;padding:5px 9px;border-radius:7px;background:rgba(5,8,12,.72);color:#dff6fa;
+  border:1px solid rgba(63,214,232,.35);max-width:46%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;pointer-events:none}
+.lab-chip.l{left:10px}.lab-chip.r{right:10px;color:#efe9ff;border-color:rgba(167,139,250,.4)}
+#handle{position:absolute;top:0;bottom:0;left:50%;width:34px;margin-left:-17px;z-index:5;
+  cursor:ew-resize;touch-action:none;display:flex;align-items:center;justify-content:center}
+#handle::before{content:"";position:absolute;top:0;bottom:0;left:50%;width:2px;margin-left:-1px;
+  background:var(--acc);box-shadow:0 0 14px var(--acc)}
+#handle .grip{width:34px;height:34px;border-radius:99px;background:var(--acc);color:#04141a;
+  display:grid;place-items:center;font-weight:900;font-size:.72rem;box-shadow:0 4px 16px rgba(0,0,0,.45)}
+:root[data-theme="light"] #handle .grip{color:#fff}
+.stage-note{position:absolute;inset:auto 0 0 0;z-index:4;padding:26px 12px 8px;font-family:var(--f-mono);
+  font-size:.6rem;color:#cfe9ef;background:linear-gradient(transparent,rgba(4,7,11,.78));pointer-events:none}
+#stageLoading{position:absolute;inset:0;z-index:6;display:none;place-items:center;background:rgba(6,9,13,.6);
+  -webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px);color:#dff6fa;font-family:var(--f-mono);font-size:.75rem}
+#stageLoading.on{display:grid}
+.spin{width:26px;height:26px;border:3px solid rgba(63,214,232,.25);border-top-color:var(--acc);
+  border-radius:99px;animation:sp 1s linear infinite;margin:0 auto 10px}
+@keyframes sp{to{transform:rotate(360deg)}}
+.pair-meta{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;margin-top:12px;
+  font-family:var(--f-mono);font-size:.68rem;color:var(--mut)}
+.pair-meta b{color:var(--acc);font-weight:500}
+.pair-meta a{color:var(--acc2);text-decoration:none}
+.pair-meta a:hover{text-decoration:underline}
+.cmd-line{display:flex;gap:8px;align-items:center;margin-top:10px;background:var(--term);
+  border:1px solid var(--line2);border-radius:10px;padding:9px 12px;max-width:100%}
+.cmd-line code{font-family:var(--f-mono);font-size:.66rem;color:#d7e0ea;white-space:normal;
+  overflow-wrap:anywhere;word-break:break-word;flex:1;min-width:0}
+.notice{display:none;margin-top:10px;font-size:.76rem;color:var(--warn);border:1px dashed var(--warn);
+  border-radius:10px;padding:9px 12px}
+.notice.on{display:block}
+
+/* [QWEN-KEEP] FULL console — every control preserved from the Qwen build */
+.console{margin-top:16px;border:1px solid var(--line);border-radius:12px;background:var(--bg2);padding:16px}
+.console-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:14px}
+.console-head h3{font-family:var(--f-mono);font-size:.72rem;letter-spacing:.2em;color:var(--acc);text-transform:uppercase}
+.transport-dot{width:8px;height:8px;border-radius:99px;background:var(--lime);box-shadow:0 0 9px var(--lime)}
+.transport-dot.paused{background:var(--warn);box-shadow:0 0 9px var(--warn)}
+#transportState{font-family:var(--f-mono);font-size:.66rem;color:var(--mut)}
+.ctrl-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(158px,1fr));gap:14px}
+.ctrl label{display:flex;justify-content:space-between;font-family:var(--f-mono);font-size:.62rem;
+  letter-spacing:.1em;color:var(--mut);text-transform:uppercase;margin-bottom:7px}
+.ctrl output{color:var(--acc)}
+.ctrl select{width:100%;background:var(--panel);color:var(--ink);border:1px solid var(--line2);
+  border-radius:9px;padding:8px;font-family:var(--f-mono);font-size:.74rem}
+.ctrl input[type=range]{width:100%;accent-color:var(--acc);height:26px}
+.switch{display:flex;align-items:center;gap:9px;font-family:var(--f-mono);font-size:.7rem;color:var(--mut)}
+.switch input{width:36px;height:20px;appearance:none;-webkit-appearance:none;background:var(--line);
+  border-radius:99px;position:relative;cursor:pointer;transition:background .2s}
+.switch input::after{content:"";position:absolute;top:3px;left:3px;width:14px;height:14px;border-radius:99px;
+  background:var(--ink);transition:left .2s}
+.switch input:checked{background:var(--acc)}
+.switch input:checked::after{left:19px}
+.console-foot{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:16px}
+.t-btn{font-family:var(--f-mono);font-size:.7rem;font-weight:700;padding:9px 15px;border-radius:9px;
+  border:1px solid var(--line2);background:var(--panel);color:var(--ink)}
+.t-btn:hover{border-color:var(--acc);color:var(--acc)}
+.t-btn.hot{background:var(--acc);border-color:var(--acc);color:#04141a}
+:root[data-theme="light"] .t-btn.hot{color:#fff}
+.readouts{margin-left:auto;display:flex;gap:8px;flex-wrap:wrap}
+.readout{font-family:var(--f-mono);font-size:.62rem;color:var(--mut);border:1px solid var(--line);
+  background:var(--panel);padding:6px 10px;border-radius:8px}
+.readout b{color:var(--lime);font-weight:500}
+.kbd-hint{font-family:var(--f-mono);font-size:.62rem;color:var(--mut);margin-top:12px}
+.kbd-hint kbd{border:1px solid var(--line2);border-bottom-width:2px;border-radius:5px;padding:1px 5px;font-size:.95em}
+.lab-foot{font-size:.74rem;color:var(--mut);margin-top:14px;max-width:88ch}
+.lab-foot a{color:var(--acc2)}
+
+/* Architecture browser */
+.arch-tools{display:flex;flex-wrap:wrap;gap:10px;margin:26px 0 16px;align-items:center}
+.arch-search{flex:1;min-width:210px;background:var(--panel);border:1px solid var(--line2);
+  border-radius:11px;color:var(--ink);padding:11px 15px;font-family:var(--f-mono);font-size:.8rem}
+.chip-row{display:flex;gap:6px}
+.f-chip{font-family:var(--f-mono);font-size:.68rem;padding:8px 14px;border-radius:99px;
+  border:1px solid var(--line2);color:var(--mut);background:var(--panel)}
+.f-chip[aria-pressed="true"]{background:var(--acc);border-color:var(--acc);color:#04141a;font-weight:700}
+:root[data-theme="light"] .f-chip[aria-pressed="true"]{color:#fff}
+#archCount{font-family:var(--f-mono);font-size:.66rem;color:var(--mut);margin-bottom:12px}
+.arch-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(148px,1fr));gap:9px}
+.arch{border:1px solid var(--line);background:var(--panel);border-radius:11px;padding:12px 13px;
+  text-align:left;transition:border-color .15s,transform .15s}
+.arch:hover{border-color:var(--acc);transform:translateY(-2px)}
+.arch b{display:block;font-family:var(--f-mono);font-size:.74rem;font-weight:700;color:var(--ink)}
+.arch span{font-family:var(--f-mono);font-size:.56rem;letter-spacing:.08em;color:var(--acc2);text-transform:uppercase}
+.arch[data-src="both"] span{color:var(--lime)}
+.arch-empty{display:none;border:1px dashed var(--line2);border-radius:var(--rad);padding:34px;
+  text-align:center;color:var(--mut);font-family:var(--f-mono);font-size:.8rem}
+.arch-empty.on{display:block}
+.arch-empty button{color:var(--acc);text-decoration:underline;font-family:inherit;font-size:inherit;margin-top:8px}
+
+/* ==========================================================================
+   [REPO-DATA] RECEIPTS — Repo-Test.md / VERSION.md / v1.3.22 release facts
+   ========================================================================== */
+.receipts{display:grid;grid-template-columns:1.2fr 1fr;gap:14px;margin-top:30px}
+.rcard{border:1px solid var(--line);background:var(--panel);border-radius:var(--rad);padding:22px}
+.rcard h3{font-size:1rem;font-weight:800;margin-bottom:10px;display:flex;gap:9px;align-items:center}
+.rcard h3 .tag{font-family:var(--f-mono);font-size:.6rem;color:var(--acc);border:1px solid var(--line2);
+  padding:2px 8px;border-radius:99px}
+.rcard p,.rcard li{font-size:.82rem;color:var(--mut)}
+.rcard ul{list-style:none;margin-top:8px}
+.rcard li{padding:6px 0 6px 18px;position:relative}
+.rcard li::before{content:"▸";position:absolute;left:0;color:var(--acc)}
+.rcard code{font-family:var(--f-mono);font-size:.85em;color:var(--acc2);background:var(--chip);
+  padding:1px 5px;border-radius:5px}
+.rcard a.plain{color:var(--acc);text-decoration:none;font-weight:600}
+.matrix-wrap{margin-top:14px}
+.matrix{display:grid;grid-template-columns:minmax(64px,118px) repeat(7,minmax(24px,1fr));
+  gap:4px;min-width:0;width:100%}
+.matrix .mh{font-family:var(--f-mono);font-size:.56rem;color:var(--mut);display:flex;align-items:center;
+  justify-content:center;text-align:center;padding:4px 2px}
+.matrix .rh{justify-content:flex-start;color:var(--acc);font-size:.58rem}
+.matrix button{height:30px;border-radius:6px;border:1px solid var(--line);background:var(--bg2);
+  transition:background .15s,border-color .15s}
+.matrix button:hover,.matrix button:focus-visible{background:var(--acc);border-color:var(--acc)}
+.tile-table{width:100%;border-collapse:collapse;margin-top:12px;font-family:var(--f-mono);font-size:.66rem}
+.tile-table th{color:var(--mut);text-align:left;font-weight:500;padding:6px 8px;border-bottom:1px solid var(--line)}
+.tile-table td{padding:6px 8px;border-bottom:1px solid var(--line);color:var(--ink)}
+.tile-table td:last-child{color:var(--lime)}
+.rel-head{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
+.rel-head a{font-family:var(--f-disp);font-size:1.5rem;color:var(--acc);text-decoration:none;text-transform:uppercase}
+.rel-head time{font-family:var(--f-mono);font-size:.66rem;color:var(--mut)}
+.assets{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+.assets a{font-family:var(--f-mono);font-size:.64rem;color:var(--ink);border:1px solid var(--line2);
+  padding:6px 11px;border-radius:8px;text-decoration:none}
+.assets a:hover{border-color:var(--acc);color:var(--acc)}
+
+/* CTA + footer */
+.cta-band{text-align:center;border-top:1px solid var(--line)}
+.cta-band h2{font-family:var(--f-disp);font-size:clamp(2rem,6vw,3.6rem);text-transform:uppercase}
+.cta-cmd{display:flex;gap:10px;align-items:center;width:100%;max-width:100%;margin:22px auto 0;
+  background:var(--term);border:1px solid var(--line2);border-radius:12px;padding:13px 16px}
+.cta-cmd code{font-family:var(--f-mono);font-size:clamp(.6rem,1.7vw,.78rem);color:#d7e0ea;
+  white-space:normal;overflow-wrap:anywhere;word-break:break-word;min-width:0}
+footer{border-top:1px solid var(--line);background:var(--bg2);padding:44px 0 34px;position:relative;z-index:1}
+.foot-grid{display:grid;grid-template-columns:1.4fr 1fr 1fr 1.2fr;gap:26px}
+.foot-grid h4{font-family:var(--f-mono);font-size:.66rem;letter-spacing:.18em;color:var(--acc);
+  text-transform:uppercase;margin-bottom:12px}
+.foot-grid a{display:block;color:var(--mut);text-decoration:none;font-size:.8rem;padding:4px 0}
+.foot-grid a:hover{color:var(--acc)}
+.foot-brand img{max-height:44px;width:auto;margin-bottom:12px}
+.foot-brand p{font-size:.78rem;color:var(--mut);max-width:34ch}
+.foot-bottom{display:flex;flex-wrap:wrap;gap:10px;justify-content:space-between;margin-top:34px;
+  padding-top:18px;border-top:1px solid var(--line);font-family:var(--f-mono);font-size:.64rem;color:var(--mut)}
+
+/* Toast + reveal + noscript */
+#toast{position:fixed;left:50%;bottom:26px;transform:translate(-50%,80px);z-index:150;
+  background:var(--ink);color:var(--bg);font-family:var(--f-mono);font-size:.74rem;font-weight:700;
+  padding:11px 20px;border-radius:99px;opacity:0;transition:transform .25s,opacity .25s;pointer-events:none;
+  max-width:88vw;text-align:center}
+#toast.show{transform:translate(-50%,0);opacity:1}
+.rv{opacity:0;transform:translateY(16px);transition:opacity .6s ease,transform .6s ease}
+.rv.in{opacity:1;transform:none}
+noscript .ns{display:block;background:var(--warn);color:#111;padding:12px;text-align:center;font-weight:700}
+
+/* ==========================================================================
+   [QWEN-KEEP] Multi-level responsive — iPad / iPhone 8+ / X / 8 / SE
+   ========================================================================== */
+@media (max-width:1024px){
+  .hero-grid{grid-template-columns:1fr;gap:30px}
+  .receipts{grid-template-columns:1fr}
+  .foot-grid{grid-template-columns:1fr 1fr}
+}
+@media (max-width:860px){
+  nav.desk{display:none}
+  #menuBtn{display:grid}
+  .gh-btn span{display:none}
+  .cards{grid-template-columns:1fr 1fr}
+  .mini-row{grid-template-columns:1fr}
+}
+@media (max-width:640px){
+  :root{--head-h:58px}
+  .cards{grid-template-columns:1fr}
+  .stats{grid-template-columns:1fr 1fr}
+  .ver-chip{display:none}
+  .pair-selects{width:100%}
+  .pair-selects select{max-width:100%;width:100%}
+  .pair-selects>div{flex:1;min-width:140px}
+  .readouts{margin-left:0;width:100%}
+  .foot-grid{grid-template-columns:1fr}
+  .lab-chip{max-width:42%}
+}
+@media (max-width:380px){ /* iPhone SE / iPhone 8 */
+  .btn{padding:11px 15px;font-size:.84rem}
+  .t-btn{padding:8px 11px}
+  .brand b{font-size:.95rem}
+  .term pre{font-size:.62rem}
+  .head-in{gap:8px}
+  .ver-chip{font-size:.6rem;padding:2px 5px}
+  .gh-btn span{display:none}
+}
+@media (prefers-reduced-motion:reduce){
+  html{scroll-behavior:auto}
+  .ticker-track{animation:none}
+  .rv{opacity:1;transform:none;transition:none}
+  .spin{animation-duration:2s}
+  *{transition-duration:.01ms !important}
+}
+</style>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<div id="progress" aria-hidden="true"></div>
+
+<!-- [DEEPSEEK-TAKE] lightweight WebGL background · [QWEN-KEEP] grain overlay -->
+<canvas id="bg" aria-hidden="true"></canvas>
+<div class="grain" aria-hidden="true"></div>
+
+<!-- ===================== [QWEN-KEEP] HEADER ===================== -->
+<header id="header">
+  <div class="head-in">
+    <a class="brand" href="#top" aria-label="HG-ESR-NET home">
+      <!-- [REPO-DATA] exact required logo file, aspect ratio preserved -->
+      <img src="https://raw.githubusercontent.com/Hanzet22/HG-ESR-NET/main/assets/New%20Project%2014%20%5BE30CFCE%5D.png" alt="HG-ESR-NET logo" width="32" height="32">
+      <b>HG-ESR-NET</b>
+    </a>
+    <!-- [REPO-DATA] version baked from VERSION at deploy time; LIVE-SYNC keeps it current -->
+    <span class="ver-chip" data-live="tag">v1.3.22</span>
+    <nav class="desk" aria-label="Primary">
+      <a href="#capabilities">Capabilities</a>
+      <a href="#lab">Lab</a>
+      <a href="#archs">Architectures</a>
+      <a href="#receipts">Receipts</a>
+    </nav>
+    <div class="head-actions">
+      <button class="icon-btn" id="themeBtn" aria-pressed="false" aria-label="Toggle light / dark theme">
+        <svg class="sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
+        <svg class="moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
+      </button>
+      <a class="gh-btn" href="https://github.com/Hanzet22/HG-ESR-NET/" target="_blank" rel="noopener">
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg>
+        <span>GitHub</span>
+      </a>
+      <button class="icon-btn" id="menuBtn" aria-expanded="false" aria-controls="drawer" aria-label="Open menu">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+      </button>
+    </div>
+  </div>
+</header>
+<nav id="drawer" aria-label="Mobile">
+  <a href="#capabilities">Capabilities</a>
+  <a href="#lab">Before / After Lab</a>
+  <a href="#archs">Architectures</a>
+  <a href="#receipts">Receipts &amp; Release</a>
+  <a href="https://github.com/Hanzet22/HG-ESR-NET/" target="_blank" rel="noopener">GitHub ↗</a>
+</nav>
+
+<main id="main">
+<!-- ===================== HERO · [DEEPSEEK-TAKE] structure ===================== -->
+<section id="top" aria-labelledby="heroTitle">
+  <div class="wrap hero-grid">
+    <div>
+      <p class="kicker">Mesin Universal · BSD-3-Clause</p>
+      <!-- [REPO-DATA] exact required logo, hero placement, max-width, no stretch -->
+      <img class="hero-logo" src="https://raw.githubusercontent.com/Hanzet22/HG-ESR-NET/main/assets/New%20Project%2014%20%5BE30CFCE%5D.png" alt="HG-ESR-NET project logo" style="margin-top:18px">
+      <h1 id="heroTitle">HG-ESR-<span class="thin">NET</span></h1>
+      <p class="hero-tag">Universal Architecture Super-Resolution Inference Engine</p>
+      <!-- [REPO-DATA] copy from README.md -->
+      <p class="hero-p">Point it at any <code>.pth</code> / <code>.safetensors</code> / <code>.onnx</code> / <code>.ckpt</code>
+        checkpoint from OpenModelDB, HuggingFace, or your own training run — it detects the architecture,
+        builds the network, and runs inference. ESRGAN, SPAN, OmniSR, SwinIR, HAT, DAT, RealCUGAN and 50+ more.</p>
+      <div class="cta-row">
+        <a class="btn pri" href="https://github.com/Hanzet22/HG-ESR-NET/" target="_blank" rel="noopener">View on GitHub ↗</a>
+        <a class="btn" href="#lab">Open the lab ↓</a>
+      </div>
+      <!-- [REPO-DATA] fallback release baked at deploy time; LIVE-SYNC refreshes it from the GitHub API -->
+      <a class="release-badge" id="relBadge" href="https://github.com/Hanzet22/HG-ESR-NET/releases/tag/v1.3.22" target="_blank" rel="noopener">
+        <span class="dot" aria-hidden="true"></span> Latest Release: v1.3.22 · Dec 11, 2026 · first tagged release
+      </a>
+      <!-- [REPO-DATA] all four numbers verified in README.md / Repo-Test.md -->
+      <div class="stats" role="list">
+        <div class="stat" role="listitem"><b>52</b><span>architectures¹</span></div>
+        <div class="stat" role="listitem"><b>4</b><span>checkpoint formats</span></div>
+        <div class="stat" role="listitem"><b>42</b><span>renders · 6 models × 7 inputs</span></div>
+        <div class="stat" role="listitem"><b>3.10–3.14</b><span>Python, CI-verified</span></div>
+      </div>
+      <p class="mono" style="font-size:.62rem;color:var(--mut);margin-top:10px">¹ 42 via Spandrel out of the box · 52 with the optional spandrel_extra_arches package.</p>
+    </div>
+
+    <!-- [DEEPSEEK-TAKE] simple terminal, 1-click copy · [REPO-DATA] exact README quickstart -->
+    <div class="term" aria-label="30-second quickstart terminal">
+      <div class="term-head"><i></i><i></i><i></i><span>bash — 30-second quickstart</span></div>
+      <pre id="quickstart"><span class="p">$</span> <span class="c">git clone https://github.com/Hanzet22/HG-ESR-NET.git</span>
+<span class="p">$</span> <span class="c">cd HG-ESR-NET</span>
+<span class="p">$</span> <span class="c">pip install -r requirements.txt</span>
+<span class="p">$</span> <span class="c">python inference_realesrgan.py -i inputs/ --model_path weights/your_model.pth -o results/</span>
+<span class="cm"># architecture + scale auto-detected — no config, no arch code</span></pre>
+      <div class="term-foot">
+        <button class="copy-btn" data-copy="quickstart">⧉ Copy all 4 lines</button>
+        <button class="copy-btn ghost" data-copy-text="git clone https://github.com/Hanzet22/HG-ESR-NET.git">Clone only</button>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- [QWEN-KEEP] ticker — repo facts only -->
+<div class="ticker" aria-hidden="true">
+  <div class="ticker-track" id="tickerTrack">
+    <span><b>52 architectures</b>·<b>4 checkpoint formats</b>·<b>Spandrel first</b>·<b>archs2/ fallback</b>·<b>OOM sub-tile retry</b>·<b>Python 3.10–3.14</b>·<b>no basicsr for inference</b>·<b>6 models × 7 inputs</b>·<b>BSD-3-Clause</b>·<b>Dari Riau untuk dunia</b>·</span>
+  </div>
+</div>
+
+<!-- ===================== 01 CAPABILITIES · [REPO-DATA] README feature table ===================== -->
+<section id="capabilities" aria-labelledby="capTitle">
+  <div class="wrap">
+    <p class="kicker rv">01 / Kemampuan</p>
+    <h2 class="sec rv" id="capTitle">One loader. Every checkpoint.</h2>
+    <p class="sec-sub rv">Hybrid detection: Spandrel first, then a hand-written <span class="mono">archs2/</span> registry.
+      No config, no arch code, no hand-editing the inference script per model.</p>
+    <div class="cards">
+      <article class="card rv"><span class="num">01</span><h3>Universal model loader</h3>
+        <p>Spandrel first — 42 architectures, 52 with <span class="mono">spandrel_extra_arches</span>, hyperparameters inferred
+        from the raw state_dict. Then the hand-written <span class="mono">archs2/</span> fallback registry.</p>
+        <div class="flags"><code>--model_path</code><code>--arch</code><code>--scale</code></div></article>
+      <article class="card rv"><span class="num">02</span><h3>Model from a link</h3>
+        <p>Google Drive, HuggingFace, CivitAI, GitHub/GitLab, OneDrive/SharePoint and MediaFire share links auto-converted
+        to direct downloads, cached under <span class="mono">weights/from_url/</span>.</p>
+        <div class="flags"><code>--model_url</code><code>--dfl</code></div></article>
+      <article class="card rv"><span class="num">03</span><h3>4 checkpoint formats</h3>
+        <p><span class="mono">.pth / .safetensors / .onnx / .ckpt</span> out of the box. ONNX runs through a separate,
+        honest ONNXRuntime path — <span class="mono">load_onnx_model()</span> — not the PyTorch detector.</p>
+        <div class="flags"><code>.pth</code><code>.safetensors</code><code>.onnx</code><code>.ckpt</code></div></article>
+      <article class="card rv"><span class="num">04</span><h3>Automatic OOM recovery</h3>
+        <p>A tile that runs out of VRAM retries at a reduced sub-tile size instead of crashing; memory is proactively
+        freed between batch images. Extended to CPU memory in V1.3.16.</p>
+        <div class="flags"><code>--tile 512</code><code>sub-tile retry</code></div></article>
+      <article class="card rv"><span class="num">05</span><h3>Structured logging</h3>
+        <p>From errors-only to every detection score, cache hit and retry attempt — timestamped, filterable output
+        you can read while a 400-image batch runs.</p>
+        <div class="flags"><code>--log_level debug</code><code>--verbose</code></div></article>
+      <article class="card rv"><span class="num">06</span><h3>Python 3.10 – 3.14</h3>
+        <p>CI matrix across all five versions, now inside Debian containers. <span class="mono">basicsr</span> is not
+        required for inference — only the optional <span class="mono">.[train]</span> extra.</p>
+        <div class="flags"><code>spandrel</code><code>no basicsr</code><code>Debian CI</code></div></article>
+    </div>
+    <div class="mini-row">
+      <div class="mini rv"><h4>Sanity check before you trust it</h4>
+        <p><code>test_universal_loader.py</code> verifies torch / spandrel / CUDA and the fallback registry, and can dummy-forward-pass a real checkpoint.</p></div>
+      <div class="mini rv"><h4>Real-ESRGAN options preserved</h4>
+        <p>fp16/fp32 toggle, tiling, pre-padding, GFPGAN <code>--face_enhance</code>, plus <code>--compare</code> and <code>--model_info</code> — all on top of the universal loader.</p></div>
+      <div class="mini rv"><h4>Ship it with cog</h4>
+        <p><code>cog.yaml</code> + <code>cog_predict.py</code> run the same loader on Replicate: <code>cog push r8.im/&lt;user&gt;/hg-esr-net</code>.</p></div>
+    </div>
+  </div>
+</section>
+
+<!-- ===================== 02 LAB · [QWEN-KEEP] console · [REPO-DATA] real photos ===================== -->
+<section id="lab" aria-labelledby="labTitle">
+  <div class="wrap">
+    <p class="kicker rv">02 / Laboratorium</p>
+    <h2 class="sec rv" id="labTitle">Drag the resolution line.</h2>
+    <p class="sec-sub rv">Real renders from the repository: originals from <span class="mono">inputs/</span>, upscaled results
+      from <span class="mono">Comparison/&lt;model&gt;/</span> — 6 models × 7 inputs, rendered with the universal loader
+      using <span class="mono">-s 4 --fp32</span> on CPU. Offline? The dither sim runs entirely locally.</p>
+
+    <div class="lab-shell rv" id="labShell">
+      <div class="lab-top">
+        <div class="tabs" role="tablist" aria-label="Lab mode">
+          <button id="tabPhoto" role="tab" aria-selected="true" aria-controls="stage">Repo photos</button>
+          <button id="tabSim" role="tab" aria-selected="false" aria-controls="stage">Dither sim</button>
+        </div>
+        <div class="pair-selects" id="photoControls">
+          <div><label for="modelSel">MODEL (Repo-Test.md)</label>
+            <select id="modelSel" aria-label="Comparison model"></select></div>
+          <div><label for="inputSel">INPUT (inputs/)</label>
+            <select id="inputSel" aria-label="Demo input"></select></div>
+        </div>
+      </div>
+
+      <div class="stage" id="stage">
+        <canvas id="beforeCv" aria-hidden="true"></canvas>
+        <canvas id="afterCv" aria-hidden="true"></canvas>
+        <canvas id="simCv" aria-hidden="true" style="display:none"></canvas>
+        <span class="lab-chip l" id="chipL">BEFORE</span>
+        <span class="lab-chip r" id="chipR">AFTER</span>
+        <div id="handle" role="slider" tabindex="0" aria-label="Before / after split"
+             aria-valuemin="0" aria-valuemax="100" aria-valuenow="50" aria-orientation="horizontal">
+          <span class="grip" aria-hidden="true">⇔</span>
+        </div>
+        <p class="stage-note" id="stageNote">drag the handle · ← → keys · click anywhere</p>
+        <div id="stageLoading" role="status"><div><div class="spin"></div>fetching real renders from the repo…</div></div>
+      </div>
+      <div class="notice" id="labNotice" role="status"></div>
+
+      <div class="pair-meta" id="pairMeta">
+        <span>arch <b id="mArch">—</b></span>
+        <span>native <b id="mScale">—</b></span>
+        <span>CPU tile <b id="mTile">—</b></span>
+        <a id="linkBefore" href="https://github.com/Hanzet22/HG-ESR-NET/tree/main/inputs" target="_blank" rel="noopener">before file ↗</a>
+        <a id="linkAfter" href="https://github.com/Hanzet22/HG-ESR-NET/tree/main/Comparison" target="_blank" rel="noopener">after file ↗</a>
+        <a href="https://github.com/Hanzet22/HG-ESR-NET/blob/main/Repo-Test.md" target="_blank" rel="noopener">Repo-Test.md ↗</a>
+      </div>
+      <div class="cmd-line" id="cmdLine">
+        <code id="pairCmd">python inference_realesrgan.py -i inputs/ -o results/ --model_path &lt;model&gt; -s 4 --fp32 -t 512</code>
+        <button class="copy-btn" data-copy="pairCmd" aria-label="Copy inference command">⧉</button>
+      </div>
+
+      <!-- [QWEN-KEEP] FULL console — nothing removed, only merged -->
+      <div class="console" aria-label="Render console">
+        <div class="console-head">
+          <h3>Render Console · Konsol</h3>
+          <span class="transport-dot" id="transportDot" aria-hidden="true"></span>
+          <span id="transportState">Running</span>
+        </div>
+        <div class="ctrl-grid">
+          <div class="ctrl"><label for="ditherSel">Dither</label>
+            <select id="ditherSel">
+              <option value="off" selected>Off</option>
+              <option value="bayer">Bayer 8×8</option>
+              <option value="fs">Floyd–Steinberg</option>
+            </select></div>
+          <div class="ctrl"><label for="scaleSel">Scale</label>
+            <select id="scaleSel">
+              <option>1</option><option>2</option><option>3</option><option selected>4</option>
+              <option>5</option><option>6</option><option>7</option><option>8</option>
+            </select></div>
+          <div class="ctrl"><label for="speedR">Speed <output id="speedO">1.00</output></label>
+            <input type="range" id="speedR" min="0" max="2" step="0.05" value="1"></div>
+          <div class="ctrl"><label for="contrastR">Contrast <output id="contrastO">1.30</output></label>
+            <input type="range" id="contrastR" min="0.5" max="2.5" step="0.05" value="1.3"></div>
+          <div class="ctrl"><label for="turbR">Turbulence <output id="turbO">0.70</output></label>
+            <input type="range" id="turbR" min="0" max="1.5" step="0.05" value="0.7"></div>
+          <div class="ctrl"><label for="grainR">Grain <output id="grainO">0.35</output></label>
+            <input type="range" id="grainR" min="0" max="1" step="0.05" value="0.35"></div>
+          <div class="ctrl"><label id="invLabel">Invert</label>
+            <span class="switch"><input type="checkbox" id="invertC" aria-labelledby="invLabel"><span>ink ⇄ paper</span></span></div>
+        </div>
+        <div class="console-foot">
+          <button class="t-btn hot" id="pauseBtn" aria-pressed="false">⏸ Pause</button>
+          <button class="t-btn" id="randomBtn">⚄ Random</button>
+          <button class="t-btn" id="resetBtn">↺ Reset</button>
+          <button class="t-btn" id="exportBtn">⬇ PNG</button>
+          <div class="readouts" aria-live="off">
+            <span class="readout">GRID <b id="roGrid">—</b></span>
+            <span class="readout">CELL <b id="roCell">—</b></span>
+            <span class="readout">FPS <b id="roFps">—</b></span>
+            <span class="readout">SPLIT <b id="roSplit">50%</b></span>
+          </div>
+        </div>
+        <p class="kbd-hint">focus the lab, then <kbd>Space</kbd> pause · <kbd>D</kbd> dither · <kbd>R</kbd> random · <kbd>←</kbd><kbd>→</kbd> move the split</p>
+      </div>
+
+      <!-- [REPO-DATA] honest provenance note, mirrors Repo-Test.md + VERSION.md -->
+      <p class="lab-foot">Repo photos: before = original from <a href="https://github.com/Hanzet22/HG-ESR-NET/tree/main/inputs" target="_blank" rel="noopener">inputs/</a>,
+        after = universal-loader render from <a href="https://github.com/Hanzet22/HG-ESR-NET/tree/main/Comparison" target="_blank" rel="noopener">Comparison/</a> (1600&nbsp;px long edge).
+        Console dither is an optional simulation applied to the before side — set Dither to Off for the untouched pair.
+        Weights are not bundled: the README showcase uses 8x-BoyMeBob-Redux (CC-BY-NC-SA-4.0, fetched at test time) and
+        RealESRGAN_x2plus via <span class="mono">--compare</span>.</p>
+    </div>
+  </div>
+</section>
+
+<!-- ===================== 03 ARCHITECTURES · [QWEN-KEEP] browser ===================== -->
+<section id="archs" aria-labelledby="archTitle">
+  <div class="wrap">
+    <p class="kicker rv">03 / Arsitektur</p>
+    <h2 class="sec rv" id="archTitle">Supported architectures.</h2>
+    <!-- [REPO-DATA] counts + names from README.md "Supported architectures" and VERSION.md V1.3.8/V1.1 -->
+    <p class="sec-sub rv">42 out of the box via Spandrel, 52 with <span class="mono">spandrel_extra_arches</span>, plus the
+      hand-written <span class="mono">archs2/</span> fallbacks. <span class="mono">--list_archs</span> prints the complete,
+      always-current list from the installed registries.</p>
+    <div class="arch-tools rv">
+      <input class="arch-search" id="archSearch" type="search" placeholder="Search architectures… (e.g. SPAN, DAT, CARN)" aria-label="Search architectures">
+      <div class="chip-row" role="group" aria-label="Filter by source">
+        <button class="f-chip" data-filter="all" aria-pressed="true">All</button>
+        <button class="f-chip" data-filter="spandrel" aria-pressed="false">Spandrel</button>
+        <button class="f-chip" data-filter="fallback" aria-pressed="false">archs2/ fallback</button>
+      </div>
+    </div>
+    <p id="archCount" aria-live="polite"></p>
+    <div class="arch-grid rv" id="archGrid"></div>
+    <div class="arch-empty" id="archEmpty">
+      <p>No architecture matches “<span id="archQuery"></span>”.</p>
+      <button id="archClear">Clear filters</button>
+    </div>
+    <noscript><p class="ns" style="margin-top:14px;border-radius:12px">Enable JavaScript for the interactive browser — the full list is in the repo README.</p></noscript>
+  </div>
+</section>
+
+<!-- ===================== 04 RECEIPTS · [REPO-DATA] section ===================== -->
+<section id="receipts" aria-labelledby="recTitle">
+  <div class="wrap">
+    <p class="kicker rv">04 / Riset &amp; bukti</p>
+    <h2 class="sec rv" id="recTitle">Receipts, not claims.</h2>
+    <p class="sec-sub rv">Everything below is in the repository — read it, run it, check it.</p>
+    <div class="receipts">
+      <article class="rcard rv">
+        <h3>Repo-Test <span class="tag">6 models × 7 inputs = 42 renders</span></h3>
+        <p>Every demo input upscaled by each comparison model with the universal loader,
+          <code>-s 4 --fp32</code> on CPU, tile size per architecture. Click any cell to load that real pair into the lab.</p>
+        <div class="matrix-wrap"><div class="matrix" id="matrix" role="group" aria-label="42 comparison pairs — click to open in lab"></div></div>
+        <table class="tile-table" aria-label="CPU tile sizes from Repo-Test.md">
+          <thead><tr><th>Model</th><th>Architecture</th><th>CPU tile (~6 GB box)</th></tr></thead>
+          <tbody id="tileBody"></tbody>
+        </table>
+        <p style="margin-top:12px"><a class="plain" href="https://github.com/Hanzet22/HG-ESR-NET/blob/main/Repo-Test.md" target="_blank" rel="noopener">Repo-Test.md ↗</a> ·
+          <a class="plain" href="https://github.com/Hanzet22/HG-ESR-NET/tree/main/Comparison" target="_blank" rel="noopener">Comparison/ ↗</a></p>
+      </article>
+      <article class="rcard rv">
+        <h3>OOM recovery <span class="tag">V1.3.22 · verified</span></h3>
+        <!-- [REPO-DATA] VERSION.md V1.3.22 "Verified" + V1.2 + V1.3.16 -->
+        <ul>
+          <li>Tile 512 kills DAT / ESRGAN-8x / SwinIR in-kernel on a ~6 GB box — no Python handler can fire.</li>
+          <li>Tile 256 fits the 4× models; the 8× models need tile 64–128 plus <code>MALLOC_ARENA_MAX=1</code> for the 12 MP input.</li>
+          <li>Zero canvas-side OOMs since V1.3.16’s <code>out_dtype</code> prevention path.</li>
+          <li>Monster render proven: Hall_TKJ 3048×4064 → 12192×16256 (SwinIR 8x &amp; ESRGAN 8x).</li>
+          <li>VRAM-starved tiles retry at reduced sub-tile size; memory freed between batch images.</li>
+        </ul>
+      </article>
+      <article class="rcard rv">
+        <div class="rel-head">
+          <!-- [REPO-DATA] fallback baked at deploy time; LIVE-SYNC refreshes it from the GitHub API -->
+          <a id="relCardLink" href="https://github.com/Hanzet22/HG-ESR-NET/releases/tag/v1.3.22" target="_blank" rel="noopener">Latest Release: v1.3.22</a>
+          <time id="relCardTime" datetime="2026-12-11">December 11, 2026 · first tagged release</time>
+        </div>
+        <ul>
+          <li><b>V1.3.20</b> — Tests CI moved into Debian containers (trixie for 3.11–3.14; bookworm + uv for 3.10).</li>
+          <li><b>V1.3.21</b> — demo media cleared; inputs/ replaced with the maintainer’s own originals.</li>
+          <li><b>V1.3.22</b> — new Comparison/ set (6 models × 7 inputs), Repo-Test.md, ATTRIBUTIONS.md and all three READMEs restructured.</li>
+        </ul>
+        <p style="margin-top:10px">Versioning: <code>VERSION.md</code> tracks <code>V1.3.x</code> newest-first; git tags use <code>v1.3.22</code>.</p>
+        <div class="assets" aria-label="Release assets">
+          <!-- fixed: these previously pointed at the tag page; direct archive links now -->
+          <a id="dlZip" href="https://github.com/Hanzet22/HG-ESR-NET/archive/refs/tags/v1.3.22.zip" target="_blank" rel="noopener">Source code (zip)</a>
+          <a id="dlTar" href="https://github.com/Hanzet22/HG-ESR-NET/archive/refs/tags/v1.3.22.tar.gz" target="_blank" rel="noopener">Source code (tar.gz)</a>
+          <a href="https://github.com/Hanzet22/HG-ESR-NET/releases" target="_blank" rel="noopener">All releases →</a>
+        </div>
+      </article>
+      <article class="rcard rv">
+        <h3>Licensing <span class="tag">honest boundary</span></h3>
+        <!-- [REPO-DATA] README licensing note + VERSION.md V1.3.18 / V1.3.7 -->
+        <ul>
+          <li>HG-ESR-NET itself is <b>BSD-3-Clause</b>.</li>
+          <li><code>spandrel_extra_arches</code> is a separate, non-default package with non-commercial terms; the loader uses it automatically when installed (that’s 42 → 52).</li>
+          <li>Pass <code>--no_extra_arches</code> to guarantee restrictive architectures never load — e.g. commercial hosting.</li>
+          <li>CI test model 8x-BoyMeBob-Redux is CC-BY-NC-SA-4.0: fetched at test time, SHA-256-verified, never committed.</li>
+        </ul>
+        <p style="margin-top:10px"><a class="plain" href="https://github.com/Hanzet22/HG-ESR-NET/blob/main/ATTRIBUTIONS.md" target="_blank" rel="noopener">ATTRIBUTIONS.md ↗</a> ·
+          <a class="plain" href="https://github.com/Hanzet22/HG-ESR-NET/blob/main/VERSION.md" target="_blank" rel="noopener">VERSION.md ↗</a></p>
+      </article>
+    </div>
+  </div>
+</section>
+
+<!-- CTA · [DEEPSEEK-TAKE] one command -->
+<section class="cta-band" aria-labelledby="ctaTitle">
+  <div class="wrap">
+    <h2 id="ctaTitle" class="rv">Upscale anything. One command.</h2>
+    <div class="cta-cmd rv">
+      <code id="ctaCmd">python inference_realesrgan.py -i inputs/ --model_path weights/your_model.pth -o results/</code>
+      <button class="copy-btn" data-copy="ctaCmd" aria-label="Copy inference command">⧉ Copy</button>
+    </div>
+    <div class="cta-row rv" style="justify-content:center">
+      <a class="btn pri" href="https://github.com/Hanzet22/HG-ESR-NET/" target="_blank" rel="noopener">Open the repository ↗</a>
+    </div>
+  </div>
+</section>
+</main>
+
+<!-- ===================== FOOTER · [QWEN-KEEP] ===================== -->
+<footer>
+  <div class="wrap">
+    <div class="foot-grid">
+      <div class="foot-brand">
+        <img src="https://raw.githubusercontent.com/Hanzet22/HG-ESR-NET/main/assets/New%20Project%2014%20%5BE30CFCE%5D.png" alt="HG-ESR-NET logo" loading="lazy">
+        <p><b class="disp" style="font-size:1rem">Dari Riau untuk dunia</b><br>
+          A fork of Real-ESRGAN with the inference and model-loading path rebuilt around a universal architecture detector.</p>
+      </div>
+      <div>
+        <h4>Repository</h4>
+        <a href="https://github.com/Hanzet22/HG-ESR-NET/" target="_blank" rel="noopener">github.com/Hanzet22/HG-ESR-NET</a>
+        <a href="https://github.com/Hanzet22/HG-ESR-NET/blob/main/Repo-Test.md" target="_blank" rel="noopener">Repo-Test.md</a>
+        <a href="https://github.com/Hanzet22/HG-ESR-NET/tree/main/Comparison" target="_blank" rel="noopener">Comparison/</a>
+        <a href="https://github.com/Hanzet22/HG-ESR-NET/blob/main/VERSION.md" target="_blank" rel="noopener">VERSION.md</a>
+        <a href="https://github.com/Hanzet22/HG-ESR-NET/blob/main/LICENSE" target="_blank" rel="noopener">BSD-3-Clause license</a>
+      </div>
+      <div>
+        <h4>Contact</h4>
+        <a href="mailto:farhanzet4@gmail.com">farhanzet4@gmail.com</a>
+        <a href="mailto:hypergarudatkj@gmail.com">hypergarudatkj@gmail.com</a>
+        <a href="https://github.com/Hanzet22" target="_blank" rel="noopener">Maintainer — Hanzet22</a>
+        <h4 style="margin-top:16px">Deploy</h4>
+        <a href="https://github.com/Hanzet22/HG-ESR-NET/" target="_blank" rel="noopener">cog push r8.im/&lt;user&gt;/hg-esr-net</a>
+      </div>
+      <div>
+        <h4>Credits</h4>
+        <a href="https://github.com/xinntao/Real-ESRGAN" target="_blank" rel="noopener">Real-ESRGAN — Wang, Xie, Dong, Shan (ICCVW 2021)</a>
+        <a href="https://github.com/chaiNNer-org/spandrel" target="_blank" rel="noopener">Spandrel — chaiNNer team</a>
+        <a href="https://github.com/XPixelGroup/BasicSR" target="_blank" rel="noopener">BasicSR — XPixelGroup</a>
+        <a href="https://openmodeldb.info/" target="_blank" rel="noopener">OpenModelDB</a>
+      </div>
+    </div>
+    <div class="foot-bottom">
+      <span>© 2026 HG-ESR-NET · BSD-3-Clause · <span data-live="tag">v1.3.22</span><span id="liveStatus" hidden> · <span class="dot" aria-hidden="true"></span> live</span></span>
+      <span>Renderer: raw WebGL1 · zero JS dependencies · Bayer 8×8 / Floyd–Steinberg</span>
+    </div>
+  </div>
+</footer>
+
+<div id="toast" role="status" aria-live="polite"></div>
+<noscript><span class="ns">JavaScript is off — the lab, console and architecture browser need it. All repo links above still work.</span></noscript>
+
+<script>
+/* ============================================================================
+   HG-ESR-NET final page engine — vanilla JS, no libraries.
+   [DEEPSEEK-TAKE] raw WebGL background (Three.js removed → offline-safe)
+   [QWEN-KEEP]     console, slider, architecture browser, theme, a11y, shortcuts
+   [REPO-DATA]     every model / input / number below verified 2026-12-13
+============================================================================ */
+(function(){
+'use strict';
+var $ = function(s){ return document.querySelector(s); };
+var $$ = function(s){ return Array.prototype.slice.call(document.querySelectorAll(s)); };
+var clamp = function(v,a,b){ return Math.min(b, Math.max(a, v)); };
+var RM = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+/* ---------- [REPO-DATA] verified constants ---------- */
+var REPO = 'https://github.com/Hanzet22/HG-ESR-NET';
+var RAW  = 'https://raw.githubusercontent.com/Hanzet22/HG-ESR-NET/main/';
+var LOGO = RAW + 'assets/New%20Project%2014%20%5BE30CFCE%5D.png';
+/* Repo-Test.md — six real comparison models, real architectures, real CPU tiles */
+var MODELS = [
+  {id:'4x-pix-span',     arch:'SPAN',                        native:'4×',        tile:'512',    cmdTile:'512'},
+  {id:'4x-Nomos2',       arch:'RealPLKSR (dySample)',        native:'4×',        tile:'256',    cmdTile:'256'},
+  {id:'4x-UltraSharpV2', arch:'DAT',                         native:'4×',        tile:'256',    cmdTile:'256'},
+  {id:'4x-PBRify',       arch:'DAT',                         native:'4×',        tile:'256',    cmdTile:'256'},
+  {id:'8x-TGHQFace',     arch:'ESRGAN',                      native:'8× → 4×',   tile:'64–128', cmdTile:'64'},
+  {id:'8x-SwinIR',       arch:'SwinIR-M (classicalSR-DF2K)', native:'8× → 4×',   tile:'64–256', cmdTile:'64'}
+];
+/* git tree — exact file names in inputs/ (after = Comparison/<model>/<stem>.png) */
+var INPUTS = [
+  {file:'3D_Furry_Kimi.png', label:'3D Furry Kimi', short:'Kimi'},
+  {file:'Bro_Face.jpg', label:'Bro Face', short:'Bro'},
+  {file:'Bro_Face_RGBA_BW.png', label:'Bro Face RGBA B&W', short:'B&W'},
+  {file:'Dragon_OC.jpg', label:'Dragon OC', short:'Dragon'},
+  {file:'FurMony_New_Arrival_Characters.jpg', label:'FurMony New Arrivals', short:'FurMony'},
+  {file:'Hall_TKJ.jpg', label:'Hall TKJ · 3048×4064', short:'Hall'},
+  {file:'Photo_of_Gintan_Standing_in_the_Middle_of_the_City_at_Night.jpg', label:'Gintan — city at night', short:'Gintan'}
+];
+/* README.md architecture table + VERSION.md V1.3.8 / V1.1 (verified names only) */
+var ARCHS = [
+  ['ESRGAN / RRDBNet','both'],['SRVGGCompact','both'],['RealCUGAN','both'],
+  ['SPAN','spandrel'],['OmniSR','spandrel'],['SAFMN','spandrel'],['HAT','spandrel'],['DAT','spandrel'],
+  ['SwinIR','spandrel'],['Swin2SR','spandrel'],['SRFormer','spandrel'],['RGT','spandrel'],['DRCT','spandrel'],
+  ['ATD','spandrel'],['PLKSR / RealPLKSR','spandrel'],['RestoreFormer','spandrel'],['RetinexFormer','spandrel'],
+  ['SCUNet','spandrel'],['GRL','spandrel'],['DITN','spandrel'],['SeemoRe','spandrel'],['MoSR','spandrel'],
+  ['MoESR','spandrel'],['DCTLSA','spandrel'],['CRAFT','spandrel'],['Swift-SRGAN','spandrel'],
+  ['MixDehazeNet','spandrel'],['FDAT','spandrel'],['RCAN','spandrel'],
+  ['CARN','fallback'],['MSRN','fallback'],['EDSR','fallback'],['MDSR','fallback'],['SRCNN','fallback'],
+  ['FSRCNN','fallback'],['ESPCN','fallback'],['VDSR','fallback'],['DRRN','fallback'],['LapSRN','fallback'],
+  ['RDN','fallback'],['DDBPN','fallback'],['ECBSR','fallback'],['SRFBN','fallback'],['MetaSR','fallback'],
+  ['RFDN','fallback'],['IMDN','fallback'],['WDSR','fallback'],['DRLN','fallback']
+];
+
+/* ---------- state ---------- */
+var DEF = {dither:'off', scale:4, speed:1, contrast:1.3, turb:0.7, grain:0.35, invert:false};
+var state = {mode:'photo', model:0, input:0, split:50, seed:7, paused:RM,
+             dither:DEF.dither, scale:DEF.scale, speed:DEF.speed, contrast:DEF.contrast,
+             turb:DEF.turb, grain:DEF.grain, invert:DEF.invert};
+var labVisible=false, loadStarted=false, photoReady=false, photoB=null, photoA=null, loadToken=0;
+var simT=0, lastT=performance.now(), frames=0, fpsT=lastT, shaderDirty=true, simDirty=true;
+var W=600, H=375, dprC=clamp(window.devicePixelRatio||1,1,2);
+var theme = 'dark';
+try{ theme = localStorage.getItem('hg-theme') || 'dark'; }catch(e){}
+
+/* ---------- toast + clipboard (works from file://) ---------- */
+var toastTimer=null;
+function toast(msg){ var t=$('#toast'); t.textContent=msg; t.classList.add('show');
+  clearTimeout(toastTimer); toastTimer=setTimeout(function(){ t.classList.remove('show'); },1900); }
+function copyText(txt){
+  function fallback(){ var ta=document.createElement('textarea'); ta.value=txt;
+    ta.style.cssText='position:fixed;opacity:0'; document.body.appendChild(ta); ta.select();
+    try{ document.execCommand('copy'); toast('Copied ✓'); }catch(e){ toast('Copy failed — select manually'); }
+    document.body.removeChild(ta); }
+  if(navigator.clipboard && navigator.clipboard.writeText){
+    navigator.clipboard.writeText(txt).then(function(){ toast('Copied ✓'); }, fallback);
+  } else fallback();
+}
+$$('.copy-btn').forEach(function(b){
+  b.addEventListener('click', function(){
+    if(b.dataset.copy){ var el=document.getElementById(b.dataset.copy);
+      copyText(el ? el.textContent.replace(/^\$ /gm,'').replace(/^#.*$/gm,'').trim() : ''); }
+    else copyText(b.dataset.copyText || '');
+  });
+});
+
+/* ---------- [QWEN-KEEP] theme toggle ---------- */
+function applyTheme(t){ theme=t; document.documentElement.dataset.theme=t;
+  $('#metaTheme').content = t==='dark' ? '#07090d' : '#f2f4f8';
+  $('#themeBtn').setAttribute('aria-pressed', String(t==='light'));
+  try{ localStorage.setItem('hg-theme',t); }catch(e){}
+  shaderDirty=true; simDirty=true; buildCrisp(); drawPhoto(); }
+$('#themeBtn').addEventListener('click', function(){ applyTheme(theme==='dark'?'light':'dark'); });
+
+/* ---------- header / progress / drawer / reveal / active nav ---------- */
+var header=$('#header'), progress=$('#progress');
+function onScroll(){ var y=window.scrollY||document.documentElement.scrollTop;
+  header.classList.toggle('scrolled', y>8);
+  var max=document.documentElement.scrollHeight-innerHeight;
+  progress.style.width=(max>0?(y/max*100):0)+'%'; }
+addEventListener('scroll', onScroll, {passive:true}); onScroll();
+var menuBtn=$('#menuBtn'), drawer=$('#drawer');
+function setMenu(open){ drawer.classList.toggle('open',open);
+  menuBtn.setAttribute('aria-expanded',String(open));
+  menuBtn.setAttribute('aria-label', open?'Close menu':'Open menu'); }
+menuBtn.addEventListener('click', function(){ setMenu(!drawer.classList.contains('open')); });
+drawer.addEventListener('click', function(e){ if(e.target.tagName==='A') setMenu(false); });
+addEventListener('keydown', function(e){ if(e.key==='Escape' && drawer.classList.contains('open')){ setMenu(false); menuBtn.focus(); } });
+if('IntersectionObserver' in window){
+  var io=new IntersectionObserver(function(es){ es.forEach(function(en){ if(en.isIntersecting){ en.target.classList.add('in'); io.unobserve(en.target);} }); },{threshold:.12});
+  $$('.rv').forEach(function(el){ io.observe(el); });
+  var navIo=new IntersectionObserver(function(es){ es.forEach(function(en){
+    var link=$('nav.desk a[href="#'+en.target.id+'"]');
+    if(link) link.setAttribute('aria-current', en.isIntersecting?'true':'false'); }); },{rootMargin:'-40% 0px -55% 0px'});
+  ['capabilities','lab','archs','receipts'].forEach(function(id){ var s=document.getElementById(id); if(s) navIo.observe(s); });
+}else{ $$('.rv').forEach(function(el){ el.classList.add('in'); }); }
+/* ticker: duplicate track for a seamless loop */
+(function(){ var tr=$('#tickerTrack'); tr.appendChild(tr.children[0].cloneNode(true)); })();
+
+/* ============================================================================
+   [DEEPSEEK-TAKE] LIGHTWEIGHT WEBGL BACKGROUND — raw WebGL1, one triangle,
+   one fragment shader (turbulence + particle field + Bayer dither + grain).
+   [QWEN-KEEP] the turbulence/grain/particle look, at a fraction of the cost.
+============================================================================ */
+var gl=null, glU={}, bgCv=$('#bg');
+(function initGL(){
+  try{ gl = bgCv.getContext('webgl',{antialias:false,alpha:false,powerPreference:'low-power'})
+        || bgCv.getContext('experimental-webgl'); }catch(e){ gl=null; }
+  if(!gl){ bgCv.style.display='none'; return; }
+  var VS='attribute vec2 a;void main(){gl_Position=vec4(a,0.,1.);}';
+  var FS=[
+    'precision mediump float;',
+    'uniform vec2 uR;uniform float uT,uTh,uGr,uTu;',
+    'float h21(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}',
+    'float noise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);',
+    ' float a=h21(i),b=h21(i+vec2(1.,0.)),c=h21(i+vec2(0.,1.)),d=h21(i+vec2(1.,1.));',
+    ' return mix(mix(a,b,f.x),mix(c,d,f.x),f.y);}',
+    'float fbm(vec2 p){float v=0.,a=.5;for(int i=0;i<3;i++){v+=a*noise(p);p=p*2.03+vec2(1.7,9.2);a*=.5;}return v;}',
+    'float bay2(vec2 a){a=floor(a);return fract(a.x*.5+a.y*a.y*.75);}',
+    'void main(){',
+    ' vec2 p=(gl_FragCoord.xy-.5*uR)/uR.y;',
+    ' float t=uT*.05;',
+    ' float f=fbm(p*(1.6+uTu)+vec2(t,-t*.7));',
+    ' vec2 g=p*7.+vec2(t*.6,0.);vec2 id=floor(g);vec2 gv=fract(g)-.5;',
+    ' float rn=h21(id);vec2 off=vec2(h21(id+7.1),h21(id+3.7))-.5;',
+    ' float d=length(gv-off*.7);',
+    ' float tw=.5+.5*sin(uT*(.4+rn)+rn*6.283);',
+    ' float star=smoothstep(.05+.04*rn,0.,d)*tw*step(.55,rn);',
+    ' vec3 bg=mix(vec3(.024,.031,.047),vec3(.949,.957,.969),uTh);',
+    ' vec3 ac=mix(vec3(.13,.83,.93),vec3(.05,.45,.55),uTh);',
+    ' vec3 vi=mix(vec3(.55,.36,.96),vec3(.42,.30,.80),uTh);',
+    ' float b2=bay2(gl_FragCoord.xy);',
+    ' float b4=bay2(gl_FragCoord.xy*.5)*.25+b2;',
+    ' float b8=bay2(gl_FragCoord.xy*.25)*.0625+b4;',
+    ' float q=floor(f*6.+b8/1.32)/6.;',
+    ' vec3 col=bg+mix(ac,vi,smoothstep(.2,.9,p.x+.5+f*.4))*q*mix(.16,.10,uTh);',
+    ' col+=ac*star*mix(.5,.25,uTh);',
+    ' col+=(h21(gl_FragCoord.xy+fract(uT)*7.)-.5)*uGr*mix(.09,.05,uTh);',
+    ' col*=mix(1.-dot(p,p)*.35,1.,uTh*.6);',
+    ' gl_FragColor=vec4(col,1.);}'
+  ].join('\n');
+  function sh(type,src){ var s=gl.createShader(type); gl.shaderSource(s,src); gl.compileShader(s);
+    if(!gl.getShaderParameter(s,gl.COMPILE_STATUS)) throw gl.getShaderInfoLog(s); return s; }
+  try{
+    var pr=gl.createProgram();
+    gl.attachShader(pr,sh(gl.VERTEX_SHADER,VS)); gl.attachShader(pr,sh(gl.FRAGMENT_SHADER,FS));
+    gl.linkProgram(pr);
+    if(!gl.getProgramParameter(pr,gl.LINK_STATUS)) throw 'link';
+    gl.useProgram(pr);
+    var buf=gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER,buf);
+    gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),gl.STATIC_DRAW);
+    var loc=gl.getAttribLocation(pr,'a'); gl.enableVertexAttribArray(loc);
+    gl.vertexAttribPointer(loc,2,gl.FLOAT,false,0,0);
+    ['uR','uT','uTh','uGr','uTu'].forEach(function(n){ glU[n]=gl.getUniformLocation(pr,n); });
+  }catch(e){ gl=null; bgCv.style.display='none'; return; }
+  function sizeGL(){
+    var mobile = innerWidth<768;
+    var s = clamp(window.devicePixelRatio||1,1,mobile?1:1.5)*0.75; /* capped DPR → fast on iPhone SE/8 */
+    bgCv.width=Math.max(2,Math.round(innerWidth*s));
+    bgCv.height=Math.max(2,Math.round(innerHeight*s));
+    shaderDirty=true;
+  }
+  sizeGL(); addEventListener('resize', sizeGL);
+})();
+function drawGL(){ if(!gl) return;
+  gl.viewport(0,0,bgCv.width,bgCv.height);
+  gl.uniform2f(glU.uR,bgCv.width,bgCv.height);
+  gl.uniform1f(glU.uT,simT); gl.uniform1f(glU.uTh,theme==='light'?1:0);
+  gl.uniform1f(glU.uGr,state.grain); gl.uniform1f(glU.uTu,state.turb);
+  gl.drawArrays(gl.TRIANGLES,0,3); }
+
+/* ============================================================================
+   [QWEN-KEEP] LAB — slider + full console
+   [REPO-DATA] photo mode loads real inputs/ + Comparison/<model>/ files
+============================================================================ */
+var stage=$('#stage'), beforeCv=$('#beforeCv'), afterCv=$('#afterCv'), simCv=$('#simCv');
+var bCtx=beforeCv.getContext('2d'), aCtx=afterCv.getContext('2d'), sCtx=simCv.getContext('2d');
+var work=document.createElement('canvas'), wCtx=work.getContext('2d',{willReadFrequently:true});
+var grid=document.createElement('canvas'), gCtx=grid.getContext('2d',{willReadFrequently:true});
+var crisp=document.createElement('canvas'), cCtx=crisp.getContext('2d');
+var handle=$('#handle');
+var B8=[[0,32,8,40,2,34,10,42],[48,16,56,24,50,18,58,26],[12,44,4,36,14,46,6,38],
+        [60,28,52,20,62,30,54,22],[3,35,11,43,1,33,9,41],[51,19,59,27,49,17,57,25],
+        [15,47,7,39,13,45,5,37],[63,31,55,23,61,29,53,21]];
+function themeColors(){ return theme==='dark'
+  ? {paper:[11,14,21], ink:[233,237,243], inkCss:'#e9edf3', paperCss:'#0b0e15', acc:'#3fd6e8'}
+  : {paper:[247,248,251], ink:[20,24,33], inkCss:'#141821', paperCss:'#f7f8fb', acc:'#0a8aa3'}; }
+
+/* --- shared 1-bit ditherizer: Bayer 8×8 / true Floyd–Steinberg / threshold --- */
+function ditherBits(lum,gw,gh,mode){
+  var bits=new Uint8Array(gw*gh), i, x, y;
+  if(mode==='bayer'){
+    for(y=0;y<gh;y++) for(x=0;x<gw;x++){ i=y*gw+x;
+      bits[i]=lum[i]>(B8[y&7][x&7]+0.5)/64?1:0; }
+  }else if(mode==='fs'){
+    var cur=new Float32Array(gw+2), nxt=new Float32Array(gw+2), v, bit, e;
+    for(y=0;y<gh;y++){ nxt.fill(0);
+      for(x=0;x<gw;x++){ i=y*gw+x; v=lum[i]+cur[x+1]; bit=v>=0.5?1:0; e=v-bit; bits[i]=bit;
+        cur[x+2]+=e*7/16; nxt[x]+=e*3/16; nxt[x+1]+=e*5/16; nxt[x+2]+=e*1/16; }
+      var tmp=cur; cur=nxt; nxt=tmp; }
+  }else{ for(i=0;i<bits.length;i++) bits[i]=lum[i]>=0.5?1:0; }
+  return bits;
+}
+function hash01(n){ n=(n<<13)^n; return ((n*(n*n*15731+789221)+1376312589)&0x7fffffff)/0x7fffffff; }
+
+/* --- stage sizing (JS-driven → works on every iPhone/iPad, no aspect-ratio dep) --- */
+function sizeStage(){
+  W=Math.max(280, stage.clientWidth);
+  H=clamp(Math.round(W*(W<640?0.75:0.625)),240,Math.round(innerHeight*0.62));
+  stage.style.height=H+'px';
+  [beforeCv,afterCv,simCv].forEach(function(cv){ cv.width=Math.round(W*dprC); cv.height=Math.round(H*dprC); });
+  [bCtx,aCtx,sCtx].forEach(function(cx){ cx.setTransform(dprC,0,0,dprC,0,0); });
+  buildCrisp(); drawPhoto(); simDirty=true; setSplit(state.split);
+}
+if('ResizeObserver' in window){ new ResizeObserver(function(){ sizeStage(); }).observe(stage); }
+else addEventListener('resize', sizeStage);
+
+/* --- procedural resolution target (sim mode, fully offline) --- */
+function buildCrisp(){
+  crisp.width=W; crisp.height=H;
+  var c=themeColors(), x=cCtx, sd=state.seed;
+  var rnd=function(k){ return hash01(sd*97+k*131); };
+  x.fillStyle=c.paperCss; x.fillRect(0,0,W,H);
+  x.strokeStyle=c.inkCss; x.fillStyle=c.inkCss;
+  var cx=W*0.5, cy=H*0.52, R=Math.min(W,H)*0.42;
+  var rings=5+(sd%4);
+  for(var i=rings;i>=1;i--){ x.globalAlpha=(i%2)?0.85:0.28;
+    x.beginPath(); x.arc(cx,cy,R*i/rings,0,6.2832); x.fill(); }
+  x.globalAlpha=1; x.fillStyle=c.paperCss;
+  x.beginPath(); x.arc(cx,cy,R*0.22,0,6.2832); x.fill();
+  var spokes=12+(sd%3)*6; x.strokeStyle=c.paperCss; x.lineWidth=1.4;
+  for(var s=0;s<spokes;s++){ var a=s/spokes*6.2832+rnd(s)*0.1;
+    x.beginPath(); x.moveTo(cx+Math.cos(a)*R*0.24,cy+Math.sin(a)*R*0.24);
+    x.lineTo(cx+Math.cos(a)*R,cy+Math.sin(a)*R); x.stroke(); }
+  x.fillStyle=c.inkCss; x.textAlign='center'; x.textBaseline='middle';
+  x.font='700 '+Math.round(R*0.24)+'px Anton, Arial Narrow, sans-serif';
+  x.fillText('HG',cx,cy);
+  /* fine line groups — the detail dithering eats first */
+  for(var g=0;g<4;g++){ var gx=W*0.04+g*W*0.055, gap=1+g*1.6;
+    for(var l=0;l<9;l++){ x.globalAlpha=0.9; x.fillRect(gx+l*gap*2,H*0.06,gap,H*0.12); } }
+  for(var b=0;b<5;b++){ x.globalAlpha=0.25+b*0.16;
+    x.fillRect(W*0.72+b*W*0.05,H*0.82,W*0.032,H*0.1); }
+  x.globalAlpha=0.8; x.font='500 10px "JetBrains Mono", Menlo, monospace'; x.textAlign='left';
+  x.fillText('HG-ESR-NET · RESOLUTION TARGET · SEED '+sd, W*0.04, H*0.94);
+  x.globalAlpha=0.5; x.strokeStyle=c.inkCss; x.lineWidth=1;
+  x.strokeRect(6.5,6.5,W-13,H-13);
+  x.beginPath(); x.moveTo(cx,10); x.lineTo(cx,H-10); x.moveTo(10,cy); x.lineTo(W-10,cy);
+  x.globalAlpha=0.16; x.stroke(); x.globalAlpha=1;
+}
+var gw=0, gh=0;
+function drawSim(){
+  var c=themeColors();
+  gw=clamp(Math.round(W/(state.scale*7)),20,260);
+  gh=Math.max(12,Math.round(gw*H/W));
+  if(grid.width!==gw||grid.height!==gh){ grid.width=gw; grid.height=gh; }
+  var wob=state.turb*6;
+  var sx=Math.sin(simT*1.3)*wob, sy=Math.cos(simT*0.9)*wob;
+  gCtx.imageSmoothingEnabled=true;
+  gCtx.drawImage(crisp,sx,sy,W,H,0,0,gw,gh);
+  var d=gCtx.getImageData(0,0,gw,gh), px=d.data;
+  var lum=new Float32Array(gw*gh), fr=Math.floor(simT*24);
+  for(var i=0;i<lum.length;i++){
+    var l=(px[i*4]*0.3+px[i*4+1]*0.59+px[i*4+2]*0.11)/255;
+    l=(l-0.5)*state.contrast+0.5;
+    l+=(hash01(i+fr*7919)-0.5)*state.grain*0.6;
+    lum[i]=clamp(l,0,1);
+  }
+  var bits=ditherBits(lum,gw,gh,state.dither);
+  var ink=c.ink, pap=c.paper, inv=state.invert;
+  for(var j=0;j<bits.length;j++){ var on=inv?1-bits[j]:bits[j]; var col=on?ink:pap;
+    px[j*4]=col[0]; px[j*4+1]=col[1]; px[j*4+2]=col[2]; px[j*4+3]=255; }
+  gCtx.putImageData(d,0,0);
+  var splitPx=state.split/100*W;
+  sCtx.imageSmoothingEnabled=false;
+  sCtx.clearRect(0,0,W,H);
+  if(splitPx>0) sCtx.drawImage(grid,0,0,gw,gh,0,0,splitPx,H);
+  sCtx.imageSmoothingEnabled=true;
+  if(splitPx<W) sCtx.drawImage(crisp,splitPx,0,W-splitPx,H,splitPx,0,W-splitPx,H);
+  $('#roGrid').textContent=gw+'×'+gh;
+  $('#roCell').textContent=(W/gw).toFixed(1)+'px';
+}
+
+/* --- [REPO-DATA] real photo pair loading (lazy: only when the lab is near) --- */
+function pairUrls(){
+  var m=MODELS[state.model], inp=INPUTS[state.input];
+  var stem=inp.file.replace(/\.(png|jpg)$/i,'');
+  return { before:RAW+'inputs/'+inp.file,
+           after:RAW+'Comparison/'+m.id+'/'+stem+'.png',
+           blobB:REPO+'/blob/main/inputs/'+inp.file,
+           blobA:REPO+'/blob/main/Comparison/'+m.id+'/'+stem+'.png' };
+}
+function loadPair(){
+  var t=++loadToken; photoReady=false;
+  $('#stageLoading').classList.add('on'); $('#labNotice').classList.remove('on');
+  var u=pairUrls(), done=0, failed=false;
+  var b=new Image(), a=new Image();
+  var to=setTimeout(fail,15000);
+  function ok(){ if(t!==loadToken||failed) return;
+    if(++done===2){ clearTimeout(to); photoB=b; photoA=a; photoReady=true;
+      $('#stageLoading').classList.remove('on'); drawPhoto(); } }
+  function fail(){ if(t!==loadToken||failed) return; failed=true; clearTimeout(to);
+    $('#stageLoading').classList.remove('on');
+    var n=$('#labNotice'); n.textContent='Repo images unreachable (offline or blocked). Switched to the offline dither sim — all console features still work.';
+    n.classList.add('on'); setMode('sim'); }
+  b.onload=ok; a.onload=ok; b.onerror=fail; a.onerror=fail;
+  b.crossOrigin='anonymous'; a.crossOrigin='anonymous';
+  b.src=u.before; a.src=u.after;
+  updateMeta();
+}
+function coverDraw(ctx,img,w,h){
+  var s=Math.max(w/img.width,h/img.height), dw=img.width*s, dh=img.height*s;
+  ctx.drawImage(img,(w-dw)/2,(h-dh)/2,dw,dh);
+}
+function drawPhoto(){
+  if(state.mode!=='photo'||!photoReady) return;
+  var c=themeColors();
+  aCtx.fillStyle=c.paperCss; aCtx.fillRect(0,0,W,H);
+  aCtx.imageSmoothingEnabled=true; coverDraw(aCtx,photoA,W,H);
+  bCtx.fillStyle=c.paperCss; bCtx.fillRect(0,0,W,H);
+  if(state.dither==='off'){
+    bCtx.imageSmoothingEnabled=true; coverDraw(bCtx,photoB,W,H);
+    $('#roGrid').textContent='native'; $('#roCell').textContent='1.0px';
+  }else{
+    var pw=clamp(Math.round(W/state.scale),32,720), ph=Math.max(8,Math.round(pw*H/W));
+    work.width=pw; work.height=ph;
+    wCtx.imageSmoothingEnabled=true; coverDraw(wCtx,photoB,pw,ph);
+    var d=wCtx.getImageData(0,0,pw,ph), px=d.data;
+    var lum=new Float32Array(pw*ph);
+    for(var i=0;i<lum.length;i++){
+      var l=(px[i*4]*0.3+px[i*4+1]*0.59+px[i*4+2]*0.11)/255;
+      l=(l-0.5)*state.contrast+0.5+(hash01(i+state.seed)-0.5)*state.grain*0.5;
+      lum[i]=clamp(l,0,1);
+    }
+    var bits=ditherBits(lum,pw,ph,state.dither), inv=state.invert;
+    for(var j=0;j<bits.length;j++){ var on=inv?1-bits[j]:bits[j]; var col=on?c.ink:c.paper;
+      px[j*4]=col[0]; px[j*4+1]=col[1]; px[j*4+2]=col[2]; px[j*4+3]=255; }
+    wCtx.putImageData(d,0,0);
+    bCtx.imageSmoothingEnabled=false; bCtx.drawImage(work,0,0,pw,ph,0,0,W,H);
+    $('#roGrid').textContent=pw+'×'+ph; $('#roCell').textContent=(W/pw).toFixed(1)+'px';
+  }
+}
+function updateMeta(){
+  var m=MODELS[state.model], inp=INPUTS[state.input], u=pairUrls();
+  $('#mArch').textContent=m.arch; $('#mScale').textContent=m.native; $('#mTile').textContent='-t '+m.tile;
+  $('#linkBefore').href=u.blobB; $('#linkAfter').href=u.blobA;
+  $('#pairCmd').textContent='python inference_realesrgan.py -i inputs/ -o results/ --model_path weights/'+m.id+'.pth -s 4 --fp32 -t '+m.cmdTile;
+  if(state.mode==='photo'){
+    $('#chipL').textContent='BEFORE · inputs/'+inp.file;
+    $('#chipR').textContent='AFTER · '+m.id;
+    $('#stageNote').textContent='real repo renders · drag the handle · ← → keys';
+  }
+}
+
+/* --- slider: pointer + keyboard + ARIA (Qwen) --- */
+function setSplit(v){
+  state.split=clamp(v,0,100);
+  handle.style.left=state.split+'%';
+  afterCv.style.clipPath='inset(0 0 0 '+state.split+'%)';
+  afterCv.style.webkitClipPath='inset(0 0 0 '+state.split+'%)';
+  handle.setAttribute('aria-valuenow',String(Math.round(state.split)));
+  $('#roSplit').textContent=Math.round(state.split)+'%';
+  simDirty=true;
+}
+var dragging=false;
+function splitFromEvent(e){ var r=stage.getBoundingClientRect();
+  setSplit((e.clientX-r.left)/r.width*100); }
+stage.addEventListener('pointerdown', function(e){ if(e.target===handle||handle.contains(e.target)||e.target===stage||e.target.tagName==='CANVAS'){
+  dragging=true; try{ stage.setPointerCapture(e.pointerId); }catch(err){} splitFromEvent(e); } });
+stage.addEventListener('pointermove', function(e){ if(dragging) splitFromEvent(e); });
+stage.addEventListener('pointerup', function(){ dragging=false; });
+stage.addEventListener('pointercancel', function(){ dragging=false; });
+handle.addEventListener('keydown', function(e){
+  var step=e.shiftKey?10:2;
+  if(e.key==='ArrowLeft'){ setSplit(state.split-step); e.preventDefault(); }
+  else if(e.key==='ArrowRight'){ setSplit(state.split+step); e.preventDefault(); }
+  else if(e.key==='Home'){ setSplit(0); e.preventDefault(); }
+  else if(e.key==='End'){ setSplit(100); e.preventDefault(); }
+});
+
+/* --- mode tabs --- */
+function setMode(m){
+  state.mode=m;
+  $('#tabPhoto').setAttribute('aria-selected',String(m==='photo'));
+  $('#tabSim').setAttribute('aria-selected',String(m==='sim'));
+  $('#photoControls').style.display=m==='photo'?'':'none';
+  $('#pairMeta').style.display=m==='photo'?'':'none';
+  $('#cmdLine').style.display=m==='photo'?'':'none';
+  var photo=m==='photo';
+  beforeCv.style.display=photo?'':'none'; afterCv.style.display=photo?'':'none';
+  simCv.style.display=photo?'none':'';
+  if(photo){ if(!photoReady && labVisible && !loadStarted){ loadStarted=true; loadPair(); }
+    else if(!photoReady && labVisible){ loadPair(); }
+    updateMeta(); drawPhoto();
+  }else{
+    $('#chipL').textContent='BEFORE · dither sim'; $('#chipR').textContent='AFTER · full-res target';
+    $('#stageNote').textContent='procedural target · runs fully offline · drag the handle';
+    simDirty=true;
+  }
+}
+$('#tabPhoto').addEventListener('click', function(){ setMode('photo'); });
+$('#tabSim').addEventListener('click', function(){ setMode('sim'); });
+
+/* --- selects, matrix, tile table (all real repo data) --- */
+var modelSel=$('#modelSel'), inputSel=$('#inputSel');
+MODELS.forEach(function(m,i){ modelSel.appendChild(new Option(m.id+' · '+m.arch, i)); });
+INPUTS.forEach(function(inp,i){ inputSel.appendChild(new Option(inp.label, i)); });
+modelSel.addEventListener('change', function(){ state.model=+modelSel.value; loadStarted=true; loadPair(); });
+inputSel.addEventListener('change', function(){ state.input=+inputSel.value; loadStarted=true; loadPair(); });
+(function buildMatrix(){
+  var mx=$('#matrix');
+  var corner=document.createElement('span'); corner.className='mh'; corner.textContent='model ↓ input →'; mx.appendChild(corner);
+  INPUTS.forEach(function(inp){ var h=document.createElement('span'); h.className='mh'; h.textContent=inp.short; mx.appendChild(h); });
+  MODELS.forEach(function(m,mi){
+    var rh=document.createElement('span'); rh.className='mh rh'; rh.textContent=m.id; mx.appendChild(rh);
+    INPUTS.forEach(function(inp,ii){
+      var b=document.createElement('button'); b.type='button';
+      b.title=m.id+' × '+inp.label+' — open in lab';
+      b.setAttribute('aria-label','Open '+m.id+' render of '+inp.label+' in the lab');
+      b.addEventListener('click', function(){
+        state.model=mi; state.input=ii; modelSel.value=mi; inputSel.value=ii;
+        loadStarted=true; setMode('photo'); loadPair();
+        document.getElementById('lab').scrollIntoView({behavior:RM?'auto':'smooth'});
+      });
+      mx.appendChild(b);
+    });
+  });
+  var tb=$('#tileBody');
+  MODELS.forEach(function(m){
+    var tr=document.createElement('tr');
+    [m.id,m.arch,'-t '+m.tile].forEach(function(v){ var td=document.createElement('td'); td.textContent=v; tr.appendChild(td); });
+    tb.appendChild(tr);
+  });
+})();
+
+/* --- [QWEN-KEEP] console wiring --- */
+var photoRaf=false;
+function photoRefresh(){ if(photoRaf) return; photoRaf=true;
+  requestAnimationFrame(function(){ photoRaf=false; drawPhoto(); }); }
+function syncOutputs(){
+  $('#speedO').textContent=state.speed.toFixed(2);
+  $('#contrastO').textContent=state.contrast.toFixed(2);
+  $('#turbO').textContent=state.turb.toFixed(2);
+  $('#grainO').textContent=state.grain.toFixed(2);
+}
+function syncControls(){
+  $('#ditherSel').value=state.dither; $('#scaleSel').value=String(state.scale);
+  $('#speedR').value=state.speed; $('#contrastR').value=state.contrast;
+  $('#turbR').value=state.turb; $('#grainR').value=state.grain;
+  $('#invertC').checked=state.invert; syncOutputs();
+}
+$('#ditherSel').addEventListener('change', function(){ state.dither=this.value; simDirty=true; photoRefresh(); });
+$('#scaleSel').addEventListener('change', function(){ state.scale=+this.value; simDirty=true; photoRefresh(); });
+$('#speedR').addEventListener('input', function(){ state.speed=+this.value; syncOutputs(); });
+$('#contrastR').addEventListener('input', function(){ state.contrast=+this.value; syncOutputs(); simDirty=true; photoRefresh(); });
+$('#turbR').addEventListener('input', function(){ state.turb=+this.value; syncOutputs(); simDirty=true; shaderDirty=true; });
+$('#grainR').addEventListener('input', function(){ state.grain=+this.value; syncOutputs(); simDirty=true; shaderDirty=true; photoRefresh(); });
+$('#invertC').addEventListener('change', function(){ state.invert=this.checked; simDirty=true; photoRefresh(); });
+function setPaused(p){ state.paused=p;
+  $('#pauseBtn').textContent=p?'▶ Play':'⏸ Pause';
+  $('#pauseBtn').setAttribute('aria-pressed',String(p));
+  $('#transportState').textContent=p?'Paused':'Running';
+  $('#transportDot').classList.toggle('paused',p);
+  if(!p) lastT=performance.now(); }
+$('#pauseBtn').addEventListener('click', function(){ setPaused(!state.paused); });
+$('#randomBtn').addEventListener('click', function(){
+  state.seed=1+Math.floor(Math.random()*999); simT+=Math.random()*20;
+  buildCrisp(); simDirty=true; shaderDirty=true; photoRefresh(); toast('Target randomized · seed '+state.seed); });
+$('#resetBtn').addEventListener('click', function(){
+  state.dither=DEF.dither; state.scale=DEF.scale; state.speed=DEF.speed; state.contrast=DEF.contrast;
+  state.turb=DEF.turb; state.grain=DEF.grain; state.invert=DEF.invert; state.seed=7;
+  syncControls(); setSplit(50); setPaused(RM); buildCrisp(); simDirty=true; shaderDirty=true; photoRefresh();
+  toast('Console reset'); });
+
+/* --- PNG export (composites the live view + real provenance caption) --- */
+var logoImg=new Image(), logoOk=false;
+logoImg.crossOrigin='anonymous'; logoImg.onload=function(){ logoOk=true; }; logoImg.src=LOGO;
+$('#exportBtn').addEventListener('click', function(){
+  try{
+    var s=2, c=document.createElement('canvas'); c.width=W*s; c.height=(H+34)*s;
+    var x=c.getContext('2d'); x.scale(s,s);
+    var splitPx=state.split/100*W;
+    if(state.mode==='photo' && photoReady){
+      if(splitPx>0) x.drawImage(beforeCv,0,0,splitPx*dprC,H*dprC,0,0,splitPx,H);
+      if(splitPx<W) x.drawImage(afterCv,splitPx*dprC,0,(W-splitPx)*dprC,H*dprC,splitPx,0,W-splitPx,H);
+    }else{ x.drawImage(simCv,0,0,W*dprC,H*dprC,0,0,W,H); }
+    x.fillStyle=theme==='dark'?'#3fd6e8':'#0a8aa3'; x.fillRect(splitPx-1,0,2,H);
+    x.fillStyle=theme==='dark'?'#10141c':'#ffffff'; x.fillRect(0,H,W,34);
+    x.fillStyle=theme==='dark'?'#9aa4b4':'#5c6675';
+    x.font='500 10px "JetBrains Mono", Menlo, monospace'; x.textAlign='left'; x.textBaseline='middle';
+    var cap=state.mode==='photo'
+      ? 'HG-ESR-NET · '+MODELS[state.model].id+' × '+INPUTS[state.input].file
+      : 'HG-ESR-NET · dither sim · seed '+state.seed;
+    cap+=' · dither:'+state.dither+' scale:'+state.scale+'×';
+    x.fillText(cap,10,H+17,W-60);
+    if(logoOk){ var lh=24, lw=lh*(logoImg.width/logoImg.height);
+      x.drawImage(logoImg,W-lw-8,H+5,lw,lh); }
+    var a=document.createElement('a');
+    a.download='hg-esr-net_'+(state.mode==='photo'?MODELS[state.model].id:'dither-sim')+'.png';
+    a.href=c.toDataURL('image/png'); a.click(); toast('PNG exported ✓');
+  }catch(e){ toast('Export blocked by canvas security'); }
+});
+
+/* --- keyboard shortcuts, scoped to the lab (never hijacks page scroll) --- */
+document.getElementById('lab').addEventListener('keydown', function(e){
+  var tag=(e.target.tagName||'').toLowerCase();
+  if(tag==='input'||tag==='select'||tag==='textarea'||tag==='button') return;
+  if(e.code==='Space'){ setPaused(!state.paused); e.preventDefault(); }
+  else if(e.code==='KeyD'){ var order=['off','bayer','fs'];
+    state.dither=order[(order.indexOf(state.dither)+1)%3];
+    $('#ditherSel').value=state.dither; simDirty=true; photoRefresh(); toast('Dither: '+state.dither); }
+  else if(e.code==='KeyR'){ $('#randomBtn').click(); }
+});
+
+/* ============================================================================
+   [QWEN-KEEP] ARCHITECTURE BROWSER — search / filter / copy / empty state
+============================================================================ */
+var archFilter='all';
+function renderArchs(){
+  var q=$('#archSearch').value.trim().toLowerCase();
+  var gridEl=$('#archGrid'); gridEl.textContent='';
+  var shown=0;
+  ARCHS.forEach(function(row){
+    var name=row[0], src=row[1];
+    if(archFilter!=='all' && src!==archFilter && src!=='both') return;
+    if(q && name.toLowerCase().indexOf(q)===-1) return;
+    var b=document.createElement('button'); b.type='button'; b.className='arch'; b.dataset.src=src;
+    var bb=document.createElement('b'); bb.textContent=name;
+    var sp=document.createElement('span');
+    sp.textContent=src==='both'?'spandrel + archs2/':(src==='spandrel'?'spandrel':'archs2/ fallback');
+    b.appendChild(bb); b.appendChild(sp);
+    b.setAttribute('aria-label','Copy architecture name '+name);
+    b.addEventListener('click', function(){ copyText(name); });
+    gridEl.appendChild(b); shown++;
+  });
+  $('#archCount').textContent=shown+' of '+ARCHS.length+' named tiles · registry totals: 42 stock / 52 with extras · full list: --list_archs';
+  $('#archQuery').textContent=$('#archSearch').value;
+  $('#archEmpty').classList.toggle('on',shown===0);
+}
+$('#archSearch').addEventListener('input', renderArchs);
+$$('.f-chip').forEach(function(ch){
+  ch.addEventListener('click', function(){
+    archFilter=ch.dataset.filter;
+    $$('.f-chip').forEach(function(o){ o.setAttribute('aria-pressed',String(o===ch)); });
+    renderArchs();
+  });
+});
+$('#archClear').addEventListener('click', function(){
+  $('#archSearch').value=''; archFilter='all';
+  $$('.f-chip').forEach(function(o){ o.setAttribute('aria-pressed',String(o.dataset.filter==='all')); });
+  renderArchs(); $('#archSearch').focus();
+});
+
+/* ============================================================================
+   SHARED CLOCK — one rAF drives shader + sim + FPS; sleeps when hidden/paused
+============================================================================ */
+if('IntersectionObserver' in window){
+  new IntersectionObserver(function(es){ es.forEach(function(en){
+    labVisible=en.isIntersecting;
+    if(labVisible){ simDirty=true;
+      if(state.mode==='photo' && !photoReady && !loadStarted){ loadStarted=true; loadPair(); } }
+  }); },{rootMargin:'220px'}).observe(document.getElementById('lab'));
+}else{ labVisible=true; loadStarted=true; loadPair(); }
+function tick(now){
+  requestAnimationFrame(tick);
+  var dt=Math.min(0.05,(now-lastT)/1000); lastT=now; frames++;
+  if(now-fpsT>500){
+    var fps=Math.round(frames*1000/(now-fpsT)); frames=0; fpsT=now;
+    $('#roFps').textContent=state.paused?'paused':(fps+' fps');
+  }
+  if(document.hidden) return;
+  if(!state.paused){ simT+=dt*state.speed; shaderDirty=true;
+    if(state.mode==='sim' && labVisible) simDirty=true; }
+  if(gl && shaderDirty){ drawGL(); shaderDirty=false; }
+  if(state.mode==='sim' && labVisible && simDirty){ drawSim(); simDirty=false; }
+}
+document.addEventListener('visibilitychange', function(){ lastT=performance.now(); shaderDirty=true; });
+
+/* ---------- init ---------- */
+applyTheme(theme);
+syncControls(); setPaused(RM);
+sizeStage(); renderArchs(); updateMeta(); setSplit(50);
+if(document.fonts && document.fonts.ready) document.fonts.ready.then(function(){ buildCrisp(); simDirty=true; });
+requestAnimationFrame(tick);
+})();
+</script>
+<script>
+/* ============================================================================
+   [LIVE-SYNC] realtime release sync — the moment a new version is tagged and
+   published on GitHub, this page shows it: the GitHub API is fetched on every
+   page load and every baked "vX.Y.Z" string (version chip, release badge,
+   release card, download links, footer) is replaced with the actual latest
+   release. If the API is unreachable (offline, file://, rate limit), the
+   baked fallbacks above stay — the page never breaks.
+============================================================================ */
+(function(){
+  'use strict';
+  var API='https://api.github.com/repos/Hanzet22/HG-ESR-NET';
+  function fmt(iso){
+    try{ return new Date(iso).toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'}); }
+    catch(e){ return String(iso||'').slice(0,10); }
+  }
+  function markLive(){
+    var s=document.getElementById('liveStatus');
+    if(s){ s.hidden=false; s.title='Version synced live with the GitHub API'; }
+  }
+  function applyRelease(rel){
+    if(!rel || !rel.tag_name) return;
+    var tag=rel.tag_name, when=fmt(rel.published_at);
+    var url=rel.html_url || ('https://github.com/Hanzet22/HG-ESR-NET/releases/tag/'+tag);
+    document.querySelectorAll('[data-live="tag"]').forEach(function(el){ el.textContent=tag; });
+    var badge=document.getElementById('relBadge');
+    if(badge){ badge.href=url;
+      badge.textContent='';
+      var dot=document.createElement('span'); dot.className='dot'; dot.setAttribute('aria-hidden','true');
+      badge.appendChild(dot);
+      badge.appendChild(document.createTextNode(' Latest Release: '+tag+' · '+when)); }
+    var cardLink=document.getElementById('relCardLink');
+    if(cardLink){ cardLink.href=url; cardLink.textContent='Latest Release: '+tag; }
+    var cardTime=document.getElementById('relCardTime');
+    if(cardTime){ cardTime.setAttribute('datetime', String(rel.published_at||'').slice(0,10));
+      cardTime.textContent=when+' · '+(rel.name||'published on GitHub'); }
+    var zip=document.getElementById('dlZip'), tar=document.getElementById('dlTar');
+    if(zip) zip.href='https://github.com/Hanzet22/HG-ESR-NET/archive/refs/tags/'+tag+'.zip';
+    if(tar) tar.href='https://github.com/Hanzet22/HG-ESR-NET/archive/refs/tags/'+tag+'.tar.gz';
+    markLive();
+  }
+  function ghFetch(url){
+    return fetch(url,{headers:{'Accept':'application/vnd.github+json'}})
+      .then(function(r){ if(!r.ok) throw new Error('HTTP '+r.status); return r.json(); });
+  }
+  function live(){
+    if(!('fetch' in window)) return;
+    ghFetch(API+'/releases/latest').then(applyRelease).catch(function(){});
+  }
+  live();
+})();
+</script>
+</body>
+</html>
