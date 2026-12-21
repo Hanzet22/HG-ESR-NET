@@ -67,7 +67,7 @@ python inference_realesrgan.py -i inputs/ --dfl "https://drive.google.com/file/d
 无需在本地配置 Python 环境，即可在 Google Colab 中试用 **HG-ESR-NET**。
 
 <p align="center">
-  <a href="https://colab.research.google.com/drive/1O6kK9pWSDGZg5NjcoeIG2PMPkQHyI9M5">
+  <a href="https://colab.research.google.com/gist/Hanzet22/c4af212bbde74136d554ca8917a448ba/hg-esr-net-demo.ipynb">
     <img src="https://colab.research.google.com/assets/colab-badge.svg" alt="在 Google Colab 中打开 HG-ESR-NET 演示">
   </a>
 </p>
