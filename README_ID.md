@@ -69,7 +69,7 @@ Arsitektur dan scale terdeteksi otomatis - tanpa config, tanpa kode arch.
 Coba **HG-ESR-NET** langsung di Google Colab tanpa perlu menyiapkan environment Python lokal.
 
 <p align="center">
-  <a href="https://colab.research.google.com/drive/1O6kK9pWSDGZg5NjcoeIG2PMPkQHyI9M5">
+  <a href="https://colab.research.google.com/gist/Hanzet22/c4af212bbde74136d554ca8917a448ba/hg-esr-net-demo.ipynb">
     <img src="https://colab.research.google.com/assets/colab-badge.svg" alt="Buka Demo HG-ESR-NET di Google Colab">
   </a>
 </p>
