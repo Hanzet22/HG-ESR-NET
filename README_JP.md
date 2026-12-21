@@ -8,7 +8,7 @@
 
 **Universal Architecture Super-Resolution Inference Engine**
 
-[English](README.md) | [简体中文](README_CN.md) | [Bahasa Indonesia](README_ID.md) | [日本語](README_JP.md)
+[English](README.md) | [简体中文](README_CN.md) | [Bahasa Indonesia](README_ID.md) | [Bahasa Melayu](README_MS.md) | [日本語](README_JP.md)
 
 [![License](https://img.shields.io/github/license/Hanzet22/HG-ESR-NET.svg)](LICENSE)
 [![Python](https://img.shields.io/badge/python-3.10%20%7C%203.11%20%7C%203.12%20%7C%203.13%20%7C%203.14-blue.svg)](#-dependencies-and-installation)
