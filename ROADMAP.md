@@ -895,3 +895,218 @@ The notebook is considered ready for public promotion only after a clean-runtime
 
 These references document specific APIs and constraints. They do not establish that HG-ESR-NET has already integrated or validated the corresponding implementation.
 
+---
+
+## 18. Cooperative Real-Time Hybrid JIT/AOT Execution and Rust Coordination Core
+
+> Status: architectural roadmap target. This section defines the intended design and validation work; it does not claim that cooperative JIT/AOT execution, graph partitioning, or the Rust coordinator is already implemented. The approximate language split is a planning target, not a measured performance optimum.
+
+### 18.1 Vision and Core Principle
+
+HG-ESR-NET targets a cooperative execution system in which **JIT and AOT are both available during the same runtime and can participate in the same inference workload**. They are not mutually exclusive model-format routes, and the system must not assign a checkpoint format to one compilation path by default.
+
+The intended design combines two complementary forms of parallelism:
+
+1. **Graph partitioning:** divide a normalized computation graph into compatible regions or segments. A region may use a reusable AOT artifact, a JIT-compiled specialization, or a validated native/backend fallback.
+2. **Parallel workload partitioning:** divide eligible graph regions or operators into independent tasks, tiles, chunks, or work units that can execute concurrently when dependencies, backend capabilities, and resource limits permit.
+
+The runtime coordinator combines both forms of partitioning. A single inference graph may therefore contain AOT-executed regions and JIT-compiled regions, while independent tasks within eligible regions are scheduled in parallel. Dependencies must be preserved; concurrency is permitted only where the graph and tensor dataflow allow it.
+
+**Cooperative does not mean blindly duplicating the same inference twice.** The default target is complementary execution of distinct graph regions or independent work units. Duplicate execution of identical work may be retained as an optional diagnostic or comparison mode, not as the default production path.
+
+### 18.2 Format-Neutral Model and Graph Front End
+
+- Keep checkpoint parsing and architecture discovery separate from execution-path selection.
+- Accept the model representations and checkpoint formats supported by validated loader/backend adapters, including applicable paths for .pth, .safetensors, .ckpt, and .onnx.
+- Normalize supported models into an inspectable graph or intermediate representation (IR), while preserving model weights, operator semantics, tensor metadata, and backend-specific constraints.
+- Treat a file extension as storage/interchange metadata, not as proof that a model is compilable or executable by a particular engine.
+- Do not impose rules such as ".pth/.safetensors = JIT" or ".onnx = AOT". Either execution path may be available only when the corresponding graph, compiler, runtime, and hardware capabilities are validated.
+- Preserve a native framework/backend path for unsupported graph regions and provide explicit per-region fallback rather than requiring every operator to be compiled by one engine.
+
+### 18.3 Cooperative Execution Architecture
+
+The target pipeline is:
+
+1. **Universal Model Loader:** inspect checkpoint, architecture, weights, operators, and model metadata.
+2. **Graph Normalizer and Capability Analyzer:** build or obtain the supported graph representation; identify operator support, tensor shapes/ranks, precision requirements, layouts, side effects, and backend constraints.
+3. **Graph Partitioner:** identify compilable regions and boundaries. Preserve producer-consumer edges and define the tensors passed between regions.
+4. **JIT Compilation Path:** compile or specialize eligible regions at runtime when required by dynamic behavior, unseen shapes, or unavailable compatible artifacts. Cache successful specializations using a complete compatibility key.
+5. **AOT Artifact Path:** load and execute compatible precompiled regions. Support parameterized/dynamic-shape artifacts where the compiler and backend can validate shape constraints at invocation time.
+6. **Rust Runtime Coordinator:** coordinate graph partitions, task queues, dependency events, scheduling, resource budgets, buffer lifetimes, artifact metadata, and telemetry.
+7. **Unified Inference Runtime:** join completed region outputs according to graph dependencies and expose one consistent inference contract to the rest of HG-ESR-NET.
+
+JIT compilation may proceed asynchronously while independent AOT-ready work executes, provided compilation does not contend unsafely for device resources or block a required dependency. A dependent task must wait for its producer outputs and required compilation artifact to become ready.
+
+### 18.4 Two-Level Partitioning and Scheduling
+
+#### 18.4.1 Graph-Level Partitioning
+
+- Group supported operators into regions where compiler/backend boundaries are compatible.
+- Keep unsupported operators or operations with incompatible semantics on a validated native path.
+- Consider shape dynamism, tensor rank, data-dependent control flow, operator support, precision, memory layout, and backend transfer costs.
+- Minimize unnecessary graph fragmentation: tiny regions can increase dispatch, synchronization, and tensor-transfer overhead.
+- Record every partition boundary and its input/output tensor contract.
+- Permit mixed execution within one model graph without silently changing output semantics.
+
+#### 18.4.2 Workload-Level Partitioning
+
+- Split eligible regions into independent tasks, tiles, chunks, or other bounded work units.
+- Preserve all read/write dependencies and prevent overlapping writes unless the operation explicitly defines a safe reduction or merge.
+- Schedule independent tasks concurrently across supported CPU/GPU/backend resources.
+- Use task granularity appropriate to the operation; avoid excessively small tasks whose scheduling and FFI overhead exceeds useful work.
+- Apply load balancing when task durations or input regions vary.
+- Use bounded queues and backpressure so parallelism cannot create unbounded host or accelerator memory growth.
+
+#### 18.4.3 Event and Dependency Model
+
+- Represent producer-consumer relationships as a dependency DAG.
+- Use completion events or equivalent synchronization primitives to release downstream work only when its required inputs are ready.
+- Support asynchronous task completion and backend stream/event synchronization where available.
+- Avoid global barriers when only a subset of downstream work depends on a completed producer.
+- Keep synchronization metadata explicit and measurable; do not assume that independent host tasks are automatically independent GPU tasks.
+
+### 18.5 JIT and AOT Cooperation Policy
+
+- **AOT-first where compatible:** reuse a validated artifact when its graph, weights, compiler/runtime, backend, precision, shape constraints, and target device match.
+- **JIT where specialization is needed:** compile eligible regions when no compatible artifact exists or runtime behavior requires specialization.
+- **Dynamic-shape AOT where possible:** investigate parameterized artifacts for cases where tensor rank and graph constraints are known while dimension sizes vary.
+- **JIT fallback where required:** use runtime compilation for regions that cannot be safely generalized or compiled ahead of time.
+- **Asynchronous artifact preparation:** where practical, compile or warm up future specializations while independent inference work proceeds.
+- **Per-region fallback:** if compilation fails or an artifact is incompatible, route only the affected region to a validated alternative path when graph semantics allow it.
+- **No silent substitution:** report the actual path used for each region and the reason for fallback or recompilation.
+
+The design must distinguish **compilation timing** from **task-dispatch timing**. AOT compilation means producing an executable artifact before the relevant runtime invocation; JIT compilation occurs on demand at runtime. Some runtimes also use "JIT/AOT launch" to describe when tasks are placed into worker queues. Those are related scheduling concepts, but they are not interchangeable definitions of JIT/AOT compilation. HG-ESR-NET must document which meaning applies to each subsystem.
+
+### 18.6 Real-Time Coordinator and Runtime Adaptation
+
+The coordinator should make decisions using current, observable conditions rather than a fixed file-extension rule:
+
+- Current input dimensions, tensor shapes/ranks, batch/workload size, and task estimates.
+- Graph-region compatibility and availability of compiled artifacts.
+- Device and backend capability, compiler/runtime versions, and supported operators.
+- Host RAM, accelerator memory, memory bandwidth, queue depth, and active work.
+- Compilation cost, dispatch overhead, transfer cost, synchronization cost, and measured task latency.
+- Precision policy and numerical compatibility requirements.
+- Cancellation, failure, retry, and resource-pressure state.
+
+The coordinator may adapt scheduling and choose among compatible paths at runtime. It must not switch a region to a semantically incompatible artifact or change precision, scale, or output behavior without an explicit policy and validation.
+
+"Real-time" here means that both execution paths participate in runtime coordination and that scheduling responds to live workload/resource state. It does not promise zero compilation latency, hard real-time deadlines, or uninterrupted execution on every device. Compilation, cache misses, transfers, and synchronization remain measurable costs.
+
+### 18.7 Rust Coordination Core and Language Boundary
+
+**Planning target: approximately 20% Rust and 80% Python by project code composition.** This is an architectural allocation target, not a measured optimum or a claim that Rust should own 20% of inference compute.
+
+Rust is intended to provide the coordination and systems layer:
+
+- Graph/task scheduling data structures and work queues.
+- Dependency DAG bookkeeping, event state, and synchronization coordination.
+- Graph-region dispatch and task lifecycle management.
+- Resource budgeting, backpressure, and buffer-lifetime metadata.
+- Compilation-artifact registry and compatibility-key management.
+- Runtime telemetry aggregation and structured execution status.
+- Coarse-grained interfaces between the coordinator and Python/backend runtimes.
+
+Python remains the primary model and framework integration layer:
+
+- Universal model loading, Spandrel and architecture adapters.
+- PyTorch, JAX, ONNX, and other framework/backend integration.
+- Graph capture/export and compiler API integration where exposed by those frameworks.
+- Model-specific preprocessing, inference semantics, postprocessing, and user-facing APIs.
+- Backend-specific tensor execution and GPU kernel invocation.
+
+Rust must not reimplement framework model loading or GPU tensor kernels merely to meet a percentage target. Keep FFI boundaries coarse-grained: dispatch regions or batches of tasks rather than crossing the language boundary for every small tensor operation. Avoid unnecessary tensor copies, host/device round trips, and ownership ambiguity. Use explicit buffer handles, lifetimes, cancellation semantics, and error propagation.
+
+The final language ratio may change if profiling, maintainability, portability, or backend API constraints justify it. Any deviation should be evidence-based and documented.
+
+### 18.8 Compilation Artifact Registry and Cache Safety
+
+Each reusable artifact should record enough metadata to prevent unsafe reuse:
+
+- Normalized graph/region identity and graph version.
+- Model architecture identity and relevant weight/checkpoint hash.
+- Operator set, compiler pipeline, compiler version, and compiler options.
+- Runtime/backend version, device architecture, and relevant driver/runtime compatibility.
+- Input/output dtype, accumulation precision, layout, alignment, and quantization metadata.
+- Static or dynamic shape constraints, rank constraints, and specialization guards.
+- Required libraries, kernel capabilities, and ABI/interface version.
+- Artifact integrity hash and creation/validation status.
+
+Cache lookup must validate the full compatibility key. Invalidate or quarantine artifacts when relevant graph, weights, compiler, runtime, backend, device target, precision, or ABI metadata changes. Do not treat a filename or model name as a sufficient cache key.
+
+### 18.9 Memory, Concurrency, and Failure Safety
+
+- Estimate memory before admitting concurrent tasks; include inputs, outputs, intermediate tensors, compiler workspaces, and cached artifacts.
+- Enforce bounded in-flight tasks, bounded queues, and backpressure.
+- Reuse buffers only when dependency/lifetime analysis proves that their previous contents are no longer needed.
+- Track host and device allocations separately and avoid unnecessary tensor materialization.
+- Coordinate concurrent backend streams with explicit events or supported synchronization APIs.
+- Ensure JIT compilation does not consume resources required by latency-critical inference without an explicit resource policy.
+- Support cancellation and cleanup without leaving stale task state or invalid buffer references.
+- Classify compilation failure, artifact mismatch, backend failure, OOM, cancellation, and synchronization timeout distinctly.
+- Retry only with a recorded, validated change in execution policy; never silently change requested scale, precision, or model.
+- Keep partial results isolated until all required graph dependencies and output-integrity checks succeed.
+
+### 18.10 Observability and Benchmark Requirements
+
+Record per-run and, where practical, per-region metrics:
+
+- Selected execution path and reason: JIT, AOT, native fallback, or mixed.
+- Graph partition count, task count, task granularity, and dependency/event count.
+- Compilation time, cache hit/miss, artifact load time, warm-up time, and recompilation count.
+- Queue wait, dispatch, synchronization, transfer, and execution time.
+- Peak host RAM and accelerator memory, in-flight task count, and buffer reuse.
+- Per-region latency, end-to-end latency, throughput, and failure/recovery status.
+- Output dimensions, selected precision, numerical drift, and image-quality metrics.
+
+Benchmark at least these execution configurations where supported:
+
+1. Native/uncompiled baseline.
+2. JIT-only.
+3. AOT-only.
+4. Cooperative graph partitioning with JIT and AOT regions.
+5. Cooperative graph partitioning plus parallel workload partitioning.
+6. Cooperative mode with asynchronous compilation/artifact preparation.
+7. Controlled fallback and resource-pressure scenarios.
+
+Use representative image sizes, model architectures, dynamic/static shape patterns, tile sizes, precision modes, and CPU/GPU/backend targets. Separate cold-start from warm-cache measurements. Report compilation overhead and end-to-end latency, not only kernel time. Compare output correctness and image quality as well as speed and memory. No speedup or memory reduction should be claimed until measured against the same workload and hardware.
+
+### 18.11 Acceptance Gates and Implementation Phases
+
+| Phase | Deliverable | Acceptance evidence |
+| --- | --- | --- |
+| 1. Execution contract | Unified graph/region/task metadata and backend-neutral execution contract | Documented tensor semantics, dependency rules, error model, and reference tests |
+| 2. Graph analysis | Graph normalization, capability analysis, and region partitioning | Supported/unsupported regions correctly identified; boundaries preserve outputs |
+| 3. Separate execution paths | Independently validated JIT and AOT region execution | Correctness, cache behavior, shape constraints, and reproducible measurements |
+| 4. Rust coordinator prototype | Coarse-grained Rust/Python interface, queues, events, and bounded resource accounting | No unnecessary tensor copies; lifecycle and cancellation tests pass |
+| 5. Cooperative graph execution | JIT and AOT regions participate in one inference graph | Dependency correctness, mixed-path output parity, and explicit fallback evidence |
+| 6. Parallel workload execution | Independent tasks run concurrently within eligible regions | Correct synchronization, bounded memory, and measured scaling |
+| 7. Real-time adaptation | Runtime policy responds to shape, cache, device, and resource state | Reproducible policy decisions, telemetry, and safe fallback under changing workloads |
+| 8. Production qualification | Hardware/backend matrix and regression suite | Cold/warm benchmarks, quality parity, memory limits, failure recovery, and documented limitations |
+
+A phase is not complete because the code compiles or a single benchmark is faster. Each gate requires correctness, compatibility, resource-safety, and reproducible evidence.
+
+### 18.12 Non-Goals and Design Guardrails
+
+- Do not bind JIT/AOT selection to checkpoint extension.
+- Do not require every operator to be compiled by the same engine.
+- Do not assume all graph partitions can execute concurrently.
+- Do not run duplicate full-model inference by default merely to keep both paths busy.
+- Do not move GPU kernels or framework internals into Rust without a measured reason and a maintainable backend interface.
+- Do not assume dynamic-shape AOT is universally possible; it depends on compiler constraints and operator support.
+- Do not claim hard real-time guarantees or zero-latency compilation.
+- Do not claim performance gains before end-to-end benchmarks.
+- Do not mark any target as implemented until its acceptance gate has passed.
+
+### 18.13 Research and Technical References
+
+- MPK, *A Compiler and Runtime for Mega-Kernelizing Tensor Programs*, USENIX OSDI 2026: https://www.usenix.org/conference/osdi26/presentation/cheng
+  - Relevant design concepts: task-level dependency graphs, event-driven scheduling, parallel task execution, and hybrid JIT/AOT task launch. Its task-launch terminology must not be conflated with compilation timing.
+- DLCB, *Ahead-of-Time Compilation for Dynamic Deep Learning*, arXiv:2610.10547 (2026): https://arxiv.org/abs/2610.10547
+  - Relevant design concepts: static AOT, parameterized dynamic-shape AOT, JIT fallback for unknown-rank cases, graph-region compilation, and specialization caching.
+- PyTorch, Dynamic Shapes: https://docs.pytorch.org/docs/stable/torch.compiler_dynamic_shapes.html
+  - Relevant constraints: symbolic dimensions, shape specialization, dynamic-shape annotations, and recompilation behavior.
+- Nimble, *Lightweight and Parallel GPU Task Scheduling for Deep Learning*, NeurIPS 2020: https://proceedings.neurips.cc/paper/2020/hash/5f0ad4db43d8723d18169b2e4817a160-Abstract.html
+  - Relevant design concepts: concurrent GPU task scheduling and explicit cross-stream synchronization.
+
+These references provide design patterns and implementation constraints, not proof that HG-ESR-NET has implemented the same systems or will achieve the same results.
