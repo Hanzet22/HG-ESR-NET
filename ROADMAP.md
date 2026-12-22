@@ -689,3 +689,209 @@ Phases may overlap in research, but production integration must respect the acce
 12. Report supported combinations of model, backend, precision, device, input format, and media feature rather than using an unqualified “supports video” label.
 
 **Video roadmap principle:** process the video as a timestamped stream, keep memory bounded, and choose the reconstruction engine according to whether the goal is temporal interpolation, spatial enhancement, or joint space-time reconstruction.
+
+
+---
+
+## 16. Image Inference Reliability and Execution Lifecycle
+
+> Scope: operational reliability for the existing image super-resolution path. This section complements SPM (Sections 1–14), JAX Math (Section 8.1), and the native video pipeline (Section 15). It does not replace those architectures or claim that every safeguard is already implemented.
+
+### 16.1 Resource Preflight and Workload Estimation
+
+Before inference, the runtime should estimate whether the requested workload is reasonable for the available host and accelerator resources.
+
+- Inspect input dimensions, channel count, bit depth, dtype, pixel count, file size, and image mode before allocating large tensors.
+- Estimate working memory using model weights, input tensors, activations, tile dimensions, overlap/padding, output scale, batch size, and backend-specific overhead.
+- Distinguish host RAM, accelerator memory, allocator-reserved memory, and memory used outside the framework allocator.
+- Apply configurable image-size and pixel-count safeguards. Thresholds must be configurable and reported; do not silently resize or discard an input to pass preflight.
+- Recommend or select a smaller tile/batch configuration only when the model's semantics permit it. Report the selected configuration and any quality-affecting change.
+- Warn when an image is unusually large or when a full-frame path is likely to exceed the estimated budget.
+- Keep preflight estimates separate from measured peak usage. Estimates are advisory until calibrated against real workloads and devices.
+
+### 16.2 Stage-Level Memory and Performance Telemetry
+
+The runtime should make resource behavior observable instead of treating inference as one opaque operation.
+
+- Profile host RSS and peak RSS across model loading, preprocessing, inference, postprocessing, and output writing.
+- Where supported, record accelerator memory allocated, reserved, peak allocated, peak reserved, allocation retries, and OOM counters.
+- Track tile count, tile dimensions, overlap, batch size, model load time, per-stage duration, throughput, and total wall-clock time.
+- Record device, backend, driver/runtime versions, precision, model architecture, checkpoint identity, and effective execution settings alongside benchmark results.
+- Provide optional detailed allocator snapshots or traces for debugging. Profiling overhead and framework visibility limits must be documented.
+- Do not equate framework-reported allocated memory with total device memory. External libraries, drivers, and other processes may allocate memory outside the framework allocator.
+- Make telemetry optional and bounded so diagnostic history does not itself become a memory-growth problem.
+
+### 16.3 Bounded Tile Execution and Buffer Lifecycle
+
+Large-image processing must avoid unnecessary accumulation of completed tile tensors or full intermediate copies.
+
+- Stream completed tile results into the output assembly/writer path where the selected algorithm allows it, rather than retaining every tile result in an unbounded list.
+- Keep only the input regions, overlap context, active tile outputs, and assembly buffers required for the current processing window.
+- Define explicit ownership and lifetime rules for input tensors, intermediate tensors, tile buffers, output buffers, and device-transfer staging memory.
+- Release references to temporary tensors, arrays, decoded images, and buffers as soon as their last consumer has completed.
+- Reuse buffers only when shape, dtype, device, layout, and synchronization requirements are compatible.
+- Keep tile traversal deterministic and preserve global-coordinate alignment, overlap handling, padding, and edge behavior.
+- Avoid claiming that deleting a Python reference immediately returns all reserved accelerator memory to the operating system; report allocator behavior accurately.
+- Preserve a non-streaming reference path where useful for correctness comparisons.
+
+### 16.4 Failure Classification and Recovery
+
+The runtime must distinguish failures that look similar to the user interface but have different causes.
+
+- Separate framework OOM exceptions, host-memory exhaustion, operating-system process termination, user cancellation, keyboard interruption, device/driver failures, invalid checkpoints, and ordinary input/output errors.
+- Treat shell exit status 137 or an external Killed message as evidence of process termination, not as proof that Python caught a recoverable OOM exception.
+- Distinguish a user-requested interrupt (for example, Ctrl+C) from an allocation failure or an externally terminated process.
+- On recoverable OOM, retry only at safe boundaries and only with a documented adjustment such as smaller tiles or batches, reduced concurrency, or a compatible fallback.
+- Record every retry and the configuration change that triggered it. Never silently lower precision, alter scale, reduce temporal context, or change model behavior.
+- If the process is terminated externally and cannot run cleanup code, rely on durable progress records and output validation during the next run rather than claiming graceful recovery.
+- Ensure cancellation and ordinary exceptions release resources through structured cleanup/finalization paths.
+
+### 16.5 Transactional Output and Result Integrity
+
+A completed inference must produce verifiable output, not merely a file with the expected name.
+
+- Write each output to a temporary file in the destination filesystem, flush and close it, validate that it can be reopened and decoded, then replace the final destination using an atomic rename/replace operation where the filesystem supports the required semantics.
+- Never expose a partially written final file as a completed result.
+- Maintain a per-input processing record with source identity, output path, status, dimensions, scale, model/checkpoint identity, and failure reason.
+- Reconcile discovered inputs, successfully processed inputs, skipped inputs, failed inputs, and validated outputs. Do not infer full completion from the number of files that happen to exist.
+- Validate output readability, dimensions, channels, expected format, and non-zero file size; use checksums when reproducible artifact verification is needed.
+- Mark interrupted runs and partial result sets explicitly. Resume only from validated outputs and safe processing boundaries.
+- Prevent accidental overwrites unless the user selected an overwrite policy. Keep temporary artifacts distinguishable from completed outputs and clean them only when it is safe.
+- Report both successful output count and unresolved input count so a partially completed batch cannot be mistaken for a complete run.
+
+### 16.6 Inference Mode and Execution Semantics
+
+- Use the framework's inference/evaluation execution mode where appropriate, while explicitly setting the model to evaluation mode when required.
+- Keep inference-only execution separate from training or fine-tuning paths.
+- Benchmark inference-mode changes against the existing reference path; do not assume a context manager automatically configures model evaluation behavior.
+- Preserve deterministic or reproducible execution options where the backend supports them, and document operations that remain nondeterministic.
+- Keep model loading, architecture inspection, preprocessing, inference, postprocessing, and saving as separately observable stages.
+
+### 16.7 Image Inference Acceptance Gates
+
+| Gate | Required evidence |
+| --- | --- |
+| Input preflight | Dimensions, channels, dtype, pixel count, and workload estimate are recorded before large allocations. |
+| Memory profile | Host and accelerator usage are measured by stage; known telemetry blind spots are documented. |
+| Bounded execution | Tile/batch buffers remain bounded on large inputs; no unbounded accumulation of completed tile tensors. |
+| Failure classification | OOM, external termination, cancellation, interrupt, and I/O failure produce distinct statuses. |
+| Recovery | A retry records its changed configuration and does not silently alter output scale or precision. |
+| Output transaction | Final files are published only after temporary-write completion and integrity validation. |
+| Batch accounting | Every discovered input is reconciled as completed, skipped, failed, or unresolved. |
+| Regression | Results are compared against a reference path for dimensions, image quality, and expected processing semantics. |
+
+---
+
+## 17. Reproducible Google Colab Full Demo
+
+> Target: a public, reproducible demonstration of the image inference workflow. This is a notebook and onboarding target, not a claim that a fully tested notebook already exists.
+
+### 17.1 Notebook Deliverable
+
+- Target path: notebooks/HG-ESR-NET-Full-Demo.ipynb.
+- Provide a matching README entry and an Open in Colab badge only after the notebook has been committed and smoke-tested.
+- Keep notebook cells ordered, restartable where practical, and explicit about which cells download models, install dependencies, upload inputs, run inference, and export results.
+- Show the repository revision and dependency/runtime versions used by the run.
+- Include a clean-runtime smoke test and a small sample workload before presenting the notebook as a verified public demo.
+
+### 17.2 Runtime Setup and Dependency Boundaries
+
+The discussed baseline setup includes cloning Hanzet22/HG-ESR-NET and installing the dependencies required by the selected image path:
+
+- Spandrel for supported architecture discovery and model loading.
+- Safetensors for .safetensors checkpoints.
+- ONNX for ONNX model inspection or paths that explicitly enable ONNX execution.
+- OpenModelDB for model discovery/metadata workflows where available.
+- OpenCV headless, Pillow, tqdm, and PyYAML for image handling, progress, and configuration.
+
+Dependency installation must be version-aware and tested against the selected Colab runtime. Do not install optional heavyweight components by default when the demo path does not use them.
+
+- ONNX Runtime GPU is an optional backend path and must be installed and validated separately; installing the ONNX Python package alone does not provide GPU inference.
+- GFPGAN is optional and must not be implied to be active in the default super-resolution workflow.
+- The notebook must print a clear dependency/backend capability report and explain unavailable optional features instead of silently pretending they are enabled.
+
+### 17.3 Checkpoint Selection and Inspection
+
+The demo should support the checkpoint sources that are actually implemented and validated:
+
+- Built-in or repository-provided model/checkpoint choices.
+- A user-provided direct URL, with download and validation steps.
+- A user-uploaded checkpoint file.
+- The existing --dfl download workflow where supported by the selected command and model source.
+
+Before inference, inspect and display the detected architecture, checkpoint format, native model scale, supported input/output constraints, and selected backend. Use the existing Spandrel universal loader and archs2/ fallback only for architectures those paths actually recognize.
+
+Checkpoint parsing is not proof of successful inference. Validate architecture compatibility, tensor shapes, required operators, checkpoint integrity, and licensing/source metadata. Do not label ONNX or .ckpt as supported merely because the notebook installs an associated package; those formats require a working, tested adapter/runtime path.
+
+### 17.4 User-Configurable Inference Workflow
+
+Expose the following controls with safe defaults and explanatory labels:
+
+- Input upload and an isolated upload/staging directory.
+- Model/checkpoint selection and architecture inspection.
+- Requested output scale, kept distinct from the model's native scale.
+- Tile size and any supported overlap/padding controls.
+- Precision selection, including FP32 when supported by the model/backend.
+- Output format and destination.
+- Optional advanced backend selection only when its runtime is detected and validated.
+
+The notebook should show the effective configuration before starting inference. It must not silently replace the requested model, precision, scale, or backend.
+
+### 17.5 Results, Preview, and Export
+
+- Run inference through the repository's supported entry point rather than maintaining a separate, divergent implementation inside the notebook.
+- Show progress, per-input status, and useful error messages.
+- Preview original and processed outputs with dimensions and selected model metadata.
+- Validate outputs before listing them as completed.
+- Package validated results into a downloadable ZIP, using a clear run-specific filename.
+- Include the processing manifest and a concise run summary in the export where practical.
+- Explain how to retrieve individual outputs as well as the complete archive.
+
+### 17.6 Clean Workspace and Data Handling
+
+- Keep user uploads isolated from tracked repository samples and source files.
+- If a clean input directory is required, clear only the dedicated temporary upload/staging directory created by the notebook; never delete repository content or user data without an explicit action.
+- Explain that hosted notebook storage may be temporary and that users should download or deliberately persist results before the runtime ends.
+- Do not embed credentials, private tokens, or personal data in notebook cells or committed configuration.
+- Keep model downloads, user uploads, generated results, and temporary caches in clearly separated paths.
+
+### 17.7 Demo Troubleshooting and Verification
+
+Include troubleshooting for:
+
+- Missing packages or incompatible runtime versions.
+- Unsupported architecture or checkpoint format.
+- Invalid/corrupted checkpoint downloads.
+- GPU unavailable or optional backend not installed.
+- CUDA/accelerator OOM and tile-size adjustment.
+- Host RAM exhaustion or runtime disconnection.
+- Empty input directory, unsupported image mode, and failed output validation.
+- Partial batches and ZIP export failures.
+
+The notebook is considered ready for public promotion only after a clean-runtime test verifies dependency installation, checkpoint loading, architecture/scale inspection, one complete inference, output integrity, preview, ZIP creation, and download. A badge or README link is not evidence that those steps passed.
+
+### 17.8 Colab Demo Acceptance Gates
+
+| Gate | Required evidence |
+| --- | --- |
+| Reproducible setup | Fresh runtime installs the documented dependencies and reports versions. |
+| Model inspection | A supported checkpoint is identified with correct architecture and native scale. |
+| Inference | At least one documented sample completes through the repository's supported path. |
+| Configuration | Tile, precision, output scale, and backend choices match the displayed effective configuration. |
+| Output validation | Generated images reopen successfully and match expected dimensions and format. |
+| Export | ZIP contains validated outputs and the run summary/manifest. |
+| Failure handling | A documented unsupported or resource-constrained case returns a clear explanation. |
+| Public launch | Notebook, README link, and Colab badge point to the committed and tested notebook. |
+
+### 17.9 Research and Documentation References
+
+- JAX image operations and resize methods: https://docs.jax.dev/en/latest/jax.image.html
+- JAX resize semantics, antialiasing, and cubic/Lanczos/area methods: https://docs.jax.dev/en/latest/_autosummary/jax.image.resize.html
+- JAX DLPack interoperability and copy/layout behavior: https://docs.jax.dev/en/latest/_autosummary/jax.dlpack.from_dlpack.html
+- PyTorch CUDA memory management and allocator statistics: https://docs.pytorch.org/docs/stable/notes/cuda.html
+- PyTorch CUDA memory snapshots and profiler visibility limits: https://docs.pytorch.org/docs/stable/torch_cuda_memory.html
+- PyTorch inference mode and evaluation-mode distinction: https://docs.pytorch.org/docs/stable/generated/torch.autograd.grad_mode.inference_mode.html
+- Python file replacement API: https://docs.python.org/3/library/os.html#os.replace
+
+These references document specific APIs and constraints. They do not establish that HG-ESR-NET has already integrated or validated the corresponding implementation.
+
