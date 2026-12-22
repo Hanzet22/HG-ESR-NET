@@ -360,3 +360,332 @@ The research foundation points to these primary source families. Exact versions 
 - IBM HERMES, analog in-memory computing, SRAM-CIM, HBM-PIM, Loihi, BrainScaleS, and photonic-computing research.
 
 > This roadmap consolidates the subject areas of **AI Processing 2010–2027: Semua Full Research** into an HG-ESR-NET engineering direction. It does not replace source-level verification, hardware-specific benchmarking, or implementation testing.
+
+
+---
+
+## 15. Native Video Processing and Reconstruction Roadmap
+
+> Research foundation: video and temporal reconstruction research spanning 2010–2026, with 2027 directions treated as forecasts rather than established capabilities. This section expands HG-ESR-NET beyond image-only super-resolution. The inclusion of a method is a roadmap target, not a claim that the current release implements or validates it.
+
+### 15.1 Scope and Terminology
+
+HG-ESR-NET's video roadmap separates three related but technically different tasks. They may share media I/O, memory management, model adapters, and validation infrastructure, but they must not be collapsed into one model or one ambiguous “video upscaler” operation.
+
+1. **Frame Interpolation (VFI):** synthesize one or more intermediate frames between observed frames to increase temporal sampling or create slow motion. It changes temporal resolution; it does not inherently increase spatial resolution.
+2. **Framewise Image Super-Resolution (ImageSR on video):** apply an image super-resolution model to decoded video frames. This can increase spatial resolution, but independent per-frame inference does not by itself guarantee temporal consistency and can produce flicker or unstable detail.
+3. **Space-Time Video Reconstruction (STVSR):** jointly reconstruct spatial and temporal information, such as increasing both frame rate and image resolution while using information across neighboring frames. Continuous space-time methods may represent frames at arbitrary timestamps or scales.
+
+These tasks have different objectives, inputs, losses, failure modes, and evaluation metrics. A shared orchestration layer may coordinate them, but each requires a distinct engine contract.
+
+### 15.2 Target Engine Architecture
+
+The intended architecture is modular:
+
+| Component | Responsibility | Boundary |
+| --- | --- | --- |
+| Direct Video Processing Engine (DVPE) | Native video decode-to-process-to-encode orchestration, stream scheduling, timestamp-aware frame delivery, and media metadata coordination. | Does not prescribe one neural architecture. |
+| Frame Interpolation Engine (VFI) | Temporal frame synthesis between source frames. | Does not claim spatial upscaling unless explicitly composed with an SR stage. |
+| Image Super-Resolution Engine (ImageSR) | Spatial enhancement of decoded frames, using existing image models and future video-aware adapters. | Per-frame execution may be used, but temporal consistency must be evaluated separately. |
+| Space-Time Reconstruction Engine (STRE) | Joint spatial-temporal reconstruction using temporal context or continuous representations. | Must expose temporal window, scale, timestamp, and memory requirements. |
+| Universal Memory & Recovery System (UMRS) | Bounded buffers, memory budgeting, backpressure, adaptive scheduling, device-aware allocation, and recoverable execution. | Shared infrastructure, not a neural model. |
+| Media I/O and Mux Layer | Decode, encode, mux, and preserve supported streams and metadata. | Must validate timestamp and stream preservation rather than assuming raw frame pipes preserve them. |
+
+A high-level processing path is:
+
+```text
+Input container
+    │
+    ▼
+Demux + Decode (timestamp-aware)
+    │
+    ▼
+DVPE: bounded frame/window scheduler
+    │
+    ├── VFI Engine ───────────────┐
+    │                             │
+    ├── ImageSR Engine ───────────┤
+    │                             ├── Optional composed pipeline
+    └── STRE Engine ──────────────┘
+                                  │
+                                  ▼
+                         UMRS output scheduling
+                                  │
+                                  ▼
+                     Encode + mux + stream validation
+                                  │
+                                  ▼
+                           Output container
+```
+
+The orchestration layer must support independent operation and explicit composition. For example, interpolation followed by spatial SR is a possible pipeline, but its ordering, scale, temporal sampling, memory cost, and quality trade-offs must be user-visible and benchmarked. Joint STVSR is not equivalent to simply chaining two independent models.
+
+### 15.3 Direct Video Processing and Memory Design
+
+The video path must not depend on exporting every decoded frame as an individual PNG/JPEG file and then reloading those files as its processing interface. That file-per-frame intermediate workflow adds filesystem I/O, storage overhead, cleanup complexity, and avoidable memory pressure.
+
+The target is direct streaming with bounded in-memory buffers:
+
+- Decode frames incrementally and associate each frame with its presentation timestamp (PTS), duration where available, time base, and stream identity.
+- Maintain only the temporal window required by the active engine, plus bounded prefetch and output queues.
+- Permit framewise ImageSR inference on in-memory frames. “Framewise” describes the model's processing unit; it does not require writing each frame to a separate image file.
+- Permit multi-frame windows for VFI and STRE, with explicit window size, overlap, padding, and boundary policy.
+- Apply backpressure when downstream inference or encoding is slower than decoding.
+- Release buffers as soon as no engine or output stage needs them.
+- Avoid unbounded queues and whole-video tensor materialization.
+- Make buffer sizes adaptive to frame dimensions, bit depth, channel count, batch/window size, model activation memory, device memory, and available host memory.
+- Use tiling or patch-based execution only where the model supports it and where seams, overlap, and global context are validated.
+- Keep temporary spill-to-disk, if ever supported, an explicit bounded fallback rather than the default frame transport mechanism.
+
+**Timestamp and container correctness:** raw RGB/YUV frame pipes alone do not preserve all container timing and stream metadata. DVPE must retain a timestamp/time-base side channel or use a deeper media API integration. Variable frame rate (VFR), duplicate or irregular timestamps, audio, subtitles, rotation/display metadata, color primaries, transfer characteristics, matrix coefficients, pixel format, bit depth, and relevant side data must be handled explicitly. The mux stage must not invent constant frame timing when the source is variable-frame-rate.
+
+### 15.4 Frame Interpolation Engine
+
+#### 15.4.1 Functional Requirements
+
+- Accept two or more timestamped source frames and synthesize intermediate temporal samples.
+- Support configurable interpolation factor or target frame rate, subject to source timing and model limits.
+- Handle motion boundaries, occlusion, disocclusion, motion blur, scene cuts, repeated frames, and fast motion.
+- Expose interpolation count, timestamp policy, scene-cut behavior, and model choice.
+- Provide a deterministic or reproducible mode where supported by the backend.
+- Avoid assuming optical flow is mandatory for every architecture. Some methods estimate motion explicitly; others learn space-time features or use different representations.
+- Detect or handle scene cuts so interpolation does not blend unrelated scenes.
+- Preserve original frames when the selected mode requires it and define how synthesized timestamps are placed between source timestamps.
+
+#### 15.4.2 Research Families and Milestones
+
+| Period | Representative methods / direction | Engineering relevance |
+| --- | --- | --- |
+| 2010–2015 | Motion-compensated interpolation, phase-based methods, and early learned motion/reconstruction approaches. | Establishes motion estimation, warping, and temporal reconstruction foundations. |
+| 2017 | Deep Voxel Flow; Adaptive Separable Convolution (SepConv). | Learned voxel/motion representation and adaptive convolutional reconstruction. |
+| 2018 | Super SloMo; PhaseNet. | Multi-frame interpolation and phase-based learning directions. |
+| 2019 | DAIN; AdaCoF. | Depth-aware flow projection and adaptive convolution kernels. |
+| 2020 | FLAVR; 3D space-time convolution methods. | Learns temporal features from multiple frames; demonstrates that VFI need not always take optical flow as an explicit input. |
+| 2021–2022 | EDSC, UPR-Net, VFIT, FILM. | Improved motion handling, feature interaction, and large-motion interpolation. |
+| 2023–2024 | AMT, GIMM, MSEConv, VFIMamba. | Attention, generalizable motion representations, and state-space sequence modeling. Some methods still combine learned temporal modeling with flow/refinement components. |
+| 2025–2026 | EDEN and LDF-VFI research directions. | Generative/transformer and learned feature-decomposition directions; require careful fidelity and compute evaluation. |
+| 2027 outlook | More efficient generative interpolation, state-space and hybrid architectures, and improved high-resolution motion handling. | Forecast only; evaluate when papers, code, weights, and reproducible results become available. |
+
+#### 15.4.3 Candidate Technology Families
+
+- Optical-flow estimation, warping, and flow refinement.
+- Adaptive separable convolution and learned dynamic kernels.
+- Deformable convolution and offset-based sampling.
+- 3D space-time convolution and multi-frame feature aggregation.
+- Transformer-based temporal feature interaction.
+- State-space sequence models and hybrid flow/state-space systems.
+- Diffusion or other generative interpolation, with explicit controls for hallucination, temporal stability, and fidelity.
+
+No single family should be assumed universally best. Model selection must account for motion magnitude, scene complexity, resolution, frame interval, memory, latency, and quality.
+
+### 15.5 Framewise Image Super-Resolution on Video
+
+#### 15.5.1 Functional Requirements
+
+- Reuse compatible image SR architectures and checkpoints through the existing model-loading and adapter ecosystem.
+- Process decoded frames directly from DVPE buffers; do not require per-frame PNG/JPEG export and reload.
+- Support single-frame inference and bounded batching where memory and model semantics permit.
+- Make scale factor, color handling, padding, tiling, alpha behavior, and output pixel format explicit.
+- Keep image SR's spatial scale separate from any interpolation or temporal reconstruction factor.
+- Offer optional temporal stabilization or video-aware refinement as a separate, measurable stage rather than silently altering the image SR model.
+- Preserve a baseline mode that applies the same image model independently to each frame, so improvements from temporal methods can be measured against it.
+
+#### 15.5.2 Research and Architecture Lineage
+
+| Period | Representative methods / direction | Engineering relevance |
+| --- | --- | --- |
+| 2010–2013 | Sparse-representation and example-based single-image SR. | Early learned or sparse priors for spatial reconstruction. |
+| 2014 | SRCNN. | Early end-to-end convolutional image SR. |
+| 2016 | FSRCNN and ESPCN. | Efficient feature-space and sub-pixel upscaling. |
+| 2017 | EDSR and related residual SR networks. | Stronger deep residual image reconstruction. |
+| 2018 | RCAN and ESRGAN. | Channel attention and perceptual/adversarial reconstruction. |
+| 2021 | Real-ESRGAN and SwinIR. | Practical real-world degradation modeling and Transformer-based image restoration/SR. |
+| 2022 | HAT. | Hybrid attention for image restoration. |
+| 2024 | MambaIR. | State-space approaches for image restoration. |
+| 2025–2026 | Continued generative restoration, image/video consistency, and temporal stabilization research. | Candidate adapters and refinements; distinguish image-only evidence from video evaluation. |
+| 2027 outlook | More efficient restoration backbones and temporal-consistency adapters. | Forecast, not a guaranteed architecture or capability. |
+
+#### 15.5.3 Temporal Consistency Is a Separate Requirement
+
+Independent framewise SR can produce detail that changes from frame to frame, even when the source scene changes only slightly. This may appear as flicker, texture boiling, edge instability, or inconsistent fine detail.
+
+The roadmap therefore distinguishes:
+
+- **Spatial fidelity:** whether the reconstructed frame matches the true high-resolution content.
+- **Temporal consistency:** whether reconstructed details remain coherent over time.
+- **Perceptual quality:** whether the result looks plausible to human observers.
+- **Temporal stability:** whether the output changes smoothly.
+
+These are related but not interchangeable. A method can be temporally stable and still be consistently wrong or hallucinate detail. Temporal stabilization must not be treated as proof of fidelity.
+
+Research anchors include:
+- *Is There Tradeoff between Spatial and Temporal in Video Super-Resolution?* (2020): https://arxiv.org/abs/2003.06141
+- *Temporal Kernel Consistency for Blind Video Super-Resolution* (2021): https://arxiv.org/abs/2108.08305
+- *StableVSR* (2023): https://arxiv.org/abs/2311.15908
+- *Stably Wrong* (2026): https://arxiv.org/abs/2612.08166
+
+### 15.6 Space-Time Video Reconstruction Engine (STRE)
+
+#### 15.6.1 Functional Requirements
+
+- Reconstruct spatial and temporal detail jointly from one or more low-resolution or temporally sparse observations.
+- Support temporal context windows and define how boundaries, missing frames, and irregular timestamps are handled.
+- Expose spatial scale, temporal scale, timestamp queries, and model-specific limits.
+- Support fixed-grid video output and, where the architecture permits, continuous-time or arbitrary-timestamp reconstruction.
+- Track whether the method is supervised, self-supervised, event-guided, implicit, generative, or hybrid.
+- Distinguish true joint reconstruction from a pipeline that simply applies VFI and image SR sequentially.
+- Provide explicit memory estimates and window/patch controls for high-resolution inputs.
+
+#### 15.6.2 Research Families and Milestones
+
+| Period | Representative methods / direction | Engineering relevance |
+| --- | --- | --- |
+| 2010–2012 | Early joint space-time super-resolution and single-video reconstruction research. | Establishes the joint spatial/temporal reconstruction problem. |
+| 2020 | STARnet; Zooming Slow-Mo. | Joint spatiotemporal reconstruction and coupled spatial/temporal scaling directions. |
+| 2021 | TMNet and related temporal multi-frame SR. | Multi-frame temporal information for spatial reconstruction. |
+| 2022 | VideoINR; RSTT. | Implicit continuous space-time representations and recurrent/spatiotemporal Transformer approaches. |
+| 2023 | MoTIF. | Motion-aware temporal implicit representations. |
+| 2024 | SAFA and related attention-based space-time reconstruction. | Feature alignment and temporal/spatial fusion. |
+| 2025 | BF-STVSR; EvEnhancer. | B-spline/Fourier representations and event-guided video enhancement directions. |
+| 2026 | V3 / Video Fourier Fields; GS-STVSR. | Fourier-field and Gaussian-splatting-related space-time reconstruction research. |
+| 2027 outlook | More efficient implicit representations, neural operators, event-guided methods, and hybrid 3D/4D representations. | Forecast only; require reproducible evidence and suitable deployment paths. |
+
+#### 15.6.3 Candidate Technology Families
+
+- Recurrent and multi-frame video SR networks.
+- Spatiotemporal Transformers and temporal attention.
+- Implicit neural representations (INR) for continuous space-time queries.
+- Fourier features and Video Fourier Fields.
+- B-spline and other continuous basis-function representations.
+- Event-guided reconstruction where event-camera data is actually available.
+- Gaussian Splatting-based video/space-time representations.
+- Hybrid convolution, attention, state-space, and implicit-representation systems.
+
+These approaches have different input assumptions and compute profiles. For example, event-guided methods require compatible event data; Gaussian Splatting methods may have representation and memory costs unlike conventional raster video SR. They must be optional architecture adapters, not universal prerequisites.
+
+### 15.7 Shared Execution, Memory, and Recovery Requirements
+
+UMRS must provide common resource management without erasing the different temporal needs of each engine.
+
+- **Bounded temporal buffers:** configure frame count, bytes, and maximum look-ahead per engine.
+- **Adaptive buffer scheduler:** schedule decode, inference, reconstruction, and encode stages according to measured throughput and memory pressure.
+- **Backpressure:** stop or slow upstream stages before queues become unbounded.
+- **OOM handling:** catch recoverable allocation failures where the backend exposes them; reduce batch/window size, retry with smaller tiles or chunks where semantically valid, release safe caches, and report when a retry changes execution behavior.
+- **Recovery boundaries:** checkpoint completed output segments or safe processing boundaries where possible; do not silently corrupt or duplicate frames after recovery.
+- **Device-aware placement:** allow CPU, GPU, NPU, or accelerator paths according to operator support and transfer costs.
+- **Memory accounting:** track decoded frames, model weights, activations, temporal features, staging buffers, and encoder queues separately.
+- **Concurrency controls:** avoid oversubscribing device memory through simultaneous engines or multiple large windows.
+- **Graceful fallback:** allow lower batch size, smaller temporal window, tile-based inference, or a compatible backend when quality semantics remain valid. If a fallback changes quality or temporal context, disclose it.
+- **Cancellation and cleanup:** release buffers and temporary resources reliably after cancellation or failure.
+
+OOM recovery is not permission to discard arbitrary context. Any reduction in temporal window, overlap, precision, or scale must be recorded because it may change output quality.
+
+### 15.8 Media Fidelity and Output Validation
+
+The media pipeline must validate more than whether an output file was produced.
+
+- Preserve or intentionally transform frame timestamps, time base, frame rate mode, and duration.
+- Validate VFR behavior and avoid silently forcing constant frame rate.
+- Preserve audio and subtitle streams when requested and supported.
+- Preserve or correctly convert color range, matrix, primaries, transfer characteristics, bit depth, chroma subsampling, rotation, and pixel format.
+- Check audio/video synchronization and output duration.
+- Detect missing, duplicated, reordered, or incorrectly timestamped frames.
+- Verify scene-cut handling and interpolation boundaries.
+- Validate output container and codec compatibility.
+- Report unsupported streams or metadata rather than silently dropping them.
+
+### 15.9 Evaluation and Benchmark Plan
+
+Use task-appropriate datasets and metrics. No single score can establish perceptual quality, temporal consistency, and source fidelity simultaneously.
+
+| Track | Candidate datasets / test sources | Metrics and checks |
+| --- | --- | --- |
+| Frame interpolation | Vimeo-90K, UCF101, Middlebury, SNU-FILM, Adobe240 / GoPro high-frame-rate sequences. | PSNR, SSIM, LPIPS, interpolation error, motion-boundary and occlusion cases, runtime, memory. |
+| Image SR | Set5, Set14, BSD100, Urban100, RealSR, and representative compressed real-world video clips. | PSNR, SSIM, LPIPS, DISTS, VMAF where appropriate, per-frame quality, flicker and detail stability. |
+| Space-time reconstruction | Vid4, Vimeo-90K, GoPro/Adobe240-derived sequences, and benchmarks specifically designed for continuous STVSR. | Spatial and temporal reconstruction metrics, PSNR/SSIM/LPIPS, temporal warping error, tLPIPS where applicable, timestamp correctness, memory and runtime. |
+| End-to-end video | Diverse codecs, bitrates, resolutions, frame-rate modes, bit depths, color spaces, motion levels, and scene cuts. | VMAF where suitable, A/V sync, frame count, PTS continuity, output duration, dropped/duplicated frames, peak memory, throughput and latency. |
+
+Benchmark protocol requirements:
+- Record source resolution, codec, bitrate, frame rate mode, bit depth, color format, and degradation assumptions.
+- Compare against a clearly defined baseline, including framewise ImageSR when evaluating temporal methods.
+- Report model/checkpoint version, code revision, backend, device, precision, tile/window size, and all preprocessing/postprocessing.
+- Separate synthetic degradation benchmarks from real compressed footage.
+- Do not compare scores across incompatible datasets or degradation protocols as if they were directly equivalent.
+- Measure peak memory and end-to-end throughput, not just neural-network kernel time.
+- Include visual inspection of motion boundaries, fine textures, repeated patterns, scene cuts, and fast motion.
+
+### 15.10 Research Reference Index
+
+The following papers and project pages are starting points for implementation research. Availability of source code, checkpoints, licenses, and reproducibility must be checked independently before integration.
+
+**Frame interpolation**
+- Deep Voxel Flow: https://arxiv.org/abs/1702.02463
+- Adaptive Separable Convolution: https://arxiv.org/abs/1708.01692
+- PhaseNet: https://arxiv.org/abs/1804.00884
+- AdaCoF: https://arxiv.org/abs/1907.10244
+- FLAVR: https://arxiv.org/abs/2012.08512
+- VFIT: https://arxiv.org/abs/2111.13817
+- AMT: https://arxiv.org/abs/2304.09790
+- VFIMamba: https://arxiv.org/abs/2407.02315
+- EDEN: https://arxiv.org/abs/2503.15831
+- LDF-VFI: https://arxiv.org/abs/2601.14959
+
+**Image super-resolution and restoration**
+- SRCNN: https://arxiv.org/abs/1501.00092
+- FSRCNN: https://arxiv.org/abs/1608.00367
+- EDSR: https://arxiv.org/abs/1707.02921
+- ESRGAN: https://arxiv.org/abs/1809.00219
+- Real-ESRGAN: https://github.com/xinntao/Real-ESRGAN
+- SwinIR: https://arxiv.org/abs/2108.10257
+- HAT: https://arxiv.org/abs/2205.04437
+- MambaIR: https://arxiv.org/abs/2402.15648
+
+**Space-time reconstruction**
+- STARnet: https://github.com/alterzero/STARnet
+- Zooming Slow-Mo: https://github.com/Mukosame/Zooming-Slow-Mo-CVPR-2020
+- TMNet: https://github.com/cs-gangxu/tmnet
+- VideoINR (CVPR 2022): https://openaccess.thecvf.com/content/CVPR2022/html/Chen_VideoINR_Learning_Video_Implicit_Neural_Representation_for_Continuous_Space-Time_Super-Resolution_CVPR_2022_paper.html
+- VideoINR implementation: https://github.com/Picsart-AI-Research/VideoINR-Continuous-Space-Time-Super-Resolution
+- MoTIF: https://github.com/sichun233746/MoTIF
+- SAFA: https://github.com/megvii-research/WACV2024-SAFA
+- BF-STVSR: https://openaccess.thecvf.com/content/CVPR2025/papers/Kim_BF-STVSR_B-Splines_and_Fourier---Best_Friends_for_High_Fidelity_Spatial-Temporal_Video_CVPR_2025_paper.pdf
+- EvEnhancer: https://arxiv.org/abs/2505.04657
+- V3 / Video Fourier Fields: https://arxiv.org/abs/2509.26325
+- GS-STVSR: https://arxiv.org/abs/2604.18047
+
+**Temporal consistency and fidelity**
+- Spatial/temporal trade-off in video SR: https://arxiv.org/abs/2003.06141
+- Temporal Kernel Consistency for Blind Video SR: https://arxiv.org/abs/2108.08305
+- StableVSR: https://arxiv.org/abs/2311.15908
+- Stably Wrong: https://arxiv.org/abs/2612.08166
+
+### 15.11 Implementation Phases and Acceptance Gates
+
+| Phase | Target | Acceptance gate |
+| --- | --- | --- |
+| V0 — Media foundation | DVPE streaming decode/encode, timestamp side channel, bounded queues, media metadata inventory, and baseline validation. | No per-frame image-file dependency; correct frame ordering/timing; A/V and metadata behavior tested. |
+| V1 — ImageSR integration | Run existing compatible image SR models directly on decoded in-memory frames. | Spatial scale and color behavior correct; bounded memory; baseline quality reproducible; no unbounded frame accumulation. |
+| V2 — UMRS hardening | Adaptive buffer scheduling, backpressure, memory accounting, OOM recovery, cancellation, and cleanup. | Stress tests across long clips and constrained memory; recovery does not silently reorder, lose, or duplicate frames. |
+| V3 — VFI engine | Add one validated interpolation baseline, then compare additional architecture families. | Correct timestamp generation, scene-cut handling, interpolation quality, memory and throughput measurements. |
+| V4 — Temporal ImageSR | Evaluate temporal stabilization and video-aware SR adapters against independent framewise ImageSR. | Demonstrated temporal improvement without unacceptable spatial fidelity loss or hidden hallucination. |
+| V5 — STRE research prototype | Integrate a suitable joint or continuous space-time reconstruction architecture. | Correct input assumptions, reproducible benchmark, documented memory/compute envelope, and comparison with chained VFI + ImageSR. |
+| V6 — Hardware/backend expansion | Add device-specific kernels and adapters through SPM and existing backend strategy. | Capability detection, numerical validation, fallback transparency, and end-to-end measurements on each supported target. |
+
+Phases may overlap in research, but production integration must respect the acceptance gates. A paper, checkpoint, successful import, or single benchmark run is not sufficient evidence of production readiness.
+
+### 15.12 Integration Rules and Non-Goals
+
+1. Keep the existing image SR path working as a compatibility baseline while the native video pipeline matures.
+2. Do not treat the legacy Real-ESRGAN video route as the architectural limit for HG-ESR-NET.
+3. Do not require individual PNG/JPEG files as the transport layer between decode and inference.
+4. Do not confuse in-memory framewise inference with file-per-frame processing.
+5. Do not claim that frame interpolation increases spatial resolution.
+6. Do not claim that independent ImageSR automatically provides temporal consistency.
+7. Do not call a sequential VFI + ImageSR chain joint space-time reconstruction.
+8. Do not claim that temporal smoothness proves reconstructed detail is correct.
+9. Do not assume every VFI model requires optical flow or that every STVSR method supports arbitrary timestamps.
+10. Keep model architecture, checkpoint license, code license, dataset license, and dependency license review as separate integration requirements.
+11. Keep 2027 directions labeled as forecasts until implementation evidence exists.
+12. Report supported combinations of model, backend, precision, device, input format, and media feature rather than using an unqualified “supports video” label.
+
+**Video roadmap principle:** process the video as a timestamped stream, keep memory bounded, and choose the reconstruction engine according to whether the goal is temporal interpolation, spatial enhancement, or joint space-time reconstruction.
