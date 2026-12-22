@@ -216,6 +216,70 @@ The roadmap treats software support as essential to real hardware support.
 
 SPM must distinguish storage format, in-memory representation, operator arithmetic, accumulator precision, and hardware execution mode. A checkpoint that can be parsed is not automatically a checkpoint that can run natively or efficiently.
 
+
+### 8.1 JAX Math Processing Engine
+
+JAX Math is a dedicated mathematical image-processing layer intended to complement the existing PyTorch neural inference core. It is not a replacement for PyTorch, the universal model loader, or SPM. JAX provides numerical execution and transformation capabilities; SPM remains responsible for precision policy, capability discovery, compatibility, and execution-path resolution.
+
+The target scope includes the following algorithm families, with implementations selected and validated according to image workload, device, dtype, and backend capability.
+
+#### 8.1.1 Interpolation and Reconstruction
+
+- **Nearest Neighbor:** nearest-sample selection for discrete masks, labels, and pixel-art-like inputs.
+- **Bilinear / Triangle:** linear reconstruction for simple and relatively inexpensive resizing.
+- **Bicubic:** cubic interpolation for general image resizing.
+- **Mitchell–Netravali:** tunable cubic reconstruction balancing sharpness and ringing.
+- **Catmull–Rom:** interpolating cubic reconstruction with a sharper character.
+- **B-Spline:** smooth cubic reconstruction; distinguish its smoothing behavior from interpolating cubic filters.
+- **Hermite:** cubic interpolation family with configurable tangent behavior where applicable.
+- **Robidoux and RobidouxSharp:** cubic filter variants for balanced and sharper reconstruction.
+- **Lanczos2, Lanczos3, Lanczos5, and other configured Lanczos windows:** windowed-sinc reconstruction with different support widths and ringing/quality trade-offs.
+- **Box / Area:** area-based resampling, especially relevant to downscaling.
+- **Gaussian-based resampling and prefiltering:** smoothing and anti-alias preparation, not interchangeable with every reconstruction kernel.
+
+Filter names must map to explicit mathematical definitions and parameters. In particular, generic labels such as “bicubic” must not hide different cubic coefficients or boundary conventions.
+
+#### 8.1.2 Spatial Analysis and Edge Operators
+
+- Sobel, Scharr, and Prewitt gradient operators.
+- Laplacian and Laplacian-of-Gaussian operators.
+- Gradient magnitude, orientation, and local edge/texture statistics.
+- Edge and activity maps as inputs to adaptive processing and edge-aware blending.
+
+These operators provide measurements or masks; they do not independently recover missing high-frequency image detail.
+
+#### 8.1.3 Image Filtering and Morphology
+
+- Gaussian smoothing and scale-space operations.
+- Sharpening and unsharp-mask-style operations.
+- Denoising methods, including candidate JAX-native implementations of suitable algorithms.
+- Morphological operations: erosion, dilation, opening, and closing, where meaningful for masks or image-processing tasks.
+- Edge-aware fusion and mask-guided blending.
+
+Methods such as Non-Local Means and BM3D must be treated as distinct algorithms. A JAX implementation does not automatically make an algorithm differentiable, efficient, or suitable for every device; each implementation requires its own numerical and performance validation.
+
+#### 8.1.4 Adaptive Processing and Kernel Selection
+
+- Provide an algorithm registry containing each filter's definition, parameters, support radius, dtype constraints, boundary behavior, and backend availability.
+- Provide a processing resolver that can select or combine methods based on scale direction, image characteristics, requested quality, and available hardware.
+- Permit user-selected filters as well as automatic selection.
+- Prefer continuous masks or weighted blending when combining local methods to avoid visible seams from hard per-pixel switching.
+- Keep interpolation, anti-alias prefiltering, edge analysis, and neural super-resolution as distinct stages with explicit scale accounting.
+
+#### 8.1.5 Numerical and Implementation Requirements
+
+- Implement separable kernels where mathematically valid and beneficial, while preserving a reference path for validation.
+- Define coordinate conventions, pixel-center alignment, kernel support, coefficient normalization, boundary extension, and anti-alias behavior.
+- Test upscaling and downscaling separately; a reconstruction filter's behavior can differ substantially between the two.
+- Validate RGB, grayscale, RGBA/alpha, channel order, value range, integer and floating-point inputs, and output dtype.
+- Validate tile boundaries and global-coordinate alignment for any image-wide masks or adaptive maps.
+- Keep native neural-model scale separate from requested final output scale. Any pre-resize, model scale, and post-resize stages must have an explicit combined scale relationship to prevent accidental double-scaling.
+- Use DLPack or other supported interoperability paths between JAX and PyTorch when compatible. Zero-copy transfer is conditional on device, layout, dtype, and buffer ownership; it must never be assumed.
+- Compare JAX outputs against established reference implementations using defined tolerances and image-quality tests before changing existing default behavior.
+- Preserve the current OpenCV/PyTorch inference path as a compatibility route until the JAX path is independently validated.
+
+JAX Math is intended to cover this full algorithmic scope over time. Individual algorithms may use native JAX kernels, compatible library implementations, backend-specific kernels, or validated fallback paths. Inclusion in this roadmap does not claim that every algorithm is already implemented or equally fast on every device.
+
 ## 9. Historical Research Foundation: 2010–2027
 
 The following timeline preserves the research document's historical framing. It is context for the roadmap, not a claim that every event represents the invention of the format in that year.
