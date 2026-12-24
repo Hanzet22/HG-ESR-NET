@@ -325,3 +325,7 @@ architectures, authors, papers, and license terms.
 - [BasicSR](https://github.com/XPixelGroup/BasicSR) - open-source image/video restoration toolbox
 - [Spandrel](https://github.com/chaiNNer-org/spandrel) - universal PyTorch SR/restoration model loading
 - [OpenModelDB](https://openmodeldb.info) - community model database
+
+## Cloudflare Active Analyzer
+
+A repository-focused Cloudflare Worker analyzer is maintained in [`cloudflare/analyzer`](cloudflare/analyzer/README.md). It uses Clef decision models and Mistral analysis through Workers AI to inspect the public repository snapshot. See its README for endpoints, bindings, tests, deployment steps, and the availability note for the deprecated Mistral 7B v0.1 model.
