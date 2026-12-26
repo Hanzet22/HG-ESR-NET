@@ -1,5 +1,5 @@
 {
-  "name": "hg-esr-net",
+  "name": "hg-analyzer-active",
   "private": true,
   "scripts": {
     "build": "wrangler deploy --dry-run --config wrangler.jsonc --outdir dist",
