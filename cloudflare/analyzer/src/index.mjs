@@ -10,7 +10,9 @@ export function validateInput(body) {
   if (!body || typeof body !== "object" || Array.isArray(body)) return { ok: false, error: "Request body must be a JSON object." };
   if (body.repo !== undefined && body.repo !== REPO) return { ok: false, error: `Only ${REPO} is enabled for this analyzer.` };
   if (body.focus !== undefined && typeof body.focus !== "string") return { ok: false, error: "focus must be a string." };
-  return { ok: true, focus: (body.focus || "Review repository health, inference reliability, tests, and security.").trim().slice(0, 400), forceRefresh: body.forceRefresh === true };
+  const defaultFocus = "Review repository health, inference reliability, tests, and security.";
+  const focus = ((body.focus || "").trim() || defaultFocus).slice(0, 400);
+  return { ok: true, focus, forceRefresh: body.forceRefresh === true };
 }
 
 async function github(url) {
@@ -63,7 +65,7 @@ async function analyze(request, env) {
     if (count >= 10) return reply({ error: "Rate limit exceeded." }, 429, { "retry-after": "60" });
     await env.HG_ANALYZER_KV.put(rateKey, String(count + 1), { expirationTtl: 120 });
   }
-  const cacheKey = `analysis:v1:${await hash(`${REPO}:${input.focus.toLowerCase()}`)}`;
+  const cacheKey = `analysis:v1:${await hash(`${REPO}:${input.focus}`)}`;
   if (!input.forceRefresh && env.HG_ANALYZER_KV) {
     const hit = await env.HG_ANALYZER_KV.get(cacheKey, "json");
     if (hit) return reply({ ...hit, cache: "hit" }, 200, { "x-analyzer-cache": "HIT" });

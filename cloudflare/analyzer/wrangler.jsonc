@@ -5,6 +5,7 @@
   "compatibility_date": "2026-12-08",
   "workers_dev": true,
   "preview_urls": true,
+  "previews": {},
   "ai": {
     "binding": "AI"
   },
