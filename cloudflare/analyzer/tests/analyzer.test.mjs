@@ -2,15 +2,39 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import worker, { MODELS, validateInput } from "../src/index.mjs";
 
-test("health route is read-only and advertises the requested model stack", async () => {
+function mockGitHubFetch(t) {
+  const originalFetch = globalThis.fetch;
+  t.after(() => { globalThis.fetch = originalFetch; });
+  globalThis.fetch = async (url) => {
+    const u = String(url);
+    if (u === "https://api.github.com/repos/Hanzet22/HG-ESR-NET") {
+      return new Response(JSON.stringify({ default_branch: "main", description: "test", stargazers_count: 1, open_issues_count: 0, pushed_at: "2026-12-24T00:00:00Z" }), { status: 200 });
+    }
+    if (u.includes("/git/trees/")) {
+      return new Response(JSON.stringify({ tree: [{ type: "blob", path: "README.md" }], truncated: false }), { status: 200 });
+    }
+    return new Response("ok", { status: 200 });
+  };
+}
+
+function makeKv() {
+  const store = new Map();
+  return {
+    async get(key, type) {
+      const val = store.get(key) ?? null;
+      return val && type === "json" ? JSON.parse(val) : val;
+    },
+    async put(key, value) { store.set(key, value); },
+  };
+}
+
+test("health route is read-only and advertises the configured model stack", async () => {
   const response = await worker.fetch(new Request("https://worker.test/health"), {});
   assert.equal(response.status, 200);
   const body = await response.json();
   assert.equal(body.repo, "Hanzet22/HG-ESR-NET");
-  assert.deepEqual(body.models.decisions, ["@cf/cloudflare/clef-omni", "@cf/cloudflare/clef-2"]);
-  assert.equal(body.models.analyzer[0], "@cf/mistralai/mistral-small-3.1-24b-instruct");
-  assert.equal(body.models.analyzer[1], "@cf/mistral/mistral-7b-instruct-v0.1");
-  assert.match(body.note, /deprecated\/removed/i);
+  assert.deepEqual(body.models.decisions, ["@cf/cloudflare/clef-2", "@cf/cloudflare/clef"]);
+  assert.deepEqual(body.models.analyzer, ["@cf/meta/llama-4-scout-17b-16e-instruct", "@cf/zai-org/glm-4.7-flash"]);
 });
 
 test("only the configured repository is accepted", () => {
@@ -51,32 +75,16 @@ test("malformed JSON is rejected before any model call", async () => {
   assert.match((await response.json()).error, /valid JSON/);
 });
 
-test("case-sensitive focus values use distinct KV cache entries", async (t) => {
-  const originalFetch = globalThis.fetch;
-  t.after(() => { globalThis.fetch = originalFetch; });
-
-  globalThis.fetch = async (url) => {
-    const u = String(url);
-    if (u === "https://api.github.com/repos/Hanzet22/HG-ESR-NET") {
-      return new Response(JSON.stringify({ default_branch: "main", description: "test", stargazers_count: 1, open_issues_count: 0, pushed_at: "2026-12-24T00:00:00Z" }), { status: 200 });
-    }
-    if (u.includes("/git/trees/")) {
-      return new Response(JSON.stringify({ tree: [{ type: "blob", path: "README.md" }], truncated: false }), { status: 200 });
-    }
-    return new Response("ok", { status: 200 });
-  };
-
-  const store = new Map();
+test("case-sensitive focus values use distinct KV cache entries and standby fallbacks", async (t) => {
+  mockGitHubFetch(t);
+  const called = [];
   const env = {
-    HG_ANALYZER_KV: {
-      async get(key, type) {
-        const val = store.get(key) ?? null;
-        return val && type === "json" ? JSON.parse(val) : val;
-      },
-      async put(key, value) { store.set(key, value); },
-    },
+    HG_ANALYZER_KV: makeKv(),
     AI: {
-      async run(id) { return { model: id, ok: true }; },
+      async run(id) {
+        called.push(id);
+        return { model: id, ok: true };
+      },
     },
   };
 
@@ -89,7 +97,13 @@ test("case-sensitive focus values use distinct KV cache entries", async (t) => {
   const upper = await post("US");
   assert.equal(upper.status, 200);
   assert.equal(upper.headers.get("x-analyzer-cache"), "MISS");
-  assert.equal((await upper.json()).focus, "US");
+  const upperBody = await upper.json();
+  assert.equal(upperBody.focus, "US");
+  assert.equal(upperBody.decisionSystem.primary.status, "ok");
+  assert.equal(upperBody.decisionSystem.fallback.status, "standby");
+  assert.equal(upperBody.activeAnalyzer.primary.status, "ok");
+  assert.equal(upperBody.activeAnalyzer.fallback.status, "standby");
+  assert.deepEqual(called, [MODELS.decisions[0], MODELS.analyzer[0]]);
 
   const lower = await post("us");
   assert.equal(lower.status, 200);
@@ -100,4 +114,34 @@ test("case-sensitive focus values use distinct KV cache entries", async (t) => {
   assert.equal(upperHit.status, 200);
   assert.equal(upperHit.headers.get("x-analyzer-cache"), "HIT");
   assert.equal((await upperHit.json()).focus, "US");
+});
+
+test("fallback models run automatically when primary decision or analyzer fails", async (t) => {
+  mockGitHubFetch(t);
+  const env = {
+    HG_ANALYZER_KV: makeKv(),
+    AI: {
+      async run(id) {
+        if (id === MODELS.decisions[0] || id === MODELS.analyzer[0]) {
+          throw new Error("model not available");
+        }
+        return { model: id, ok: true };
+      },
+    },
+  };
+
+  const response = await worker.fetch(new Request("https://worker.test/analyze", {
+    method: "POST",
+    headers: { "content-type": "application/json", "cf-connecting-ip": "198.51.100.2" },
+    body: JSON.stringify({ focus: "fallback check" }),
+  }), env);
+
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.equal(body.decisionSystem.primary.status, "unavailable");
+  assert.equal(body.decisionSystem.fallback.model, MODELS.decisions[1]);
+  assert.equal(body.decisionSystem.fallback.status, "ok");
+  assert.equal(body.activeAnalyzer.primary.status, "unavailable");
+  assert.equal(body.activeAnalyzer.fallback.model, MODELS.analyzer[1]);
+  assert.equal(body.activeAnalyzer.fallback.status, "ok");
 });
