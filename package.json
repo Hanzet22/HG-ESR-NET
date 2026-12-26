@@ -1,0 +1,11 @@
+{
+  "name": "hg-esr-net",
+  "private": true,
+  "scripts": {
+    "build": "wrangler deploy --dry-run --config wrangler.jsonc --outdir dist",
+    "deploy": "wrangler deploy --config wrangler.jsonc"
+  },
+  "devDependencies": {
+    "wrangler": "4.177.0"
+  }
+}
