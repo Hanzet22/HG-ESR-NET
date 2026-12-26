@@ -1,0 +1,28 @@
+{
+  "$schema": "https://developers.cloudflare.com/workers/wrangler/config-schema.json",
+  "name": "hg-esr-net",
+  "main": "cloudflare/analyzer/src/index.mjs",
+  "compatibility_date": "2026-12-08",
+  "workers_dev": true,
+  "preview_urls": true,
+  "previews": {
+    "kv_namespaces": [
+      {
+        "binding": "HG_ANALYZER_KV",
+        "id": "4971142a393f402dac9e0c9343149cd7"
+      }
+    ],
+    "ai": {
+      "binding": "AI"
+    }
+  },
+  "ai": {
+    "binding": "AI"
+  },
+  "kv_namespaces": [
+    {
+      "binding": "HG_ANALYZER_KV",
+      "id": "4971142a393f402dac9e0c9343149cd7"
+    }
+  ]
+}
