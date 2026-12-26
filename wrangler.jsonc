@@ -1,6 +1,6 @@
 {
   "$schema": "https://developers.cloudflare.com/workers/wrangler/config-schema.json",
-  "name": "hg-esr-net",
+  "name": "hg-analyzer-active",
   "main": "cloudflare/analyzer/src/index.mjs",
   "compatibility_date": "2026-12-08",
   "workers_dev": true,
