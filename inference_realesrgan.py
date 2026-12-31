@@ -11,6 +11,7 @@ except ImportError:
 
 from realesrgan import RealESRGANer
 from realesrgan.io_safe import save_image_atomic
+from realesrgan.telemetry import StageTimer, log_preflight, log_summary
 from realesrgan.utils import normalize_to_unit_float, safe_resize
 
 # Built-in official model registry - kept ONLY for the convenience -n flag
@@ -497,19 +498,22 @@ def main():
     # restorer
     logger.debug(f'Building RealESRGANer: model_path={model_path}, scale={netscale}, arch={args.arch}, '
                  f'tile={args.tile}, tile_pad={args.tile_pad}, pre_pad={args.pre_pad}, fp32={args.fp32}')
-    upsampler = RealESRGANer(
-        scale=netscale,
-        model_path=model_path,
-        dni_weight=dni_weight,
-        model=model,
-        arch=args.arch,
-        tile=args.tile,
-        tile_pad=args.tile_pad,
-        pre_pad=args.pre_pad,
-        half=not args.fp32,
-        gpu_id=args.gpu_id,
-        show_tile_progress=(args.log_level != 'debug' and not args.verbose),
-        use_extra_arches=False if args.no_extra_arches else None)
+    # stage telemetry accumulates across the whole batch (ROADMAP 16.2)
+    timer = StageTimer(logger)
+    with timer.stage('load'):
+        upsampler = RealESRGANer(
+            scale=netscale,
+            model_path=model_path,
+            dni_weight=dni_weight,
+            model=model,
+            arch=args.arch,
+            tile=args.tile,
+            tile_pad=args.tile_pad,
+            pre_pad=args.pre_pad,
+            half=not args.fp32,
+            gpu_id=args.gpu_id,
+            show_tile_progress=(args.log_level != 'debug' and not args.verbose),
+            use_extra_arches=False if args.no_extra_arches else None)
 
     if hasattr(upsampler, '_load_meta'):
         m = upsampler._load_meta
@@ -558,6 +562,10 @@ def main():
         if exif_rotated:
             logger.info(f'{imgname}: applied EXIF orientation - pixels were stored rotated, '
                         'output will match how viewers display the image')
+        if idx == 0:
+            # advisory workload estimate once per run (ROADMAP 16.1); per-image
+            # stage timings stay at DEBUG level and roll up in the final summary
+            log_preflight(img, upsampler.scale, args.tile, logger)
         if len(img.shape) == 3 and img.shape[2] == 4:
             img_mode = 'RGBA'
         else:
@@ -573,7 +581,8 @@ def main():
                 _, _, output = face_enhancer.enhance(
                     _to_uint8_bgr(img), has_aligned=False, only_center_face=False, paste_back=True)
             else:
-                output, _ = upsampler.enhance(img, outscale=args.outscale)
+                with timer.stage('infer'):
+                    output, _ = upsampler.enhance(img, outscale=args.outscale)
         except RuntimeError as error:
             logger.error(f'{imgname}: {error}')
             logger.error('If you encounter CUDA out of memory, try to set --tile with a smaller number.')
@@ -589,7 +598,9 @@ def main():
                 save_path = os.path.join(args.output, f'{imgname}.{extension}')
             else:
                 save_path = os.path.join(args.output, f'{imgname}_{args.suffix}.{extension}')
-            if not save_image_atomic(save_path, output, args.jpg_quality, args.webp_quality):
+            with timer.stage('save'):
+                saved = save_image_atomic(save_path, output, args.jpg_quality, args.webp_quality)
+            if not saved:
                 logger.error(f'{imgname}: could not save {save_path} - the write failed validation '
                              '(neither OpenCV nor Pillow supports this dtype/extension combination; '
                              'try --ext png/jpg/tiff), so no partial file was published.')
@@ -598,13 +609,16 @@ def main():
             logger.debug(f'{imgname}: saved to {save_path}')
             if args.compare:
                 compare_path = os.path.join(args.output, f'{imgname}_compare.png')
-                if not save_image_atomic(compare_path, _compare_image(img, output)):
+                with timer.stage('save'):
+                    compare_saved = save_image_atomic(compare_path, _compare_image(img, output))
+                if not compare_saved:
                     logger.warning(f'{imgname}: could not save the comparison image {compare_path}')
                 else:
                     logger.info(f'{imgname}: comparison saved to {compare_path}')
             n_ok += 1
 
     logger.info(f'Done: {n_ok} succeeded, {n_skipped} skipped, {n_failed} failed (out of {len(paths)} total)')
+    log_summary(logger, timer.summary(), n_ok)
 
 
 if __name__ == '__main__':
