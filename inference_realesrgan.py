@@ -389,16 +389,14 @@ def _run_video_jobs(upsampler, args, paths, records, timer, logger):
     'validated-with-errors'} counts - main() adds 'failed' to the shared
     n_failed counter, the rest surface only in the Videos summary line.
     """
-    from realesrgan.video_engine import SUPPORTED_CONTAINERS, process_video
+    from realesrgan.video_engine import SUPPORTED_CONTAINERS, process_video, process_video_pipelined
 
     counts = {'completed': 0, 'partial': 0, 'failed': 0, 'validated-with-errors': 0}
-    if args.video_mode == 'pipelined':
-        # process_video_pipelined() does not exist in this build - say so loudly,
-        # run the sequential engine, and record the engine that actually ran.
-        logger.warning('--video_mode pipelined: the pipelined engine entry point '
-                       '(process_video_pipelined) does not exist in this build - '
-                       'realesrgan/video_engine.py ships the sequential engine only. '
-                       'Running the sequential engine; records name the mode used.')
+    if args.video_mode == 'pipelined' and args.vfi is not None:
+        # the VFI stream loop runs on the sequential engine (it owns the
+        # decode loop); do not silently run a different mode than requested
+        logger.warning('--video_mode pipelined does not support --vfi yet - running '
+                       'the sequential engine for this run; records name the mode used.')
     if args.vfi is not None:
         logger.info(f'--vfi {args.vfi}: interpolating the decoded stream with LinearBlendVFI '
                     'before inference (deterministic cross-fade baseline, no motion estimation)')
@@ -448,6 +446,9 @@ def _run_video_jobs(upsampler, args, paths, records, timer, logger):
                     result = _process_video_with_vfi(upsampler, path, out_path,
                                                      outscale=args.outscale,
                                                      vfi_factor=args.vfi)
+                elif args.video_mode == 'pipelined':
+                    result = process_video_pipelined(upsampler, path, out_path,
+                                                     outscale=args.outscale)
                 else:
                     result = process_video(upsampler, path, out_path,
                                            outscale=args.outscale)
@@ -464,7 +465,8 @@ def _run_video_jobs(upsampler, args, paths, records, timer, logger):
             output=out_path if os.path.isfile(out_path) else None,
             frames_read=result['frames_read'],
             frames_written=result['frames_written'],
-            seconds=result['elapsed'])
+            seconds=result['elapsed'],
+            mode=result.get('mode', 'sequential'))
         if args.check_output and record['frames_written']:
             from realesrgan.video_validation import validate_video
 

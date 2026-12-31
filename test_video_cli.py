@@ -169,7 +169,7 @@ def check_run2_vfi(tmp, onnx_path, src):
 
 
 def check_run3_pipelined(tmp, onnx_path, src, sequential_dst):
-    print('=== 4. Run 3: --video_mode pipelined (parity vs run 1) ===')
+    print('=== 4. Run 3: --video_mode pipelined (real engine, parity vs run 1) ===')
     outdir = os.path.join(tmp, 'out3')
     out = _run_cli(['-i', src, '-o', outdir, '--video', '--model_path', onnx_path,
                     '-t', '0', '--fp32', '--outscale', '2', '--suffix', 'vout',
@@ -178,14 +178,16 @@ def check_run3_pipelined(tmp, onnx_path, src, sequential_dst):
     n, width, height, _, frames = _decode(dst)
     assert n == 12, f'decoded {n} frames, expected 12'
     assert (width, height) == (128, 96), f'output size {width}x{height}'
-    assert 'does not exist in this build' in out, \
-        'the pipelined-unavailable warning was not logged'
+    assert 'does not exist in this build' not in out, \
+        'the stale pipelined-unavailable warning fired - dispatch must use ' \
+        'process_video_pipelined now that it exists'
+    assert 'pipelined' in out.lower(), 'no pipelined-mode engine log line found'
     _, _, _, _, base_frames = _decode(sequential_dst)
     diffs = [float(np.abs(a.astype(np.int16) - b.astype(np.int16)).mean())
              for a, b in zip(base_frames, frames)]
     assert len(diffs) == 12 and all(d < 1.0 for d in diffs), \
         f'parity vs sequential broken: max mean abs diff {max(diffs):.3f}'
-    print(f'  OK   pipelined falls back to the sequential engine with a warning; '
+    print(f'  OK   real pipelined engine ran (UMRS threads); '
           f'{n} frames, parity vs run 1 (max mean abs diff {max(diffs):.4f})')
     return dst
 

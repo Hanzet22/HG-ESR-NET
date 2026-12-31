@@ -394,3 +394,512 @@ def process_video(upsampler, input_path, output_path, outscale=None,
              f'{elapsed:.2f}s wall, throughput {throughput:.1f} fps, '
              f'container fps {fps_in:g}, output fps {fps_out:g}, encoder {encoder}')
     return result
+
+
+class _InflightWindow:
+    """The pipelined engine's adjustable in-flight window with a decoder-side
+    gate (the decode-side throttle mechanism).
+
+    Why a gate on top of BoundedChannel: the channels enforce the HARD window
+    (maxsize), fixed at construction because queue.Queue cannot be resized -
+    but ROADMAP 15.7 requires the window itself to be adjustable at runtime
+    (OOM recovery halves it, section 15.7 "OOM handling"; the adaptive
+    scheduler re-sizes it from measured rates, bullet 2). The gate realizes
+    those adjustments: the decoder acquires a slot before every put() and
+    blocks while the number of decoded-not-yet-inferred frames is at the
+    current window value, polling the token in WAIT_SLICE_SECONDS slices so
+    cancel() is honored promptly. With the window at its initial value the
+    gate and the channel bound coincide; a shrunk window binds EARLIER than
+    the channel (that is the point), and a grown window is still capped by
+    the channel maxsize - the honest V2 scope documented in the module
+    docstring.
+
+    Thread-safety: acquire() from the decoder thread only, release() from the
+    inference thread, set_value()/value from any stage thread.
+    """
+
+    def __init__(self, initial, token):
+        self._value = max(1, int(initial))
+        self._outstanding = 0
+        self._cond = threading.Condition()
+        self._token = token
+
+    @property
+    def value(self):
+        """Current window size in frames (always >= 1)."""
+        with self._cond:
+            return self._value
+
+    def acquire(self):
+        """Take one decode slot, blocking while the window is full.
+
+        Raises CancelledError promptly when the token fires (no slot is
+        consumed in that case)."""
+        with self._cond:
+            while True:
+                self._token.check()
+                if self._outstanding < self._value:
+                    self._outstanding += 1
+                    return
+                self._cond.wait(WAIT_SLICE_SECONDS)
+
+    def release(self):
+        """Return one slot (the consumer got the task out of the channel)."""
+        with self._cond:
+            self._outstanding -= 1
+            self._cond.notify_all()
+
+    def set_value(self, new_value):
+        """Resize the window (>= 1); wakes a producer waiting on growth."""
+        with self._cond:
+            self._value = max(1, int(new_value))
+            self._cond.notify_all()
+
+
+def process_video_pipelined(upsampler, input_path, output_path, outscale=None,
+                            encoder_chain=DEFAULT_ENCODER_CHAIN,
+                            max_inflight_frames=DEFAULT_MAX_INFLIGHT_FRAMES,
+                            progress_every=30, logger=None, token=None):
+    """Pipelined V2 engine: the sequential reference's three stages on
+    dedicated threads, wired with the UMRS primitives (ROADMAP 15.11 V2
+    "UMRS hardening" + section 15.7).
+
+    Architecture: a DECODER thread (cv2.VideoCapture.read) feeds a
+    BoundedChannel, an INFERENCE thread (upsampler.enhance per frame) feeds a
+    second BoundedChannel, and an ENCODER thread (cv2.VideoWriter.write)
+    drains it. Frame indices are preserved end to end (FIFO channels), and
+    decode == infer == write counts are reconciled before 'completed' is
+    reported, so recovery can never silently reorder, lose, or duplicate
+    frames. The model is deterministic per frame, so outputs are
+    pixel-identical to process_video() - test_video_engine_v2.py asserts
+    that parity.
+
+    Scheduling, accounting, and recovery (all from realesrgan/video_umrs.py):
+
+      - BoundedChannel backpressure: both channels take maxsize =
+        max_inflight_frames and max_bytes = DEFAULT_MAX_INFLIGHT_BYTES, so a
+        slow downstream stage stalls its producer instead of growing a queue.
+      - AdaptiveScheduler: decode/infer/encode durations are recorded per
+        frame. After the first 8 decoded frames (warm-up) the measured
+        decode/infer throughput ratio sizes the in-flight window via
+        suggest_prefetch() within [1, 8]; the adjustment is logged once. The
+        honest scope: cv2 read is pull-based (no demuxer look-ahead to
+        throttle), so adaptive sizing adjusts the window that bounds the
+        CHANNELS - growth past the constructed channel maxsize is capped by
+        it, and a window already shrunk by OOM recovery is never re-grown
+        (a recorded safety adjustment outranks throughput, section 16.4).
+      - MemoryLedger pools 'decode' (decoded frame payloads), 'inflight'
+        (tasks queued in the two channels) and 'encode' (enhanced payloads
+        staged for the writer): bytes are added when a task is produced into
+        a pool and subtracted when consumed, so on a clean run every pool's
+        current drains to 0 and the snapshot's peaks are the run's high-water
+        marks. After a cancellation, currents may retain the bytes of tasks
+        abandoned inside the channels; the peaks remain the meaningful
+        number.
+      - OOMGuard wraps ONLY the inference call: MemoryError /
+        RuntimeError('...out of memory...') trigger on_oom(attempt), which
+        halves max_inflight_frames (floor 1) and records the adjustment
+        (section 16.4 - never silent), then retries the same frame. Every
+        attempt OOMing fails the run with a classified OOMError and the
+        writer is released.
+      - CancellationToken through all three threads and both channels:
+        cancel() aborts every blocking wait within ~WAIT_SLICE_SECONDS, the
+        writer is closed cleanly and the result is status 'partial' (same
+        contract as the sequential reference). A KeyboardInterrupt raised in
+        ANY stage thread (e.g. by a wrapped upsampler) or in this function's
+        own join loop is funneled into the same partial path.
+
+    Args:
+        upsampler: any object with the RealESRGANer.enhance(img, outscale=...)
+            interface, returning (uint8 HxWx3 BGR array, img_mode). No torch
+            or RealESRGANer import happens here - only that duck-typed call.
+        input_path: source media file for cv2.VideoCapture.
+        output_path: destination file; container comes from the extension
+            (.mp4 or .avi). An existing file is overwritten.
+        outscale: passed through to enhance(); None means the model's own
+            scale factor.
+        encoder_chain: fourcc tags tried in order with cv2.VideoWriter; the
+            first that opens wins. Empty or all-failing chains raise
+            VideoEncodeError listing the tried codecs.
+        max_inflight_frames: the window contract - frames per bounded channel
+            AND the initial adaptive in-flight window (>= 1).
+        progress_every: log one progress line every N decoded frames from the
+            decoder thread (0 disables).
+        logger: optional logging.Logger; defaults to the module logger.
+        token: optional CancellationToken shared with the caller; one is
+            created when omitted.
+
+    Returns:
+        dict with the sequential result keys (status, frames_read,
+        frames_written, elapsed, fps_in, fps_out, encoder, throughput_fps)
+        plus 'mode': 'pipelined', 'scheduler_report': scheduler.report() and
+        'memory': ledger.snapshot(); when an OOM retry happened also 'oom'
+        with {'attempts_used', 'retries', 'adjustments',
+        'inflight_window_final'} (a deliberate new field - the scheduler
+        report stays a pure measurement). 'partial' is returned on
+        cancellation or KeyboardInterrupt (writer closed, partial output
+        kept); 'failed' carries 'error' (OOM errors classify as
+        'OOMError: OOM: ...'). VideoEncodeError (no codec opened) raises,
+        matching the sequential reference's caller-facing configuration
+        errors.
+    """
+    log = logger or logging.getLogger('realesrgan.video_engine')
+
+    try:
+        max_inflight_frames = int(max_inflight_frames)
+    except (TypeError, ValueError):
+        raise ValueError(f'max_inflight_frames must be an integer >= 1, got '
+                         f'{max_inflight_frames!r}.')
+    if max_inflight_frames < 1:
+        raise ValueError(f'max_inflight_frames must be >= 1, got {max_inflight_frames}.')
+
+    _validate_io_args(input_path, output_path, encoder_chain)
+    cap, fps_in, _, _, meta_frames = _open_source(input_path, log)
+
+    started = time.monotonic()
+    frames_read = 0      # decoder thread only
+    frames_inferred = 0  # inference thread only
+    frames_written = 0   # encoder thread only
+    encoder = None       # encoder thread only
+    error = None         # first stage failure message -> status 'failed'
+    interrupted = False  # KeyboardInterrupt seen in any stage or the join loop
+    video_exc = None     # VideoEncodeError from the encoder thread, re-raised
+    state_lock = threading.Lock()
+
+    token = token if token is not None else CancellationToken()
+    scheduler = AdaptiveScheduler()
+    ledger = MemoryLedger()
+    window = _InflightWindow(max_inflight_frames, token)
+
+    # The window contract made explicit: BOTH channels cap at
+    # max_inflight_frames frames AND DEFAULT_MAX_INFLIGHT_BYTES bytes
+    # (ROADMAP 15.7 "Bounded temporal buffers" wants a count AND a byte
+    # bound; the byte budget is the shared UMRS default).
+    chan_decode = BoundedChannel(maxsize=max_inflight_frames,
+                                 max_bytes=DEFAULT_MAX_INFLIGHT_BYTES, token=token)
+    chan_encode = BoundedChannel(maxsize=max_inflight_frames,
+                                 max_bytes=DEFAULT_MAX_INFLIGHT_BYTES, token=token)
+
+    oom_attempts = 0      # OOMGuard.attempts_used summed over all enhance calls
+    oom_retries = 0       # OOM retries that actually fired on_oom
+    oom_adjustments = []  # adjustment descriptions, in order (section 16.4)
+
+    def _on_oom_shrink_window(attempt):
+        """OOM adjustment (section 16.4): halve the in-flight window, floor 1.
+        OOMGuard logs this description together with the retry - never
+        silent."""
+        previous = window.value
+        shrunk = max(1, previous // 2)
+        window.set_value(shrunk)
+        return (f'halved the in-flight window max_inflight_frames '
+                f'{previous} -> {shrunk} (attempt {attempt}; window floor 1)')
+
+    oom_guard = OOMGuard(max_retries=2, on_oom=_on_oom_shrink_window, log=log)
+
+    def _record_failure(message):
+        """First stage failure wins; later failures never overwrite it."""
+        nonlocal error
+        with state_lock:
+            if error is None:
+                error = message
+
+    def _mark_interrupted():
+        nonlocal interrupted
+        with state_lock:
+            interrupted = True
+
+    def _maybe_adapt_window():
+        """One-shot adaptive sizing after warm-up (section 15.7 bullet 2).
+
+        Returns True when the evaluation happened (or was deliberately
+        skipped), False when it must be retried on a later decoded frame
+        (the inference stage has no measurement yet). cv2 read is pull-based,
+        so there is no decode-side prefetch buffer to size - the window this
+        adjusts is the one bounding the channels (documented honest V2
+        scope)."""
+        decode_tput = scheduler.throughput('decode')
+        infer_tput = scheduler.throughput('infer')
+        if decode_tput is None or infer_tput is None:
+            return False  # defer until the inference stage has at least one sample
+        if oom_retries > 0:
+            # An OOM adjustment already shrank the window; adaptive growth
+            # must not silently undo a recorded safety adjustment (16.4).
+            log.info(f'adaptive scheduler: warm-up complete, but an OOM adjustment already '
+                     f'shrank the in-flight window to {window.value} - adaptive sizing skipped')
+            return True
+        suggested = AdaptiveScheduler.suggest_prefetch(
+            decode_tput, infer_tput, max_frames=_ADAPTIVE_WINDOW_MAX)
+        suggested = max(_ADAPTIVE_WINDOW_MIN, min(_ADAPTIVE_WINDOW_MAX, suggested))
+        previous = window.value
+        window.set_value(suggested)
+        log.info(f'adaptive scheduler: warm-up complete, decode {decode_tput:.1f} fps vs infer '
+                 f'{infer_tput:.1f} fps -> in-flight window {previous} -> {suggested} '
+                 f'(pull-based cv2 read: prefetch sizing bounds the channels; '
+                 f'channel maxsize {max_inflight_frames} caps the effective window)')
+        return True
+
+    def _decode_stage():
+        """cv2.VideoCapture.read -> FrameTask -> chan_decode (producer)."""
+        nonlocal frames_read
+        adaptive_done = False
+        try:
+            while True:
+                token.check()
+                t0 = time.perf_counter()
+                ok, frame = cap.read()
+                if not ok:
+                    break
+                frames_read += 1
+                scheduler.record('decode', time.perf_counter() - t0)
+                # pts_seconds=None is the honest cv2 baseline: VideoCapture
+                # exposes no PTS, so the engine stays CFR (module docstring).
+                task = FrameTask(frames_read - 1, frame)
+                window.acquire()
+                try:
+                    chan_decode.put(task)
+                except BaseException:
+                    window.release()
+                    raise
+                frame_bytes = task.bytes_estimate
+                ledger.account('decode', frame_bytes)
+                ledger.account('inflight', frame_bytes)
+                frame = None
+                task = None  # drop the reference; the channel owns the task now
+                if not adaptive_done and frames_read >= _ADAPTIVE_WARMUP_FRAMES:
+                    adaptive_done = _maybe_adapt_window()
+                if progress_every > 0 and frames_read % progress_every == 0:
+                    log.info(f'progress: {frames_read} frames decoded, '
+                             f'{time.monotonic() - started:.1f}s elapsed (pipelined)')
+        except CancelledError:
+            pass  # token fired; downstream channel is closed in the finally
+        except KeyboardInterrupt:
+            _mark_interrupted()
+            token.cancel('interrupted')
+            log.warning(f'interrupted in the decode stage after {frames_read} read frames '
+                        f'- cancelling the pipeline')
+        except Exception as e:  # noqa: BLE001 - reported in the result, not raised
+            _record_failure(f'{type(e).__name__}: {e}')
+            token.cancel('decode stage failed')
+            log.error(f'decode stage failed after {frames_read} frames: {type(e).__name__}: {e}')
+        finally:
+            cap.release()
+            # End-of-stream for the inference stage on EVERY exit path - no
+            # consumer is ever left waiting on this channel.
+            chan_decode.close()
+
+    def _infer_stage():
+        """chan_decode -> OOM-guarded upsampler.enhance -> chan_encode."""
+        nonlocal frames_inferred, oom_attempts, oom_retries
+        expected_size = None
+        try:
+            while True:
+                task = chan_decode.get()  # ChannelClosed = normal end of stream
+                window.release()
+                task_bytes = task.bytes_estimate
+                ledger.account('inflight', -task_bytes)
+                ledger.account('decode', -task_bytes)
+                token.check()  # abort promptly on cancel, even with a fetched task
+                t0 = time.perf_counter()
+                try:
+                    out, _ = oom_guard.run(upsampler.enhance, task.frame, outscale=outscale)
+                finally:
+                    # OOM telemetry survives both the success and the failure path
+                    oom_attempts += oom_guard.attempts_used
+                    if oom_guard.adjustments:
+                        oom_retries += len(oom_guard.adjustments)
+                        oom_adjustments.extend(oom_guard.adjustments)
+                scheduler.record('infer', time.perf_counter() - t0)
+                if not (isinstance(out, np.ndarray) and out.ndim == 3
+                        and out.shape[2] == 3 and out.dtype == np.uint8):
+                    raise ValueError(
+                        f'The upsampler returned {type(out).__name__} with dtype '
+                        f'{getattr(out, "dtype", None)} - cv2.VideoWriter needs a '
+                        f'uint8 HxWx3 (BGR) array; RealESRGANer.enhance() on 8-bit '
+                        f'BGR frames satisfies this.')
+                out_size = (out.shape[1], out.shape[0])
+                if expected_size is None:
+                    expected_size = out_size
+                elif out_size != expected_size:
+                    raise ValueError(
+                        f'upsampler output size changed mid-stream: first frame was '
+                        f'{expected_size[0]}x{expected_size[1]}, frame {task.index} is '
+                        f'{out_size[0]}x{out_size[1]}.')
+                out_task = FrameTask(task.index, out)
+                chan_encode.put(out_task)
+                out_bytes = out_task.bytes_estimate
+                ledger.account('encode', out_bytes)
+                ledger.account('inflight', out_bytes)
+                frames_inferred += 1
+                task = None
+                out = None
+                out_task = None  # drop the in-flight references before the next get
+        except ChannelClosed:
+            pass
+        except CancelledError:
+            pass  # cancellation or another stage failed; the token is already fired
+        except KeyboardInterrupt:
+            _mark_interrupted()
+            token.cancel('interrupted')
+            log.warning(f'interrupted in the inference stage after {frames_inferred} frames '
+                        f'- cancelling the pipeline')
+        except Exception as e:  # noqa: BLE001 - includes OOMError from an exhausted guard
+            _record_failure(f'{type(e).__name__}: {e}')
+            token.cancel('inference stage failed')
+            log.error(f'inference stage failed after {frames_inferred} frames: '
+                      f'{type(e).__name__}: {e}')
+        finally:
+            # End-of-stream for the encoder stage on EVERY exit path.
+            chan_encode.close()
+
+    def _encode_stage():
+        """chan_encode -> cv2.VideoWriter.write; owns the writer's lifetime."""
+        nonlocal frames_written, encoder, video_exc
+        writer = None
+        frame_size = None
+        try:
+            while True:
+                task = chan_encode.get()  # ChannelClosed = normal end of stream
+                out_bytes = task.bytes_estimate
+                ledger.account('inflight', -out_bytes)
+                ledger.account('encode', -out_bytes)
+                if writer is None:
+                    frame_size = (task.frame.shape[1], task.frame.shape[0])
+                    writer, encoder = _open_writer(output_path, frame_size, fps_in,
+                                                   encoder_chain)
+                elif (task.frame.shape[1], task.frame.shape[0]) != frame_size:
+                    raise ValueError(
+                        f'encoder stage saw inconsistent frame geometry: first frame was '
+                        f'{frame_size[0]}x{frame_size[1]}, frame {task.index} is '
+                        f'{task.frame.shape[1]}x{task.frame.shape[0]}.')
+                t0 = time.perf_counter()
+                writer.write(task.frame)
+                scheduler.record('encode', time.perf_counter() - t0)
+                frames_written += 1
+                task = None
+        except ChannelClosed:
+            pass
+        except CancelledError:
+            pass  # cancellation or another stage failed
+        except KeyboardInterrupt:
+            _mark_interrupted()
+            token.cancel('interrupted')
+            log.warning(f'interrupted in the encode stage after {frames_written} written '
+                        f'frames - cancelling the pipeline')
+        except VideoEncodeError as e:
+            with state_lock:
+                if video_exc is None:
+                    video_exc = e
+            token.cancel('encode stage failed')
+            log.error(f'encode stage could not open the output: {e}')
+        except Exception as e:  # noqa: BLE001 - reported in the result, not raised
+            _record_failure(f'{type(e).__name__}: {e}')
+            token.cancel('encode stage failed')
+            log.error(f'encode stage failed after {frames_written} written frames: '
+                      f'{type(e).__name__}: {e}')
+        finally:
+            if writer is not None:
+                # Clean close on EVERY path (cancellation included): partial
+                # outputs stay decodable, exactly like the sequential reference.
+                writer.release()
+
+    threads = [
+        threading.Thread(target=_decode_stage, name='umrs-decode', daemon=True),
+        threading.Thread(target=_infer_stage, name='umrs-infer', daemon=True),
+        threading.Thread(target=_encode_stage, name='umrs-encode', daemon=True),
+    ]
+    for thread in threads:
+        thread.start()
+    try:
+        # Unbounded joins on the happy path: every blocking stage wait polls
+        # the token or its channel's closure, and each stage closes its
+        # downstream channel in a finally, so the pipeline always drains.
+        for thread in threads:
+            thread.join()
+    except KeyboardInterrupt:
+        _mark_interrupted()
+        token.cancel('interrupted')
+        log.warning('interrupted from the main thread - cancelling all pipeline '
+                    'stages, joining with timeout')
+        for thread in threads:
+            thread.join(_JOIN_TIMEOUT_SECONDS)
+    finally:
+        # Belt and braces: close both channels so a stage still alive after
+        # its upstream disappeared wakes up, then one last bounded join.
+        chan_decode.close()
+        chan_encode.close()
+        for thread in threads:
+            if thread.is_alive():
+                thread.join(_JOIN_TIMEOUT_SECONDS)
+            if thread.is_alive():
+                log.warning(f'stage thread {thread.name} did not finish within '
+                            f'{_JOIN_TIMEOUT_SECONDS:g}s - reporting without it')
+
+    if video_exc is not None:
+        # Codec selection failure is a caller-facing configuration error,
+        # exactly as in the sequential reference.
+        raise video_exc
+
+    elapsed = time.monotonic() - started
+    status = 'completed'
+    with state_lock:
+        failure = error
+        was_interrupted = interrupted
+    if failure is not None:
+        status = 'failed'  # message already recorded
+    elif was_interrupted or token.cancelled:
+        status = 'partial'
+        log.warning(f'processing ended early ({token.reason or "cancelled"}) after '
+                    f'{frames_written} written / {frames_read} read frames - writer '
+                    f'closed cleanly, partial output kept at {output_path}')
+    elif frames_written == 0:
+        status = 'failed'
+        error = (f'No frames could be decoded from {input_path} '
+                 f'(container metadata claimed ~{meta_frames}).')
+    elif frames_read != frames_inferred or frames_inferred != frames_written:
+        status = 'failed'
+        error = (f'internal inconsistency: {frames_read} frames decoded, {frames_inferred} '
+                 f'inferred, {frames_written} written - a pipelined run must not '
+                 f'silently reorder, lose, or duplicate frames')
+    else:
+        # Baseline validation: the just-encoded file must at least reopen.
+        check = cv2.VideoCapture(output_path)
+        if not check.isOpened():
+            status = 'failed'
+            error = f'just-encoded output {output_path} cannot be reopened by cv2.VideoCapture'
+        else:
+            reported = int(check.get(cv2.CAP_PROP_FRAME_COUNT))
+            check.release()
+            if reported > 0 and reported != frames_written:
+                log.warning(f'output container reports {reported} frames for '
+                            f'{frames_written} written - container metadata can '
+                            f'disagree with the stream; decode-verify the output '
+                            f'for ground truth')
+
+    throughput = (frames_written / elapsed) if elapsed > 0 else 0.0
+    result = {
+        'status': status,
+        'frames_read': frames_read,
+        'frames_written': frames_written,
+        'elapsed': elapsed,
+        'fps_in': fps_in,
+        'fps_out': fps_in,  # CFR baseline: output timing = source average fps (unchanged here)
+        'encoder': encoder,
+        'throughput_fps': throughput,
+        'mode': 'pipelined',
+        'scheduler_report': scheduler.report(),
+        'memory': ledger.snapshot(),
+    }
+    if oom_retries > 0:
+        result['oom'] = {
+            'attempts_used': oom_attempts,
+            'retries': oom_retries,
+            'adjustments': list(oom_adjustments),
+            'inflight_window_final': window.value,
+        }
+    if error is not None:
+        result['error'] = error
+    log.info(f'video {status} [pipelined]: in={frames_read} infer={frames_inferred} '
+             f'out={frames_written} frames, {elapsed:.2f}s wall, throughput '
+             f'{throughput:.1f} fps, container fps {fps_in:g}, encoder {encoder}, '
+             f'in-flight window {window.value}')
+    return result
