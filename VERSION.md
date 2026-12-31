@@ -9,6 +9,27 @@ attribution specifics.
 
 ---
 
+## V1.3.26
+
+**Added** - ONNXRuntime hardening:
+- Strict model contract: multi-input models, channels-LAST (NHWC) inputs,
+  fixed batch != 1, and integer-I/O quantized exports are rejected with real
+  diagnoses before any session is created; multi-output models load with a
+  warning naming the ignored outputs; declared input dtypes are mapped
+  explicitly (float32/float16/float64).
+- Runtime control: --onnx_providers (unknown providers rejected with the
+  available list instead of silent ORT demotion; CPU always kept as a
+  fallback), --onnx_threads (intra_op_num_threads), --onnx_graph_opt
+  (disable/basic/extended/all), and gpu_id -> provider device_id mapping.
+- test_onnx_conformance.py: real-export contract rejection tests, provider/
+  session-option checks, a dynamic INT8-quantized model running end-to-end
+  through RealESRGANer, and real-model conformance - the official Ani4K v2
+  .onnx export matches its own .pth checkpoint at PSNR 96.8 dB / SSIM 1.0000.
+- docs/ONNX-SUPPORT.md gains the strict-model-contract and runtime-control
+  sections; ROADMAP 17.3 status updated to match.
+
+---
+
 ## V1.3.25
 
 **Added** - full development slice of ROADMAP section 15 (native video):

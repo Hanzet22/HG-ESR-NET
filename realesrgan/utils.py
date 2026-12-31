@@ -205,7 +205,10 @@ class RealESRGANer():
                  device=None,
                  gpu_id=None,
                  show_tile_progress=True,
-                 use_extra_arches=None):
+                 use_extra_arches=None,
+                 onnx_providers=None,
+                 onnx_threads=None,
+                 onnx_graph_opt=None):
         if model_path is None:
             raise ValueError('model_path is required.')
         self.tile_size = tile
@@ -291,7 +294,10 @@ class RealESRGANer():
                     # the forward call for ONNXRuntime. Sets self.model/self.scale
                     # and returns early; torch .eval()/.to()/.half() below would
                     # be wrong for a session-backed model.
-                    self._init_onnx_model(model_path, scale, gpu_id)
+                    self._init_onnx_model(model_path, scale, gpu_id,
+                                          onnx_providers=onnx_providers,
+                                          onnx_threads=onnx_threads,
+                                          onnx_graph_opt=onnx_graph_opt)
                     return
                 model, meta = load_sr_model(model_path, arch_hint=arch, device='cpu', use_extra_arches=use_extra_arches)
 
@@ -311,7 +317,8 @@ class RealESRGANer():
         if self.half:
             self.model = self.model.half()
 
-    def _init_onnx_model(self, model_path, scale, gpu_id):
+    def _init_onnx_model(self, model_path, scale, gpu_id, onnx_providers=None, onnx_threads=None,
+                         onnx_graph_opt=None):
         """Route a .onnx checkpoint through ONNXRuntime instead of torch.
 
         The universal loader (spandrel / archs2) only consumes PyTorch
@@ -324,8 +331,23 @@ class RealESRGANer():
         """
         from .universal_loader import ONNXSRModelAdapter, load_onnx_model
 
+        session_options = {}
+        if onnx_threads:
+            session_options['intra_op_num_threads'] = int(onnx_threads)
+        if onnx_graph_opt:
+            session_options['graph_opt'] = onnx_graph_opt
+        provider_options = None
+        if onnx_providers is not None and gpu_id is not None:
+            requested = [onnx_providers] if isinstance(onnx_providers, str) else list(onnx_providers)
+            if 'CUDAExecutionProvider' in requested:
+                # put device_id exactly where the caller asked for it, aligned per provider
+                provider_options = [{'device_id': int(gpu_id)} if p == 'CUDAExecutionProvider' else {}
+                                    for p in requested]
+
         try:
-            session, meta = load_onnx_model(model_path)
+            session, meta = load_onnx_model(model_path, providers=onnx_providers,
+                                            session_options=session_options or None,
+                                            provider_options=provider_options)
         except ImportError as e:
             raise ValueError(
                 'ONNX models need the onnxruntime package, which is not installed. '

@@ -71,6 +71,37 @@ the wrong extension is renamed on the next run (logged as a warning).
   the factor, pass it explicitly with `--scale` (`--outscale` only controls
   the final image size, not the model's factor).
 
+## Strict model contract
+
+Before a session is created, the graph is inspected and models this pipeline
+cannot run honestly are REJECTED with a diagnosis instead of a runtime shape
+error:
+
+- **Multi-input models** (declared inputs beyond the first are named in the error).
+- **Channels-LAST (NHWC) inputs** - re-export NCHW (pytorch's default).
+- **Fixed batch != 1** - re-export with a dynamic/symbolic batch axis.
+- **Integer-I/O quantized exports** (int8/uint8 input) - the 0-1 vs 0-255
+  sample convention cannot be verified from the graph. Quantized models whose
+  I/O stays FLOAT (dynamic-quantization / QDQ exports) run fine; the conformance
+  suite proves an INT8-quantized model end-to-end (`test_onnx_conformance.py`).
+- **Multi-output models** load with a warning naming the ignored outputs (the
+  first output is used).
+
+## Runtime control
+
+- `--onnx_providers "CUDAExecutionProvider,CPUExecutionProvider"` picks the
+  execution providers explicitly. Unknown names are REJECTED with the list of
+  providers this build actually has (ORT would otherwise silently demote them
+  to CPU); CPUExecutionProvider is always appended as a last-resort fallback.
+- `--onnx_threads N` sets `intra_op_num_threads` (default: ORT-managed).
+- `--onnx_graph_opt {disable,basic,extended,all}` sets the graph optimization
+  level (default: ORT's own) - `disable` runs the raw graph, useful when
+  debugging suspected misoptimizations.
+- A `gpu_id` selects the CUDA device (`provider_options.device_id`) when a CUDA
+  provider is requested.
+- The effective providers are logged per run, and a warning fires when torch
+  sees CUDA but onnxruntime would run the model on CPU (install `onnxruntime-gpu`).
+
 ## Quick reference
 
 ```bash

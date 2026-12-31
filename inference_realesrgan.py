@@ -570,6 +570,31 @@ def main():
         help=('Network upsampling scale (2, 3, 4...). Usually auto-detected from the checkpoint '
               'when using --model_path; only needed if detection fails.'))
     parser.add_argument(
+        '--onnx_providers',
+        type=str,
+        default=None,
+        metavar='LIST',
+        help=('Comma-separated ONNXRuntime execution providers, e.g. '
+              '"CUDAExecutionProvider,CPUExecutionProvider". Default: CUDA when available '
+              'else CPU; CPUExecutionProvider is always kept as a fallback. Unknown names '
+              'are rejected with the list of available providers instead of being silently '
+              'demoted by ORT. ONNX models only.'))
+    parser.add_argument(
+        '--onnx_threads',
+        type=int,
+        default=None,
+        metavar='N',
+        help=('ONNXRuntime intra_op_num_threads for .onnx sessions. Default: ORT-managed '
+              '(usually one thread per core). ONNX models only.'))
+    parser.add_argument(
+        '--onnx_graph_opt',
+        type=str,
+        default=None,
+        choices=['disable', 'basic', 'extended', 'all'],
+        help=('ONNXRuntime graph optimization level for .onnx sessions. Default: the ORT '
+              'default (all). Useful for debugging suspected misoptimizations - '
+              '--onnx_graph_opt disable runs the raw graph. ONNX models only.'))
+    parser.add_argument(
         '--list_archs',
         action='store_true',
         help='List architecture names known to the archs2/ fallback registry and exit.')
@@ -848,7 +873,10 @@ def main():
             half=not args.fp32,
             gpu_id=args.gpu_id,
             show_tile_progress=(args.log_level != 'debug' and not args.verbose),
-            use_extra_arches=False if args.no_extra_arches else None)
+            use_extra_arches=False if args.no_extra_arches else None,
+            onnx_providers=args.onnx_providers,
+            onnx_threads=args.onnx_threads,
+            onnx_graph_opt=args.onnx_graph_opt)
 
     if hasattr(upsampler, '_load_meta'):
         m = upsampler._load_meta
