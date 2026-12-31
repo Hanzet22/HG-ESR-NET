@@ -10,6 +10,7 @@ except ImportError:
     np = None
 
 from realesrgan import RealESRGANer
+from realesrgan.io_safe import save_image_atomic
 from realesrgan.utils import normalize_to_unit_float, safe_resize
 
 # Built-in official model registry - kept ONLY for the convenience -n flag
@@ -159,50 +160,22 @@ def _compare_image(original, upscaled):
 def _save_image(save_path, output, jpg_quality=None, webp_quality=None):
     """Save with cv2, falling back to Pillow for dtypes/formats it cannot write.
 
-    cv2.imwrite silently returns False for combinations it does not support
-    (e.g. 32-bit int or 64-bit float data in a PNG) and raises for formats
-    the build has no writer codec for (TGA in the same builds that cannot
-    read it), so the call is guarded and Pillow takes over - casting 64-bit
-    float to 32-bit float (PIL mode F) and 32-bit unsigned to 32-bit signed
-    (PIL mode I) when the target format demands it. jpg_quality (JPEG) and
-    webp_quality (WebP) are forwarded to whichever writer handles the file;
-    None keeps each writer's default. Returns False when neither writer can
-    save.
+    The encoding lives in realesrgan.io_safe._encode_image (single source of
+    truth shared with the transactional writer): cv2.imwrite silently returns
+    False for combinations it does not support (e.g. 32-bit int or 64-bit
+    float data in a PNG) and raises for formats the build has no writer codec
+    for (TGA in the same builds that cannot read it), so Pillow takes over -
+    casting 64-bit float to 32-bit float (PIL mode F) and 32-bit unsigned to
+    32-bit signed (PIL mode I) when the target format demands it. jpg_quality
+    (JPEG) and webp_quality (WebP) are forwarded to whichever writer handles
+    the file; None keeps each writer's default. Returns False when neither
+    writer can save. This writes the final path directly (legacy behavior for
+    callers like cog_predict.py); the inference loop itself saves through
+    save_image_atomic() so partial outputs are never published.
     """
-    ext = os.path.splitext(save_path)[1].lower()
-    params = []
-    if ext in ('.jpg', '.jpeg') and jpg_quality is not None:
-        params = [int(cv2.IMWRITE_JPEG_QUALITY), int(jpg_quality)]
-    elif ext == '.webp' and webp_quality is not None:
-        params = [int(cv2.IMWRITE_WEBP_QUALITY), int(webp_quality)]
-    try:
-        if cv2.imwrite(save_path, output, params):
-            return True
-    except cv2.error:
-        pass
-    arr = output
-    if arr.ndim == 2:
-        mode = 'L'
-        if arr.dtype.kind == 'f':
-            mode, arr = 'F', arr.astype(np.float32)
-        elif arr.dtype == np.uint32:
-            mode, arr = 'I', arr.astype(np.int32)
-    elif arr.shape[2] == 4:
-        mode, arr = 'RGBA', cv2.cvtColor(arr, cv2.COLOR_BGRA2RGBA)
-    else:
-        mode, arr = 'RGB', cv2.cvtColor(arr, cv2.COLOR_BGR2RGB)
-    save_kwargs = {}
-    if ext in ('.jpg', '.jpeg') and jpg_quality is not None:
-        save_kwargs['quality'] = int(jpg_quality)
-    elif ext == '.webp' and webp_quality is not None:
-        save_kwargs['quality'] = int(webp_quality)
-    try:
-        from PIL import Image
+    from realesrgan.io_safe import _encode_image
 
-        Image.fromarray(arr, mode=mode).save(save_path, **save_kwargs)
-        return True
-    except Exception:
-        return False
+    return _encode_image(save_path, output, jpg_quality, webp_quality)
 
 
 def _apply_exif_orientation(img, path):
@@ -616,16 +589,16 @@ def main():
                 save_path = os.path.join(args.output, f'{imgname}.{extension}')
             else:
                 save_path = os.path.join(args.output, f'{imgname}_{args.suffix}.{extension}')
-            if not _save_image(save_path, output, args.jpg_quality, args.webp_quality):
-                logger.error(f'{imgname}: could not save {save_path} - neither OpenCV nor '
-                             'Pillow supports writing this dtype to that extension. '
-                             'Try --ext png/jpg/tiff.')
+            if not save_image_atomic(save_path, output, args.jpg_quality, args.webp_quality):
+                logger.error(f'{imgname}: could not save {save_path} - the write failed validation '
+                             '(neither OpenCV nor Pillow supports this dtype/extension combination; '
+                             'try --ext png/jpg/tiff), so no partial file was published.')
                 n_failed += 1
                 continue
             logger.debug(f'{imgname}: saved to {save_path}')
             if args.compare:
                 compare_path = os.path.join(args.output, f'{imgname}_compare.png')
-                if not _save_image(compare_path, _compare_image(img, output)):
+                if not save_image_atomic(compare_path, _compare_image(img, output)):
                     logger.warning(f'{imgname}: could not save the comparison image {compare_path}')
                 else:
                     logger.info(f'{imgname}: comparison saved to {compare_path}')
