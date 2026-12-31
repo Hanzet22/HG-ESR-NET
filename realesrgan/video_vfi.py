@@ -337,9 +337,17 @@ def interpolate_stream(engine, frames_iter, factor=2, scene_cut_threshold=28.0,
             the shape/dtype contract on a synthesized frame.
     """
     log = logger if logger is not None else logging.getLogger('realesrgan.video_vfi')
-    if factor != int(factor):
+    try:
+        integral = int(factor)
+    except (TypeError, ValueError, OverflowError):
+        # a non-numeric or non-finite factor (None, '3', inf, nan, ...) must
+        # surface as the documented caller-facing ValueError - int() alone
+        # would escape as OverflowError for inf, or as a bare ValueError
+        # ('cannot convert float NaN to integer') that does not name the fix
+        raise ValueError(f'factor must be a whole number, got {factor!r}.') from None
+    if factor != integral:
         raise ValueError(f'factor must be a whole number, got {factor!r}.')
-    factor = int(factor)
+    factor = integral
     if factor < 1:
         raise ValueError(f'factor must be >= 1 (1 = passthrough), got {factor}.')
     engine_name = getattr(engine, 'name', type(engine).__name__)
