@@ -3,6 +3,7 @@ import cv2
 import glob
 import logging
 import os
+import time
 
 try:
     import numpy as np
@@ -10,9 +11,10 @@ except ImportError:
     np = None
 
 from realesrgan import RealESRGANer
-from realesrgan.io_safe import save_image_atomic
+from realesrgan.io_safe import save_image_atomic, write_json_atomic
 from realesrgan.telemetry import StageTimer, log_preflight, log_summary
 from realesrgan.utils import normalize_to_unit_float, safe_resize
+from realesrgan.version import __version__
 
 # Built-in official model registry - kept ONLY for the convenience -n flag
 # (download-by-name for the original 6 official checkpoints). Any other
@@ -177,6 +179,24 @@ def _save_image(save_path, output, jpg_quality=None, webp_quality=None):
     from realesrgan.io_safe import _encode_image
 
     return _encode_image(save_path, output, jpg_quality, webp_quality)
+
+
+def classify_runtime_error(error):
+    """Classify a RuntimeError caught around the inference call (ROADMAP 16.4).
+
+    torch.cuda.OutOfMemoryError (a RuntimeError subclass) and messages naming
+    the allocation failure both map to 'CUDA OOM'; everything else maps to
+    'runtime error: <first line>' - a short, greppable reason for the record.
+    """
+    import torch
+
+    if isinstance(error, torch.cuda.OutOfMemoryError):
+        return 'CUDA OOM'
+    text = str(error).strip()
+    if 'out of memory' in text.lower():
+        return 'CUDA OOM'
+    first_line = text.splitlines()[0] if text else '<empty error message>'
+    return f'runtime error: {first_line}'
 
 
 def _apply_exif_orientation(img, path):
@@ -360,6 +380,16 @@ def main():
               'auto-detected architecture, upsampling scale and parameter count without running '
               'inference. Accepts a local path or a URL (cached like --model_url).'))
 
+    parser.add_argument(
+        '--run_manifest',
+        type=str,
+        default=None,
+        metavar='PATH',
+        help=('Write a JSON run manifest to PATH after the batch finishes: run-level counts '
+              '(completed / skipped / failed / unresolved) plus one processing record per input '
+              '(status, reason, output path, output dimensions, per-image seconds). Written '
+              'atomically; a manifest write failure only logs a warning (ROADMAP 16.5).'))
+
     args = parser.parse_args()
 
     from realesrgan.logging_setup import setup_logging
@@ -499,6 +529,7 @@ def main():
     logger.debug(f'Building RealESRGANer: model_path={model_path}, scale={netscale}, arch={args.arch}, '
                  f'tile={args.tile}, tile_pad={args.tile_pad}, pre_pad={args.pre_pad}, fp32={args.fp32}')
     # stage telemetry accumulates across the whole batch (ROADMAP 16.2)
+    run_started = time.strftime('%Y-%m-%dT%H:%M:%S')
     timer = StageTimer(logger)
     with timer.stage('load'):
         upsampler = RealESRGANer(
@@ -547,9 +578,15 @@ def main():
     logger.info(f'Found {len(paths)} file(s) to process in {args.input}')
 
     n_ok, n_skipped, n_failed = 0, 0, 0
+    records = []  # per-input processing records for --run_manifest (ROADMAP 16.5)
     for idx, path in enumerate(paths):
         imgname, extension = os.path.splitext(os.path.basename(path))
         print(f'Testing {idx} {imgname}')
+        record = {
+            'input': path, 'status': None, 'reason': None, 'output': None,
+            'width': None, 'height': None, 'channels': None,
+            'seconds': None, 'exif_rotated': False,
+        }
 
         img = _read_image(path)
         if img is None:
@@ -557,8 +594,11 @@ def main():
                            f'or Pillow (not an image file, or a format with no codec - e.g. video '
                            f'files, some RAW formats, EXR, corrupted files).')
             n_skipped += 1
+            record.update(status='skipped', reason='not readable as an image')
+            records.append(record)
             continue
         img, exif_rotated = _apply_exif_orientation(img, path)
+        record['exif_rotated'] = bool(exif_rotated)
         if exif_rotated:
             logger.info(f'{imgname}: applied EXIF orientation - pixels were stored rotated, '
                         'output will match how viewers display the image')
@@ -578,15 +618,22 @@ def main():
                         f'{img.dtype}{img.shape} (alpha composited over white if present)')
         try:
             if args.face_enhance:
+                infer_start = time.perf_counter()
                 _, _, output = face_enhancer.enhance(
                     _to_uint8_bgr(img), has_aligned=False, only_center_face=False, paste_back=True)
+                record['seconds'] = time.perf_counter() - infer_start
             else:
+                infer_start = time.perf_counter()
                 with timer.stage('infer'):
                     output, _ = upsampler.enhance(img, outscale=args.outscale)
+                record['seconds'] = time.perf_counter() - infer_start
         except RuntimeError as error:
+            reason = classify_runtime_error(error)
             logger.error(f'{imgname}: {error}')
             logger.error('If you encounter CUDA out of memory, try to set --tile with a smaller number.')
             n_failed += 1
+            record.update(status='failed', reason=reason)
+            records.append(record)
         else:
             if args.ext == 'auto':
                 extension = extension[1:]
@@ -605,6 +652,8 @@ def main():
                              '(neither OpenCV nor Pillow supports this dtype/extension combination; '
                              'try --ext png/jpg/tiff), so no partial file was published.')
                 n_failed += 1
+                record.update(status='failed', reason='save failed validation')
+                records.append(record)
                 continue
             logger.debug(f'{imgname}: saved to {save_path}')
             if args.compare:
@@ -616,9 +665,49 @@ def main():
                 else:
                     logger.info(f'{imgname}: comparison saved to {compare_path}')
             n_ok += 1
+            record.update(
+                status='completed', output=save_path,
+                width=int(output.shape[1]), height=int(output.shape[0]),
+                channels=1 if output.ndim == 2 else int(output.shape[2]))
+            records.append(record)
 
     logger.info(f'Done: {n_ok} succeeded, {n_skipped} skipped, {n_failed} failed (out of {len(paths)} total)')
     log_summary(logger, timer.summary(), n_ok)
+
+    if args.run_manifest:
+        # run manifest (ROADMAP 16.5): reconcile every discovered input;
+        # backend/arch come from the loader's metadata when it kept one
+        load_meta = getattr(upsampler, '_load_meta', None) or {}
+        backend, arch = load_meta.get('backend'), load_meta.get('arch')
+        if backend == 'onnxruntime' and not arch:
+            arch = 'ONNX'
+        model_source = args.model_url if args.model_url is not None else (
+            args.model_path if args.model_path is not None else (args.model_name or 'RealESRGAN_x4plus'))
+        manifest = {
+            'version': __version__,
+            'started': run_started,
+            'finished': time.strftime('%Y-%m-%dT%H:%M:%S'),
+            'model_source': model_source,
+            'backend': backend,
+            'arch': arch,
+            'scale': upsampler.scale,
+            'outscale': args.outscale,
+            'tile': args.tile,
+            'tile_pad': args.tile_pad,
+            'precision': 'fp32' if args.fp32 else 'fp16',
+            'inputs_discovered': len(paths),
+            'completed': n_ok,
+            'skipped': n_skipped,
+            'failed': n_failed,
+            'unresolved': n_skipped + n_failed,
+            'records': records,
+        }
+        if write_json_atomic(args.run_manifest, manifest):
+            logger.info(f'Run manifest written to {args.run_manifest} '
+                        f'({n_ok} completed, {n_skipped + n_failed} unresolved)')
+        else:
+            logger.warning(f'Could not write the run manifest to {args.run_manifest} - '
+                           'the inference results above are unaffected.')
 
 
 if __name__ == '__main__':

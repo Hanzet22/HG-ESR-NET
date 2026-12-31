@@ -1,3 +1,4 @@
+import json
 import logging
 import os
 import threading
@@ -178,6 +179,35 @@ def _remove_quietly(path):
         os.remove(path)
     except OSError:
         pass
+
+
+def write_json_atomic(path, obj):
+    """Serialize obj as JSON and publish it with a single atomic replace.
+
+    Same transactional pattern as save_image_atomic(): temp file in the SAME
+    directory (os.replace() stays atomic on one filesystem), flushed and
+    fsynced before the replace, temp removed on any failure. Returns True
+    only when the final file exists and is complete.
+    """
+    temp_path = None
+    try:
+        directory, filename = os.path.split(path)
+        stem, ext = os.path.splitext(filename)
+        temp_path = os.path.join(directory, f'{stem}.{os.getpid()}.json-part{ext}')
+        with open(temp_path, 'w', encoding='utf-8') as f:
+            json.dump(obj, f, indent=2, default=str)
+            f.write('\n')
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(temp_path, path)
+        return True
+    except Exception as e:
+        # a bookkeeping write must never raise into the caller or leak a temp
+        # file, whatever goes wrong above
+        logger.debug(f'write_json_atomic: {path} failed: {e}')
+        if temp_path is not None:
+            _remove_quietly(temp_path)
+        return False
 
 
 def save_image_atomic(save_path, output, jpg_quality=None, webp_quality=None):
