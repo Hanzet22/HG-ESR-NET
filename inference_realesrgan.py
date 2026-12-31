@@ -664,10 +664,11 @@ def main():
         default='sequential',
         choices=['sequential', 'pipelined'],
         help=('Video engine mode. sequential: process_video() decodes, enhances and encodes '
-              'one frame at a time (in-flight window <= 2 frames). pipelined: the pipelined '
-              'engine entry point - NOT PRESENT in this build (video_engine.py ships the '
-              'sequential engine only), so pipelined currently runs the sequential engine '
-              'with a warning. Default: sequential.'))
+              'one frame at a time (in-flight window <= 2 frames) - the frozen reference '
+              'path. pipelined: process_video_pipelined() runs the same stages on dedicated '
+              'threads over bounded UMRS channels (adaptive in-flight window, memory ledger, '
+              'OOM shrink-and-retry, cooperative cancellation) with pixel-identical output; '
+              'pipelined does not support --vfi yet. Default: sequential.'))
     parser.add_argument(
         '--vfi',
         type=int,

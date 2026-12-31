@@ -249,6 +249,25 @@ Results are written to the `results/` folder. Notes and troubleshooting:
 checkpoint URL - architecture and scale are auto-detected. Push your own copy
 with `cog push r8.im/<your-user>/hg-esr-net`.
 
+### Video files
+
+`--video` runs the native video engine (cv2 decode → framewise SR on
+in-memory frames → cv2 encode) instead of the image loop:
+
+```bash
+python inference_realesrgan.py -i clip.mp4 --model_path weights/model.pth -o results/ --video
+python inference_realesrgan.py -i clip.mp4 --model_path weights/model.pth -o results/ --video --vfi 2           # frame-rate doubling: (N-1)*2+1 output frames
+python inference_realesrgan.py -i clip.mp4 --model_path weights/model.pth -o results/ --video --check-output   # validate the output; report, never destroy
+```
+
+Honest limitation: the CLI path is a constant-frame-rate baseline via cv2 -
+audio, subtitles, and container metadata are dropped, and framewise
+enhancement provides no temporal consistency (expect flicker on fine
+detail). A PyAV transport preserving PTS/VFR timing, audio, and rotation
+exists as a library API (`realesrgan/video_av_transport.py`), not yet wired
+into this CLI. Commands, validation checks, and benchmarks:
+[docs/VIDEO-ENGINE.md](docs/VIDEO-ENGINE.md).
+
 ---
 
 ## 🏰 Supported architectures
