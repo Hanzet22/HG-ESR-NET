@@ -16,6 +16,7 @@ import html as html_mod
 import logging
 import os
 import re
+import urllib.error
 import urllib.request
 from urllib.parse import urlparse
 
@@ -225,19 +226,21 @@ def _sniff_checkpoint_extension(path: str) -> str:
 
     universal_loader dispatches on the file extension, and download URLs often
     carry no useful filename (Google Drive serves everything as 'download'),
-    so the extension has to come from the content itself:
-      - ONNX protobuf: 'ONNX' magic at byte offset 4
+    so the extension has to come from the content itself. The actual byte
+    inspection lives in universal_loader.detect_checkpoint_format (shared with
+    the loader so both can never disagree about a format):
+      - ONNX protobuf: tag byte 0x08 + small ir_version varint (real pytorch
+        exports start 08 08 12 .. 'pytorch' - there is NO 'ONNX' magic string
+        at any fixed offset; the old offset-4 check mislabeled every real
+        ONNX file as .pth, which then crashed torch.load with
+        "invalid load key, '\\x08'")
       - safetensors: 8-byte little-endian header length, then '{' (JSON)
       - anything else (torch zip or legacy pickle .pth/.ckpt): '.pth',
         which torch.load handles for both shapes
     """
-    with open(path, 'rb') as f:
-        header = f.read(16)
-    if len(header) >= 8 and header[4:8] == b'ONNX':
-        return '.onnx'
-    if len(header) >= 9 and header[8:9] == b'{':
-        return '.safetensors'
-    return '.pth'
+    from .universal_loader import detect_checkpoint_format  # local import: avoids pulling torch in at module load
+
+    return {'onnx': '.onnx', 'safetensors': '.safetensors', 'torch': '.pth'}[detect_checkpoint_format(path)]
 
 
 def resolve_model_url(url: str, root_dir: str, cache: bool = True) -> str:
@@ -277,7 +280,21 @@ def resolve_model_url(url: str, root_dir: str, cache: bool = True) -> str:
     if cache:
         for existing in os.listdir(cache_dir):
             if os.path.splitext(existing)[0] == base_name:
+                if existing.endswith('.part'):
+                    continue  # partial download from an interrupted run - never serve it as a cached model
                 path = os.path.join(cache_dir, existing)
+                # Re-check the cached file's extension against its actual bytes.
+                # Caches written by older, mis-sniffing versions can carry the
+                # wrong extension (e.g. an ONNX model stored as .pth), and the
+                # loader would then crash on those files forever without this
+                # one-time rename.
+                correct_ext = _sniff_checkpoint_extension(path)
+                if os.path.splitext(existing)[1] != correct_ext:
+                    fixed = os.path.join(cache_dir, base_name + correct_ext)
+                    os.replace(path, fixed)
+                    logger.warning(f'[model_url] Cached file {existing} had the wrong extension for its '
+                                   f'contents - renamed to {os.path.basename(fixed)}.')
+                    path = fixed
                 logger.info(f'[model_url] Using cached download: {path}')
                 return path
 
@@ -287,7 +304,22 @@ def resolve_model_url(url: str, root_dir: str, cache: bool = True) -> str:
     # every file as 'download'; or .../get?id=1 vs .../get?id=2), and
     # load_file_from_url skips downloading when its destination exists - so
     # URL-based names would silently serve the WRONG cached model.
-    downloaded_path = load_file_from_url(url=direct_url, model_dir=cache_dir, progress=True, file_name=base_name)
+    try:
+        downloaded_path = load_file_from_url(url=direct_url, model_dir=cache_dir, progress=True,
+                                             file_name=base_name)
+    except urllib.error.HTTPError as e:
+        if e.code == 404:
+            release_hint = ''
+            marker = '/releases/download/'
+            if marker in direct_url:
+                tag = direct_url.split(marker, 1)[1].split('/', 1)[0]
+                release_hint = (f' Check the exact tag and asset name on '
+                                f'{direct_url.split(marker, 1)[0]}/releases/tag/{tag} - the asset may have '
+                                f'been renamed (e.g. hyphens vs underscores) or the tag changed.')
+            raise ModelURLError(f'Download failed: HTTP 404 Not Found for {direct_url}.{release_hint}') from e
+        raise ModelURLError(f'Download failed: HTTP {e.code} {e.reason} for {direct_url}.') from e
+    except urllib.error.URLError as e:
+        raise ModelURLError(f'Download failed: could not reach {direct_url} ({e.reason}).') from e
 
     # The cache name carries no extension, and universal_loader dispatches on
     # the extension (.pth/.safetensors/.onnx/.ckpt) - so append the extension
