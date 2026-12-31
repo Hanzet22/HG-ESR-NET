@@ -9,6 +9,62 @@ attribution specifics.
 
 ---
 
+## V1.3.25
+
+**Added** - full development slice of ROADMAP section 15 (native video):
+- `realesrgan/video_av_transport.py` (15.3): optional PyAV transport -
+  per-frame PTS carried through decode -> inference -> encode on a
+  1/90000 time base, VFR delta patterns preserved (the mux no longer
+  invents constant timing), packet-level audio stream copy with an aac
+  re-encode fallback, rotation + color fields carried; honest dropped
+  list reported per run. Library API; the CLI default stays the cv2 CFR
+  path and --av-transport is not wired yet.
+- `realesrgan/video_umrs.py` (15.7): stdlib-only UMRS core - byte-bounded
+  channels with blocking put (backpressure), adaptive scheduler with
+  rolling stage throughput and clamped prefetch sizing, cooperative
+  cancellation with prompt wake, per-pool memory ledger with monotonic
+  peaks, and a classified OOM retry guard whose adjustments are always
+  logged.
+- `realesrgan/video_vfi.py` (15.4): InterpolationEngine contract (V3
+  start) with the deterministic LinearBlendVFI baseline, SceneCutDetector,
+  and a lazy (frame, pts) stream with scene-cut midpoint replication;
+  neural adapters (RIFE/FILM/AMT) remain future work behind the same
+  interface - interpolation quality is unproven.
+- `realesrgan/video_validation.py` (15.8): eight structured validators
+  (container, frame count, timestamps incl. VFR-as-info and duplicate-PTS
+  errors, duration tolerance, dimensions, chroma warning, aHash content
+  ordering, A/V sync) behind validate_video(); wired into the CLI via
+  --check-output (report, do not destroy).
+- `realesrgan/video_metrics.py` + `scripts/video_benchmark.py` (15.9):
+  PSNR with a finite cap, from-scratch global SSIM, and the
+  temporal_stability / motion_intensity MAD pair; a selftest comparing
+  three clearly-differentiated pipelines (baseline, VFI-then-SR,
+  SR-then-VFI) with explicit no-LPIPS/VMAF/GT scope notes.
+- CLI video mode: --video, --video_mode sequential|pipelined, --vfi
+  FACTOR ((N-1)*FACTOR+1 semantics), --check-output; per-video records in
+  --run_manifest and a separate video summary line. --video_mode
+  pipelined dispatches to the real V2 engine.
+- `process_video_pipelined()` (15.11 V2): the sequential stages on
+  dedicated threads over bounded UMRS channels - adaptive window, memory
+  ledger, OOM shrink-and-retry (never silent), cooperative cancellation,
+  decode==infer==write reconciliation, pixel-identical to the sequential
+  reference; stress-tested on 600 frames, window=1, 149 deterministic OOM
+  recoveries, three cancel points, and negative checks proving the
+  corruption checker flags injected loss/duplication.
+- Notebook video section (upload/synthetic sample, CLI run, validation +
+  preview, troubleshooting), `docs/VIDEO-ENGINE.md`, README video
+  subsection, and a CI video-stack smoke step.
+
+**Verified**
+- Full-stack integration suite (validate_video + scene-integrity hash
+  compare, the cv2-vs-av VFR contrast on the same clip, audio copy vs the
+  documented no-audio info path); stress suite green x3 (no lost/
+  duplicated/reordered frames in any run); every video suite green across
+  repeated runs including a de-flaked cancellation test (synchronous
+  in-wrapper cancel, not a wall-clock watchdog).
+
+---
+
 ## V1.3.24
 
 **Added**
