@@ -233,6 +233,263 @@ def _apply_exif_orientation(img, path):
     return img, False
 
 
+def _process_video_with_vfi(upsampler, input_path, output_path, outscale=None,
+                            vfi_factor=2, progress_every=30, log=None):
+    """process_video() with an interpolate_stream() stage before inference.
+
+    The engine's loop is a fixed 1:1 read -> enhance -> write stream, so the
+    --vfi path - which changes the frame COUNT: N source frames become
+    (N-1)*factor + 1 output frames - runs here as the same sequential loop
+    with interpolate_stream(LinearBlendVFI(), ...) spliced between decode
+    and inference, and the writer opened at source_fps * factor. Everything
+    else mirrors process_video(): the same result-dict contract, the same
+    KeyboardInterrupt -> partial / exception -> failed handling, and the
+    same reopen-the-just-encoded-output baseline validation. cv2.VideoCapture
+    exposes no PTS, so source frames enter the stream as (frame, None) pairs
+    and synthesized timestamps are None too (the CFR baseline convention).
+    """
+    from realesrgan.video_engine import (DEFAULT_ENCODER_CHAIN, SUPPORTED_CONTAINERS,
+                                         VideoEncodeError, _open_writer)
+    from realesrgan.video_vfi import LinearBlendVFI, interpolate_stream
+
+    log = log or logging.getLogger('realesrgan.video_engine')
+    ext = os.path.splitext(output_path)[1].lower()
+    if ext not in SUPPORTED_CONTAINERS:
+        raise ValueError(
+            f'Unsupported output container {ext!r} for {output_path}. '
+            f'This cv2-scoped engine writes {list(SUPPORTED_CONTAINERS)} only.')
+    if os.path.abspath(input_path) == os.path.abspath(output_path):
+        raise ValueError('input_path and output_path must differ - the source is '
+                         'decoded while the output is written.')
+
+    cap = cv2.VideoCapture(input_path)
+    if not cap.isOpened():
+        raise ValueError(
+            f'cv2.VideoCapture could not open {input_path} - the file is missing, '
+            f'unreadable, or has no decodable video stream.')
+    fps_in = float(cap.get(cv2.CAP_PROP_FPS))
+    meta_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
+    if not (0.0 < fps_in < float('inf')):
+        cap.release()
+        raise ValueError(
+            f'Could not determine a valid frame rate for {input_path} '
+            f'(CAP_PROP_FPS={fps_in}); this CFR baseline cannot proceed.')
+    fps_out = fps_in * vfi_factor
+    log.info(f'media inventory: {input_path} @ {fps_in:g} fps, --vfi {vfi_factor}: '
+             f'writing {fps_out:g} fps, ~{meta_frames} source frames -> (N-1)*{vfi_factor}+1 '
+             f'output frames (container metadata, not ground truth)')
+
+    started = time.monotonic()
+    frames_read = 0
+    frames_written = 0
+    writer = None
+    encoder = None
+    frame_size = None
+    status = 'failed'
+    error = None
+
+    def decoded_frames():
+        nonlocal frames_read
+        while True:
+            ok, frame = cap.read()
+            if not ok:
+                break
+            frames_read += 1
+            yield frame, None
+
+    try:
+        stream = interpolate_stream(LinearBlendVFI(), decoded_frames(), factor=vfi_factor)
+        for frame, _pts in stream:
+            out, _ = upsampler.enhance(frame, outscale=outscale)
+            if writer is None:
+                if not (isinstance(out, np.ndarray) and out.ndim == 3
+                        and out.shape[2] == 3 and out.dtype == np.uint8):
+                    raise ValueError(
+                        f'The upsampler returned {type(out).__name__} with dtype '
+                        f'{getattr(out, "dtype", None)} - cv2.VideoWriter needs a '
+                        f'uint8 HxWx3 (BGR) array.')
+                frame_size = (out.shape[1], out.shape[0])
+                writer, encoder = _open_writer(output_path, frame_size, fps_out,
+                                               DEFAULT_ENCODER_CHAIN)
+            elif (out.shape[1], out.shape[0]) != frame_size:
+                raise ValueError(
+                    f'upsampler output size changed mid-stream: first frame was '
+                    f'{frame_size[0]}x{frame_size[1]}, source frame {frames_read} is '
+                    f'{out.shape[1]}x{out.shape[0]}.')
+            writer.write(out)
+            frames_written += 1
+            if progress_every > 0 and frames_written % progress_every == 0:
+                log.info(f'progress: {frames_read} source frames decoded / '
+                         f'{frames_written} written, {time.monotonic() - started:.1f}s elapsed')
+        if frames_written == 0:
+            raise ValueError(
+                f'No frames could be decoded from {input_path} '
+                f'(container metadata claimed ~{meta_frames}).')
+        status = 'completed'
+    except KeyboardInterrupt:
+        status = 'partial'
+        log.warning(f'interrupted after {frames_written} written / {frames_read} read '
+                    f'frames - writer closed cleanly, partial output kept at {output_path}')
+    except VideoEncodeError:
+        raise  # codec selection failure is a caller-facing configuration error
+    except Exception as e:  # noqa: BLE001 - reported in the result, not raised
+        status = 'failed'
+        error = f'{type(e).__name__}: {e}'
+        log.error(f'video processing failed after {frames_written} written / '
+                  f'{frames_read} read frames: {error}')
+    finally:
+        if writer is not None:
+            writer.release()
+        cap.release()
+    elapsed = time.monotonic() - started
+
+    if status == 'completed':
+        check = cv2.VideoCapture(output_path)
+        if not check.isOpened():
+            status = 'failed'
+            error = f'just-encoded output {output_path} cannot be reopened by cv2.VideoCapture'
+        else:
+            reported = int(check.get(cv2.CAP_PROP_FRAME_COUNT))
+            check.release()
+            if reported > 0 and reported != frames_written:
+                log.warning(f'output container reports {reported} frames for '
+                            f'{frames_written} written - container metadata can '
+                            f'disagree with the stream; decode-verify the output '
+                            f'for ground truth')
+
+    throughput = (frames_written / elapsed) if elapsed > 0 else 0.0
+    result = {
+        'status': status,
+        'frames_read': frames_read,
+        'frames_written': frames_written,
+        'elapsed': elapsed,
+        'fps_in': fps_in,
+        'fps_out': fps_out,
+        'encoder': encoder,
+        'throughput_fps': throughput,
+    }
+    if error is not None:
+        result['error'] = error
+    log.info(f'video {status}: {frames_read} source frames in, {frames_written} out, '
+             f'{elapsed:.2f}s wall, throughput {throughput:.1f} fps, '
+             f'container fps {fps_in:g}, output fps {fps_out:g}, encoder {encoder}')
+    return result
+
+
+def _run_video_jobs(upsampler, args, paths, records, timer, logger):
+    """Run every discovered input through the native video engine (--video).
+
+    A file input goes straight to the video path; a folder input runs each
+    non-image file as a separate video job, skipping files _read_image can
+    decode (images - the image loop owns them) and files cv2.VideoCapture
+    cannot open (not videos). Each job appends ONE record to `records`
+    ({input, status, reason, output, frames_read, frames_written, seconds,
+    mode, vfi_factor, validation}); 'partial' is the engine's own status and
+    is NOT a skip. Returns {'completed', 'partial', 'failed',
+    'validated-with-errors'} counts - main() adds 'failed' to the shared
+    n_failed counter, the rest surface only in the Videos summary line.
+    """
+    from realesrgan.video_engine import SUPPORTED_CONTAINERS, process_video
+
+    counts = {'completed': 0, 'partial': 0, 'failed': 0, 'validated-with-errors': 0}
+    if args.video_mode == 'pipelined':
+        # process_video_pipelined() does not exist in this build - say so loudly,
+        # run the sequential engine, and record the engine that actually ran.
+        logger.warning('--video_mode pipelined: the pipelined engine entry point '
+                       '(process_video_pipelined) does not exist in this build - '
+                       'realesrgan/video_engine.py ships the sequential engine only. '
+                       'Running the sequential engine; records name the mode used.')
+    if args.vfi is not None:
+        logger.info(f'--vfi {args.vfi}: interpolating the decoded stream with LinearBlendVFI '
+                    'before inference (deterministic cross-fade baseline, no motion estimation)')
+
+    for path in paths:
+        imgname = os.path.splitext(os.path.basename(path))[0]
+        print(f'Testing {imgname}')
+        if os.path.isdir(args.input):
+            # folder-mode screening: images belong to the image loop and
+            # undecodable files are not videos - skip both, keep a record so
+            # every discovered input is reconciled in the manifest
+            if _read_image(path) is not None:
+                logger.warning(f'Skipping {os.path.basename(path)}: an image file - '
+                               '--video processes videos only (run without --video '
+                               'to upscale it as an image)')
+                records.append({'input': path, 'status': 'skipped',
+                                'reason': 'image file (skipped in --video mode)'})
+                continue
+            probe = cv2.VideoCapture(path)
+            openable = probe.isOpened()
+            probe.release()
+            if not openable:
+                logger.warning(f'Skipping {os.path.basename(path)}: not readable as a '
+                               'video by cv2.VideoCapture')
+                records.append({'input': path, 'status': 'skipped',
+                                'reason': 'not readable as a video'})
+                continue
+
+        extension = os.path.splitext(path)[1].lower()
+        if extension not in SUPPORTED_CONTAINERS:
+            extension = '.mp4'  # the engine writes .mp4/.avi only
+            logger.debug(f'{imgname}: output container defaults to .mp4 '
+                         '(the engine writes .mp4/.avi only)')
+        if args.suffix == '':
+            out_path = os.path.join(args.output, f'{imgname}{extension}')
+        else:
+            out_path = os.path.join(args.output, f'{imgname}_{args.suffix}{extension}')
+
+        record = {
+            'input': path, 'status': None, 'reason': None, 'output': None,
+            'frames_read': None, 'frames_written': None, 'seconds': None,
+            'mode': 'sequential', 'vfi_factor': args.vfi, 'validation': [],
+        }
+        try:
+            with timer.stage('infer'):
+                if args.vfi is not None:
+                    result = _process_video_with_vfi(upsampler, path, out_path,
+                                                     outscale=args.outscale,
+                                                     vfi_factor=args.vfi)
+                else:
+                    result = process_video(upsampler, path, out_path,
+                                           outscale=args.outscale)
+        except (ValueError, OSError) as error:
+            # pre-flight failures raise from the engines (undecodable source, bad
+            # container, codec chain exhausted); one bad job must not stop the batch
+            logger.error(f'{imgname}: video job failed: {error}')
+            record.update(status='failed', reason=f'{type(error).__name__}: {error}')
+            counts['failed'] += 1
+            records.append(record)
+            continue
+        record.update(
+            status=result['status'], reason=result.get('error'),
+            output=out_path if os.path.isfile(out_path) else None,
+            frames_read=result['frames_read'],
+            frames_written=result['frames_written'],
+            seconds=result['elapsed'])
+        if args.check_output and record['frames_written']:
+            from realesrgan.video_validation import validate_video
+
+            failed_names = []
+            for check_result in validate_video(out_path):
+                if check_result.passed is False:
+                    logger.error(f'{check_result.name}: {check_result.detail}')
+                    failed_names.append(check_result.name)
+                elif check_result.severity == 'warning':
+                    logger.warning(f'{check_result.name}: {check_result.detail}')
+                else:
+                    logger.debug(f'{check_result.name}: {check_result.detail}')
+            logger.info(f'validation of {os.path.basename(out_path)}: '
+                        f'{len(failed_names)} check(s) failed'
+                        + (f': {", ".join(failed_names)}' if failed_names else ''))
+            record['validation'] = failed_names
+            if failed_names and record['status'] == 'completed':
+                record['status'] = 'validated-with-errors'
+                logger.error(f'{imgname}: validation errors reported above - the output '
+                             f'is KEPT at {out_path} (section 15.8: report, do not destroy)')
+        counts[record['status']] += 1
+        records.append(record)
+    return counts
+
+
 def main():
     """Inference demo for Real-ESRGAN - universal architecture edition.
 
@@ -390,11 +647,55 @@ def main():
               '(status, reason, output path, output dimensions, per-image seconds). Written '
               'atomically; a manifest write failure only logs a warning (ROADMAP 16.5).'))
 
+    parser.add_argument(
+        '--video',
+        action='store_true',
+        help=('Treat -i as a video file (or a folder whose non-image files are each run as a '
+              'separate video job; files _read_image can decode are skipped) and run the native '
+              'video engine (cv2 decode -> framewise SR on in-memory frames -> cv2 encode, '
+              'realesrgan/video_engine.py) instead of the image loop. Output is a video named '
+              'like the image outputs (<name>_<suffix>.mp4, or .avi when the source is .avi; '
+              'the engine writes .mp4/.avi only). Without this flag image behavior is unchanged.'))
+    parser.add_argument(
+        '--video_mode',
+        type=str,
+        default='sequential',
+        choices=['sequential', 'pipelined'],
+        help=('Video engine mode. sequential: process_video() decodes, enhances and encodes '
+              'one frame at a time (in-flight window <= 2 frames). pipelined: the pipelined '
+              'engine entry point - NOT PRESENT in this build (video_engine.py ships the '
+              'sequential engine only), so pipelined currently runs the sequential engine '
+              'with a warning. Default: sequential.'))
+    parser.add_argument(
+        '--vfi',
+        type=int,
+        default=None,
+        metavar='FACTOR',
+        help=('Frame interpolation factor (frame-rate multiplier) applied to the decoded stream '
+              'BEFORE inference via interpolate_stream(LinearBlendVFI(), ...): a source stream of '
+              'N frames yields exactly (N-1)*FACTOR + 1 output frames (N source frames plus '
+              '(N-1)*(FACTOR-1) synthesized in-betweens), and the output fps is source fps * '
+              'FACTOR - e.g. --vfi 2 doubles the frame rate: 12 source frames -> 23 output '
+              'frames at 2x fps. LinearBlendVFI is the deterministic cross-fade baseline: no '
+              'motion estimation, so real motion shows ghosting (realesrgan/video_vfi.py). '
+              'Scene cuts are detected and not blended across. Requires --video.'))
+    parser.add_argument(
+        '--check-output',
+        action='store_true',
+        help=('After encoding each video, run realesrgan.video_validation.validate_video() on '
+              'the output and log every CheckResult (failures: ERROR with the check name, '
+              'advisories: WARNING, info: DEBUG). Validation errors flip the video record '
+              'status to "validated-with-errors" in the summary and manifest, but the file is '
+              'KEPT - section 15.8 reports, it does not destroy. Requires --video.'))
+
     args = parser.parse_args()
 
     from realesrgan.logging_setup import setup_logging
     setup_logging(level=args.log_level, verbose=args.verbose)
     logger = logging.getLogger('realesrgan.cli')
+
+    if args.vfi is not None and args.vfi < 1:
+        parser.error(f'--vfi must be >= 1 (1 = passthrough), got {args.vfi}.')
 
     if args.list_archs:
         from realesrgan.universal_loader import spandrel_arch_names
@@ -579,99 +880,116 @@ def main():
 
     n_ok, n_skipped, n_failed = 0, 0, 0
     records = []  # per-input processing records for --run_manifest (ROADMAP 16.5)
-    for idx, path in enumerate(paths):
-        imgname, extension = os.path.splitext(os.path.basename(path))
-        print(f'Testing {idx} {imgname}')
-        record = {
-            'input': path, 'status': None, 'reason': None, 'output': None,
-            'width': None, 'height': None, 'channels': None,
-            'seconds': None, 'exif_rotated': False,
-        }
+    video_counts = None
+    if args.vfi is not None and not args.video:
+        logger.warning('--vfi only applies with --video - it is ignored for this image run.')
+    if args.video:
+        # --video: the native video engine owns -i (a file goes straight to the
+        # video path; a folder's non-image files each run as a video job). The
+        # image loop below is skipped entirely.
+        video_counts = _run_video_jobs(upsampler, args, paths, records, timer, logger)
+        n_failed += video_counts['failed']  # engine failures share the run-level counter
+    if not args.video:
+        for idx, path in enumerate(paths):
+            imgname, extension = os.path.splitext(os.path.basename(path))
+            print(f'Testing {idx} {imgname}')
+            record = {
+                'input': path, 'status': None, 'reason': None, 'output': None,
+                'width': None, 'height': None, 'channels': None,
+                'seconds': None, 'exif_rotated': False,
+            }
 
-        img = _read_image(path)
-        if img is None:
-            logger.warning(f'Skipping {os.path.basename(path)}: not readable as an image by OpenCV '
-                           f'or Pillow (not an image file, or a format with no codec - e.g. video '
-                           f'files, some RAW formats, EXR, corrupted files).')
-            n_skipped += 1
-            record.update(status='skipped', reason='not readable as an image')
-            records.append(record)
-            continue
-        img, exif_rotated = _apply_exif_orientation(img, path)
-        record['exif_rotated'] = bool(exif_rotated)
-        if exif_rotated:
-            logger.info(f'{imgname}: applied EXIF orientation - pixels were stored rotated, '
-                        'output will match how viewers display the image')
-        if idx == 0:
-            # advisory workload estimate once per run (ROADMAP 16.1); per-image
-            # stage timings stay at DEBUG level and roll up in the final summary
-            log_preflight(img, upsampler.scale, args.tile, logger)
-        if len(img.shape) == 3 and img.shape[2] == 4:
-            img_mode = 'RGBA'
-        else:
-            img_mode = None
-        if np is not None and img.dtype == np.uint16:
-            logger.debug(f'{imgname}: 16-bit input image')
-
-        if args.face_enhance and (img.dtype != np.uint8 or img.ndim != 3 or img.shape[2] != 3):
-            logger.info(f'{imgname}: GFPGAN expects 8-bit BGR - converting from '
-                        f'{img.dtype}{img.shape} (alpha composited over white if present)')
-        try:
-            if args.face_enhance:
-                infer_start = time.perf_counter()
-                _, _, output = face_enhancer.enhance(
-                    _to_uint8_bgr(img), has_aligned=False, only_center_face=False, paste_back=True)
-                record['seconds'] = time.perf_counter() - infer_start
-            else:
-                infer_start = time.perf_counter()
-                with timer.stage('infer'):
-                    output, _ = upsampler.enhance(img, outscale=args.outscale)
-                record['seconds'] = time.perf_counter() - infer_start
-        except RuntimeError as error:
-            reason = classify_runtime_error(error)
-            logger.error(f'{imgname}: {error}')
-            logger.error('If you encounter CUDA out of memory, try to set --tile with a smaller number.')
-            n_failed += 1
-            record.update(status='failed', reason=reason)
-            records.append(record)
-        else:
-            if args.ext == 'auto':
-                extension = extension[1:]
-            else:
-                extension = args.ext
-            if img_mode == 'RGBA':  # RGBA images should be saved in png format
-                extension = 'png'
-            if args.suffix == '':
-                save_path = os.path.join(args.output, f'{imgname}.{extension}')
-            else:
-                save_path = os.path.join(args.output, f'{imgname}_{args.suffix}.{extension}')
-            with timer.stage('save'):
-                saved = save_image_atomic(save_path, output, args.jpg_quality, args.webp_quality)
-            if not saved:
-                logger.error(f'{imgname}: could not save {save_path} - the write failed validation '
-                             '(neither OpenCV nor Pillow supports this dtype/extension combination; '
-                             'try --ext png/jpg/tiff), so no partial file was published.')
-                n_failed += 1
-                record.update(status='failed', reason='save failed validation')
+            img = _read_image(path)
+            if img is None:
+                logger.warning(f'Skipping {os.path.basename(path)}: not readable as an image by OpenCV '
+                               f'or Pillow (not an image file, or a format with no codec - e.g. video '
+                               f'files, some RAW formats, EXR, corrupted files).')
+                n_skipped += 1
+                record.update(status='skipped', reason='not readable as an image')
                 records.append(record)
                 continue
-            logger.debug(f'{imgname}: saved to {save_path}')
-            if args.compare:
-                compare_path = os.path.join(args.output, f'{imgname}_compare.png')
-                with timer.stage('save'):
-                    compare_saved = save_image_atomic(compare_path, _compare_image(img, output))
-                if not compare_saved:
-                    logger.warning(f'{imgname}: could not save the comparison image {compare_path}')
+            img, exif_rotated = _apply_exif_orientation(img, path)
+            record['exif_rotated'] = bool(exif_rotated)
+            if exif_rotated:
+                logger.info(f'{imgname}: applied EXIF orientation - pixels were stored rotated, '
+                            'output will match how viewers display the image')
+            if idx == 0:
+                # advisory workload estimate once per run (ROADMAP 16.1); per-image
+                # stage timings stay at DEBUG level and roll up in the final summary
+                log_preflight(img, upsampler.scale, args.tile, logger)
+            if len(img.shape) == 3 and img.shape[2] == 4:
+                img_mode = 'RGBA'
+            else:
+                img_mode = None
+            if np is not None and img.dtype == np.uint16:
+                logger.debug(f'{imgname}: 16-bit input image')
+
+            if args.face_enhance and (img.dtype != np.uint8 or img.ndim != 3 or img.shape[2] != 3):
+                logger.info(f'{imgname}: GFPGAN expects 8-bit BGR - converting from '
+                            f'{img.dtype}{img.shape} (alpha composited over white if present)')
+            try:
+                if args.face_enhance:
+                    infer_start = time.perf_counter()
+                    _, _, output = face_enhancer.enhance(
+                        _to_uint8_bgr(img), has_aligned=False, only_center_face=False, paste_back=True)
+                    record['seconds'] = time.perf_counter() - infer_start
                 else:
-                    logger.info(f'{imgname}: comparison saved to {compare_path}')
-            n_ok += 1
-            record.update(
-                status='completed', output=save_path,
-                width=int(output.shape[1]), height=int(output.shape[0]),
-                channels=1 if output.ndim == 2 else int(output.shape[2]))
-            records.append(record)
+                    infer_start = time.perf_counter()
+                    with timer.stage('infer'):
+                        output, _ = upsampler.enhance(img, outscale=args.outscale)
+                    record['seconds'] = time.perf_counter() - infer_start
+            except RuntimeError as error:
+                reason = classify_runtime_error(error)
+                logger.error(f'{imgname}: {error}')
+                logger.error('If you encounter CUDA out of memory, try to set --tile with a smaller number.')
+                n_failed += 1
+                record.update(status='failed', reason=reason)
+                records.append(record)
+            else:
+                if args.ext == 'auto':
+                    extension = extension[1:]
+                else:
+                    extension = args.ext
+                if img_mode == 'RGBA':  # RGBA images should be saved in png format
+                    extension = 'png'
+                if args.suffix == '':
+                    save_path = os.path.join(args.output, f'{imgname}.{extension}')
+                else:
+                    save_path = os.path.join(args.output, f'{imgname}_{args.suffix}.{extension}')
+                with timer.stage('save'):
+                    saved = save_image_atomic(save_path, output, args.jpg_quality, args.webp_quality)
+                if not saved:
+                    logger.error(f'{imgname}: could not save {save_path} - the write failed validation '
+                                 '(neither OpenCV nor Pillow supports this dtype/extension combination; '
+                                 'try --ext png/jpg/tiff), so no partial file was published.')
+                    n_failed += 1
+                    record.update(status='failed', reason='save failed validation')
+                    records.append(record)
+                    continue
+                logger.debug(f'{imgname}: saved to {save_path}')
+                if args.compare:
+                    compare_path = os.path.join(args.output, f'{imgname}_compare.png')
+                    with timer.stage('save'):
+                        compare_saved = save_image_atomic(compare_path, _compare_image(img, output))
+                    if not compare_saved:
+                        logger.warning(f'{imgname}: could not save the comparison image {compare_path}')
+                    else:
+                        logger.info(f'{imgname}: comparison saved to {compare_path}')
+                n_ok += 1
+                record.update(
+                    status='completed', output=save_path,
+                    width=int(output.shape[1]), height=int(output.shape[0]),
+                    channels=1 if output.ndim == 2 else int(output.shape[2]))
+                records.append(record)
 
     logger.info(f'Done: {n_ok} succeeded, {n_skipped} skipped, {n_failed} failed (out of {len(paths)} total)')
+    if video_counts is not None:
+        videos_summary = (f'Videos: {video_counts["completed"]} completed, '
+                          f'{video_counts["partial"]} partial, '
+                          f'{video_counts["failed"]} failed')
+        if video_counts['validated-with-errors']:
+            videos_summary += f', {video_counts["validated-with-errors"]} validated-with-errors'
+        logger.info(videos_summary)
     log_summary(logger, timer.summary(), n_ok)
 
     if args.run_manifest:
