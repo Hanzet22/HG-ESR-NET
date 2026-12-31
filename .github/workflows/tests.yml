@@ -94,6 +94,12 @@ jobs:
       - name: ONNX format routing and ONNXRuntime inference smoke test
         run: python test_onnx_path.py
 
+      - name: Video stack integration smoke test
+        run: |
+          apt-get install -y --no-install-recommends ffmpeg
+          pip install av
+          python test_video_integration.py
+
       - name: End-to-end inference smoke test (with EXIF orientation)
         run: |
           mkdir -p ci-smoke/inputs

@@ -438,6 +438,9 @@ def encode_frames(output_path, frame_iter, fps=None, pts_seconds_iter=None,
             'FramePackets carrying pts_seconds. Section 15.3 forbids inventing '
             'constant timing for VFR sources - pick the timing deliberately.')
 
+    out_dir = os.path.dirname(os.path.abspath(output_path))
+    if out_dir:
+        os.makedirs(out_dir, exist_ok=True)  # av.open(path, 'w') will not create parents
     out = av.open(output_path, 'w')
     v_stream = out.add_stream(vcodec)
     vcc = v_stream.codec_context
