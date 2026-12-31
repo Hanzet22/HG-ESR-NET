@@ -823,6 +823,8 @@ Before inference, inspect and display the detected architecture, checkpoint form
 
 Checkpoint parsing is not proof of successful inference. Validate architecture compatibility, tensor shapes, required operators, checkpoint integrity, and licensing/source metadata. Do not label ONNX or .ckpt as supported merely because the notebook installs an associated package; those formats require a working, tested adapter/runtime path.
 
+Implementation status (Hanzet22-patch-3): the ONNX adapter/runtime path demanded above is now implemented. `RealESRGANer` routes .onnx files - detected by content magic bytes, never by file extension - to an ONNXRuntime adapter that reuses the existing padding, tiling, OOM-retry, and alpha pipeline; `load_sr_model` refuses ONNX bytes with an actionable message instead of a pickle error ("invalid load key, '\x08'"); frame-stacked video ONNX inputs (e.g. TSCUNet's 15-channel = 5-frame models) are rejected with an explicit explanation; and `--model_url` cache entries written with a wrong extension are renamed to the content-derived one on reuse. Verified by `test_onnx_path.py` (synthetic export) and an end-to-end CLI run of a real 2x image ONNX export (`--dfl` -> download -> ONNXRuntime -> output).
+
 ### 17.4 User-Configurable Inference Workflow
 
 Expose the following controls with safe defaults and explanatory labels:
@@ -862,6 +864,7 @@ Include troubleshooting for:
 - Missing packages or incompatible runtime versions.
 - Unsupported architecture or checkpoint format.
 - Invalid/corrupted checkpoint downloads.
+- Release-asset 404s: a wrong tag or asset name (hyphens vs underscores differ per release) surfaces as a clear ModelURLError with the release page link, not a raw urllib traceback.
 - GPU unavailable or optional backend not installed.
 - CUDA/accelerator OOM and tile-size adjustment.
 - Host RAM exhaustion or runtime disconnection.
