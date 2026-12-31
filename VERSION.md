@@ -9,6 +9,29 @@ attribution specifics.
 
 ---
 
+## V1.3.24
+
+**Added**
+- Native video engine V0/V1 baseline (`realesrgan/video_engine.py`, ROADMAP
+  15.11): cv2 decode -> framewise image SR -> encode streamed on in-memory
+  frames - bounded in-flight window, no per-frame image files, fps preserved,
+  written-vs-read frame-count validation, and completed/partial/failed
+  statuses with clean writer release on Ctrl+C. Honest gaps documented
+  in-module: CFR-only (no timestamp side channel for VFR yet), container
+  side data (audio/subtitles/rotation) dropped, no temporal consistency
+  (V4+). `test_video_engine.py` covers an mp4v end-to-end run through the
+  ONNX path, ffmpeg-generated h264 decode breadth, the no-codec failure
+  path, an injected mid-stream interrupt, and a mid-stream model failure.
+- `--run_manifest PATH` in `inference_realesrgan.py` (ROADMAP 16.5): a JSON
+  run record written atomically after the batch - run-level reconciliation
+  counts plus one record per input (status, classified reason, output path
+  and dimensions, per-image seconds, EXIF flag); failures classified per
+  16.4 (CUDA OOM / runtime error / not readable / save-validation failure).
+  `test_run_manifest.py` drives the real CLI end-to-end. ROADMAP 15.11 and
+  16.5 carry matching implementation-status notes.
+
+---
+
 ## V1.3.23
 
 **Added**

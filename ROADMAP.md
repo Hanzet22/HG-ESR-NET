@@ -673,6 +673,8 @@ The following papers and project pages are starting points for implementation re
 
 Phases may overlap in research, but production integration must respect the acceptance gates. A paper, checkpoint, successful import, or single benchmark run is not sufficient evidence of production readiness.
 
+Implementation status (Hanzet22-patch-3): the V0/V1 slice is implemented and tested by `realesrgan/video_engine.py` - a cv2-scoped sequential decode → framewise ImageSR → encode stream on in-memory frames (bounded in-flight window, no per-frame image files, fps preserved, written-vs-read frame-count validation, completed/partial/failed statuses with clean writer release on interruption). Explicitly NOT satisfied yet: the timestamp/time-base side channel for VFR sources (the baseline is CFR-only and invents constant timing for VFR input), container side-data preservation (audio/subtitles/rotation/color metadata), A/V sync, and any temporal-consistency work (V4+). The module docstring carries the full honest-gap list; do not cite this module as "supports video" beyond those bounds (§15.12 rule 12).
+
 ### 15.12 Integration Rules and Non-Goals
 
 1. Keep the existing image SR path working as a compatibility baseline while the native video pipeline matures.
@@ -758,6 +760,8 @@ A completed inference must produce verifiable output, not merely a file with the
 - Mark interrupted runs and partial result sets explicitly. Resume only from validated outputs and safe processing boundaries.
 - Prevent accidental overwrites unless the user selected an overwrite policy. Keep temporary artifacts distinguishable from completed outputs and clean them only when it is safe.
 - Report both successful output count and unresolved input count so a partially completed batch cannot be mistaken for a complete run.
+
+Implementation status (Hanzet22-patch-3): `--run_manifest` in `inference_realesrgan.py` writes the per-input processing record (status, classified reason, output path and dimensions, per-image seconds, EXIF flag) plus run-level reconciliation counts, atomically via `io_safe.write_json_atomic`. Failures are classified per §16.4 (`CUDA OOM` vs `runtime error` vs `not readable as an image` vs save-validation failure). The Colab batch runner (`scripts/colab_batch_runner.py`) maintains the batch-granularity records.
 
 ### 16.6 Inference Mode and Execution Semantics
 
