@@ -9,6 +9,51 @@ attribution specifics.
 
 ---
 
+## V1.3.23
+
+**Added**
+- ONNXRuntime inference path: checkpoints are detected by content (magic
+  bytes), never by file name - a real `.onnx` file arriving under a `.pth`
+  name no longer crashes `torch.load` with `invalid load key, '\x08'`.
+  `RealESRGANer` routes `.onnx` models through an ONNXRuntime adapter that
+  keeps the existing tiling, OOM retry and alpha handling; scale is inferred
+  from the graph (or a probe run); frame-stacked video ONNX models (e.g.
+  TSCUNet 15-ch = 5 stacked frames) are rejected with clear guidance;
+  `--model_info` inspects ONNX sessions (needs the optional `onnxruntime`
+  package).
+- Transactional output writing (`realesrgan/io_safe.py`): every output and
+  comparison image is written to a temp file, re-open-validated (decodes,
+  geometry) and published with an atomic replace - a failed save never
+  leaves a partial file under the final name.
+- Workload preflight and stage telemetry (`realesrgan/telemetry.py`): an
+  advisory `[preflight]` estimate per run (canvas and per-tile memory,
+  warning above the 1 GiB CPU threshold) plus a final `[timing]` roll-up
+  (load / infer / save wall-clock).
+- New docs, tests and artifacts: `docs/VERIFIED-MODEL-URLS.md` (15-model
+  verified URL manifest for batch `--dfl` runs; the one frame-stacked video
+  model is documented as excluded), the `notebooks/HG-ESR-NET-Full-Demo.ipynb`
+  Colab demo (all inference runs through the repo CLI), `test_onnx_path.py` /
+  `test_io_safe.py` / `test_telemetry.py` / `tests/test_formats.py` (19-test
+  pytest suite) / `test_onnx_fp16.py` (fp16 ONNX end-to-end: the probe picks
+  the session's float16 dtype, the adapter serves fp32 and fp16 callers, and
+  `half=True` is correctly ignored on the ONNX path; the ONNX smoke step
+  joined the CI matrix), README + FAQ documentation of the ONNX path, and
+  ROADMAP 17.3 / 17.7 status notes.
+
+**Changed**
+- `--model_url` / `--dfl` hardening: cache extensions are sniffed from the
+  file's magic bytes, stale cache entries written under a wrong name are
+  renamed on reuse, `.part` partial downloads are never served, and an HTTP
+  404 fails with a `ModelURLError` carrying the release page link.
+
+**Verified**
+- The ONNX path end-to-end against a real 2x image ONNX export through the
+  CLI (`--dfl` -> download -> ONNXRuntime -> saved output), plus
+  `test_onnx_path.py` (synthetic export, format detection, video-model
+  rejection).
+
+---
+
 ## V1.3.22
 
 **Added**
