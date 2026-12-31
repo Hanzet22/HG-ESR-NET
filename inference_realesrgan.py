@@ -434,13 +434,33 @@ def main():
         return
 
     if args.model_info is not None:
-        from realesrgan.universal_loader import load_sr_model
+        from realesrgan.universal_loader import detect_checkpoint_format, load_sr_model
 
         source = args.model_info
         if source.startswith(('http://', 'https://')):
             from realesrgan.model_url import resolve_model_url
 
             source = resolve_model_url(source, os.path.dirname(os.path.abspath(__file__)))
+        if detect_checkpoint_format(source) == 'onnx':
+            # .onnx files are not torch state_dicts - report the ONNXRuntime
+            # view instead of failing the torch loader with a pickle error.
+            from realesrgan.universal_loader import load_onnx_model
+            try:
+                session, meta = load_onnx_model(source)
+            except ImportError as e:
+                print('onnxruntime is not installed - ONNX models cannot be inspected or run. '
+                      'Install it with: pip install onnxruntime (CPU) or onnxruntime-gpu (CUDA).')
+                raise SystemExit(1)
+            except ValueError as e:
+                print(f'ONNX model rejected: {e}')
+                raise SystemExit(1)
+            print(f'file: {args.model_info}')
+            print(f'backend: {meta["backend"]}')
+            print('arch: ONNX (graph+weights, not a torch state_dict)')
+            print(f'input: {meta["input_name"]} shape={meta["input_shape"]}')
+            print(f'scale: {meta["scale"] if meta["scale"] else "unknown (pass --scale at inference)"}')
+            print(f'providers: {", ".join(meta["providers"])}')
+            return
         model, meta = load_sr_model(
             source, args.arch, device='cpu', use_extra_arches=False if args.no_extra_arches else None)
         n_params = sum(p.numel() for p in model.parameters())
