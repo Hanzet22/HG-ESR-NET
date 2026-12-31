@@ -65,8 +65,13 @@ instead of inventing constant timing, stream-copies the audio track
 (packet-level; re-encodes to aac with a logged warning when the muxer does
 not list the codec), and re-writes the display-matrix rotation plus color
 primaries/transfer/matrix/range. `probe_media()` inventories container and
-stream metadata read-only. **Not wired into the CLI yet** - library API
-only; the `--video` path above stays the cv2 CFR engine. PyAV itself is
+stream metadata read-only. **Wired into the CLI via `--av_transport`
+{cv2,av,auto}`** (default `cv2` keeps the CFR baseline above; `av` runs
+this transport and requires `pip install av`; `auto` picks PyAV when
+importable). `--vfi` and `--video_mode pipelined` still run on the cv2
+transport - combining them with `av` logs an honest warning and records
+the transport actually used. Manifest records carry `transport`,
+`vfr_preserved` and `audio_copied`. PyAV itself is
 optional (`pip install av`); the module imports and the cv2 engine work
 without it.
 
@@ -123,8 +128,8 @@ cancellation - with frame reconciliation so recovery never silently
 reorders, loses, or duplicates), the §15.3 timestamp side channel (PyAV
 transport), the §15.8 validator layer, and the §15.9 scoped benchmark.
 
-Open - do not treat as done: CLI `--av-transport` wiring (the transport is
-library-only), subtitle/frame-side-data/chapter preservation and >8-bit
-sources, neural-VFI interpolation quality (RIFE/FILM/AMT behind the
+Open - do not treat as done: subtitle/frame-side-data/chapter preservation
+and >8-bit sources (even via `--av_transport av`), neural-VFI interpolation
+quality (RIFE/FILM/AMT behind the
 `InterpolationEngine` interface are future work), temporal consistency
 (V4+), and STRE (V5).

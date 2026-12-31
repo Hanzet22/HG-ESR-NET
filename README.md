@@ -263,10 +263,10 @@ python inference_realesrgan.py -i clip.mp4 --model_path weights/model.pth -o res
 Honest limitation: the CLI path is a constant-frame-rate baseline via cv2 -
 audio, subtitles, and container metadata are dropped, and framewise
 enhancement provides no temporal consistency (expect flicker on fine
-detail). A PyAV transport preserving PTS/VFR timing, audio, and rotation
-exists as a library API (`realesrgan/video_av_transport.py`), not yet wired
-into this CLI. Commands, validation checks, and benchmarks:
-[docs/VIDEO-ENGINE.md](docs/VIDEO-ENGINE.md).
+detail). To preserve PTS/VFR timing, stream-copy audio, and carry rotation
+instead, add `--av_transport av` (requires `pip install av`; see
+[docs/VIDEO-ENGINE.md](docs/VIDEO-ENGINE.md) for the full honest-gap list,
+validation checks, and benchmarks).
 
 ---
 

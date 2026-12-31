@@ -376,6 +376,31 @@ def _process_video_with_vfi(upsampler, input_path, output_path, outscale=None,
     return result
 
 
+def _resolve_video_transport(av_transport, logger):
+    """Pick the video transport for --video jobs (ROADMAP 15.3).
+
+    'cv2' is the default CFR baseline. 'av' requires the PyAV package and
+    preserves per-frame PTS (VFR sources keep their timing), stream-copies
+    audio and carries rotation; it still drops subtitles and decodes 10/12-bit
+    sources to 8-bit. 'auto' picks av when PyAV is importable, else cv2 with an
+    info line. Returns 'av' or 'cv2'; raises ValueError when 'av' is requested
+    but PyAV is missing.
+    """
+    if av_transport == 'cv2':
+        return 'cv2'
+    import importlib.util
+
+    if importlib.util.find_spec('av') is None:
+        if av_transport == 'av':
+            raise ValueError('--av_transport av requires the PyAV package, which is not '
+                             'installed. Install it with: pip install av (PyAV bundles its '
+                             'own ffmpeg libraries).')
+        logger.info('video transport: cv2 baseline (--av_transport auto: PyAV not installed)')
+        return 'cv2'
+    logger.info('video transport: PyAV (per-frame PTS, VFR preservation, audio stream copy)')
+    return 'av'
+
+
 def _run_video_jobs(upsampler, args, paths, records, timer, logger):
     """Run every discovered input through the native video engine (--video).
 
@@ -384,7 +409,8 @@ def _run_video_jobs(upsampler, args, paths, records, timer, logger):
     decode (images - the image loop owns them) and files cv2.VideoCapture
     cannot open (not videos). Each job appends ONE record to `records`
     ({input, status, reason, output, frames_read, frames_written, seconds,
-    mode, vfi_factor, validation}); 'partial' is the engine's own status and
+    mode, transport, vfi_factor, vfr_preserved, audio_copied, validation});
+    'partial' is the engine's own status and
     is NOT a skip. Returns {'completed', 'partial', 'failed',
     'validated-with-errors'} counts - main() adds 'failed' to the shared
     n_failed counter, the rest surface only in the Videos summary line.
@@ -392,6 +418,15 @@ def _run_video_jobs(upsampler, args, paths, records, timer, logger):
     from realesrgan.video_engine import SUPPORTED_CONTAINERS, process_video, process_video_pipelined
 
     counts = {'completed': 0, 'partial': 0, 'failed': 0, 'validated-with-errors': 0}
+    transport = _resolve_video_transport(args.av_transport, logger)
+    if transport == 'av':
+        from realesrgan.video_av_transport import process_video_av
+        if args.vfi is not None:
+            logger.warning('--vfi runs on the cv2 decode loop - with --vfi the PyAV transport is '
+                           'not available; running the cv2 transport (records name the transport used).')
+        if args.video_mode == 'pipelined':
+            logger.warning('--video_mode pipelined applies to the cv2 transport only - the PyAV '
+                           'transport runs its own sequential pipeline; records name the transport used.')
     if args.video_mode == 'pipelined' and args.vfi is not None:
         # the VFI stream loop runs on the sequential engine (it owns the
         # decode loop); do not silently run a different mode than requested
@@ -438,11 +473,15 @@ def _run_video_jobs(upsampler, args, paths, records, timer, logger):
         record = {
             'input': path, 'status': None, 'reason': None, 'output': None,
             'frames_read': None, 'frames_written': None, 'seconds': None,
-            'mode': 'sequential', 'vfi_factor': args.vfi, 'validation': [],
+            'mode': 'sequential', 'transport': transport, 'vfi_factor': args.vfi,
+            'vfr_preserved': None, 'audio_copied': None, 'validation': [],
         }
         try:
             with timer.stage('infer'):
-                if args.vfi is not None:
+                if transport == 'av' and args.vfi is None:
+                    result = process_video_av(upsampler, path, out_path,
+                                              outscale=args.outscale)
+                elif args.vfi is not None:
                     result = _process_video_with_vfi(upsampler, path, out_path,
                                                      outscale=args.outscale,
                                                      vfi_factor=args.vfi)
@@ -466,7 +505,9 @@ def _run_video_jobs(upsampler, args, paths, records, timer, logger):
             frames_read=result['frames_read'],
             frames_written=result['frames_written'],
             seconds=result['elapsed'],
-            mode=result.get('mode', 'sequential'))
+            mode=result.get('mode', 'sequential'),
+            vfr_preserved=result.get('vfr_preserved'),
+            audio_copied=result.get('audio_copied'))
         if args.check_output and record['frames_written']:
             from realesrgan.video_validation import validate_video
 
@@ -694,6 +735,17 @@ def main():
               'threads over bounded UMRS channels (adaptive in-flight window, memory ledger, '
               'OOM shrink-and-retry, cooperative cancellation) with pixel-identical output; '
               'pipelined does not support --vfi yet. Default: sequential.'))
+    parser.add_argument(
+        '--av_transport',
+        type=str,
+        default='cv2',
+        choices=['cv2', 'av', 'auto'],
+        help=('Video transport for --video. cv2 (default): the CFR baseline - audio, '
+              'subtitles and container metadata are dropped and VFR sources are re-timed '
+              'at the average fps. av: the PyAV transport - per-frame PTS preserved '
+              '(VFR sources keep their timing), audio stream-copied, rotation carried; '
+              'requires pip install av. auto: av when PyAV is importable, else cv2. '
+              '--vfi still runs on the cv2 decode loop.'))
     parser.add_argument(
         '--vfi',
         type=int,

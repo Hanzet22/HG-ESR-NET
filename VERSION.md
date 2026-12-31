@@ -9,6 +9,28 @@ attribution specifics.
 
 ---
 
+## V1.3.27
+
+**Added** - the PyAV transport is wired into the CLI (ROADMAP 15.3):
+- `--av_transport {cv2,av,auto}` for --video. `av` preserves per-frame PTS
+  (VFR sources keep their timing - the mux no longer invents constant
+  timing), stream-copies audio and carries rotation; `cv2` stays the
+  default CFR baseline; `auto` picks PyAV when importable. Missing PyAV
+  with `av` explicitly requested fails fast with the install command;
+  `--vfi` and `--video_mode pipelined` still run on the cv2 transport with
+  honest warnings, and records always name the transport actually used.
+- Video manifest records gain `transport`, `vfr_preserved` and
+  `audio_copied`.
+- test_video_cli_av.py: audio stream-copied through the real CLI, auto
+  selection logging, the cv2 baseline's documented video-only output,
+  the --vfi combination fallback, and a genuinely VFR clip proving
+  per-frame PTS preservation end-to-end (12 checks).
+
+**Changed** - docs/VIDEO-ENGINE.md, README, and the ROADMAP 15.11 status
+no longer list CLI transport wiring as an open gap.
+
+---
+
 ## V1.3.26
 
 **Added** - ONNXRuntime hardening:
