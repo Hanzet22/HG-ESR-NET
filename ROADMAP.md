@@ -1090,6 +1090,8 @@ Use representative image sizes, model architectures, dynamic/static shape patter
 | 6. Parallel workload execution | Independent tasks run concurrently within eligible regions | Correct synchronization, bounded memory, and measured scaling |
 | 7. Real-time adaptation | Runtime policy responds to shape, cache, device, and resource state | Reproducible policy decisions, telemetry, and safe fallback under changing workloads |
 | 8. Production qualification | Hardware/backend matrix and regression suite | Cold/warm benchmarks, quality parity, memory limits, failure recovery, and documented limitations |
+| 9. Multi-device orchestration | One graph's regions scheduled across eligible devices (CPU and accelerators) with device-neutral handoff | Measured cross-device dispatch, parity vs single-device, explicit unsupported-device fallback, and per-tile device telemetry |
+| 10. Stable public execution API | Versioned public API surface for the execution engine with documented compatibility guarantees | Frozen public symbol set with tests, documented usage, deprecation policy, and release-hardening evidence |
 
 A phase is not complete because the code compiles or a single benchmark is faster. Each gate requires correctness, compatibility, resource-safety, and reproducible evidence.
 
