@@ -30,7 +30,7 @@ distinguishable, fp16 AOT artifacts are verified-converted with recorded
 reasons, and converted execution is never presented as native.
 """
 from .analysis import build_graph_contract, infer_supported_paths
-from .artifacts import ArtifactKey, ArtifactRecord, ArtifactRegistry, sha256_of_file
+from .artifacts import ArtifactKey, ArtifactRecord, ArtifactRegistry, report_artifact_cache, sha256_of_file
 from .contracts import (POLICY_VERSION, DependencyEdge, ExecutionDecision, ExecutionErrorKind, ExecutionPath,
                         GraphContract, RegionSpec, ShapeDynamism, TensorSpec)
 from .coordinator import CooperativeExecutor, PythonTaskQueue, RustBridge, build_coordinator
@@ -70,6 +70,7 @@ __all__ = [
     'convert_aot_fp16',
     'infer_supported_paths',
     'probe_devices',
+    'report_artifact_cache',
     'resolve_execution_precision',
     'prepare_jit_region',
     'sha256_of_file',

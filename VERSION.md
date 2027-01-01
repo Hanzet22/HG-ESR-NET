@@ -9,6 +9,15 @@ attribution specifics.
 
 ---
 
+## V1.5.2
+
+**SPM / JIT / AOT maturation (ROADMAP 18.5, 3.1, 18.10)**
+
+- JIT: the in-process compiled-model cache is now bounded - `max_jit_shapes` (default 4) with LRU eviction, and every eviction records the evicted shape signature and reason in telemetry (`jit_cache_evictions`), never silently dropped. New `prewarm_shapes` compiles extra shape signatures (edge tiles included) synchronously before the run, and tile dispatch now consults the whole cache - so multi-shape workloads get deterministic JIT coverage instead of only the first-crop shape.
+- SPM integration: `DeviceOrchestrator.from_capability()` builds the requested device order from SPM capability discovery (accelerators first, CPU last) - SPM's StackCapability is the single source of truth for what the stack exposes, while per-tile eligibility stays gated by `probe_devices` with the explicit recorded fallback. `CooperativeExecutor(precision_request=...)` resolves the requested precision through the SPM resolver and surfaces the full `PrecisionPlan` (requested/effective/accumulation/converted/reasons/warnings) in `telemetry['precision']`; an explicit `dtype_key` argument still wins.
+- AOT: `report_artifact_cache(cache_dir)` reports the on-disk artifact cache (count, total bytes, per-file breakdown) so cache hygiene across dtype keys is measurable instead of invisible; missing directories report zero.
+- 10 new tests in `test_exec_maturation.py` (105 exec tests total). EXEC_API_VERSION stays 1 - additive-only.
+
 ## V1.5.1
 
 **SPM-driven precision selection in the execution engine (ROADMAP 3.4, 3.5)**

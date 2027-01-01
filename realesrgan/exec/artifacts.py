@@ -161,3 +161,27 @@ class ArtifactRegistry:
 
     def __len__(self):
         return len(self._records)
+
+
+def report_artifact_cache(cache_dir):
+    """Report the on-disk AOT artifact cache for observability (V1.5.2).
+
+    Returns the artifact count, total bytes, and a per-file breakdown so
+    cache hygiene (growth, duplicates across dtype keys, quarantine orphans)
+    is measurable instead of invisible. Missing directories report zero
+    rather than raising.
+    """
+    path = Path(cache_dir)
+    files = []
+    total_bytes = 0
+    if path.exists():
+        for artifact in sorted(path.glob('*.onnx')):
+            size = artifact.stat().st_size
+            total_bytes += size
+            files.append({'file': artifact.name, 'bytes': size})
+    return {
+        'cache_dir': str(path),
+        'artifacts': len(files),
+        'total_bytes': total_bytes,
+        'files': files,
+    }

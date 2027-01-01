@@ -20,6 +20,7 @@ import os
 import threading
 import time
 import torch
+from collections import OrderedDict
 from pathlib import Path
 from queue import Full, Queue
 
@@ -262,7 +263,10 @@ class CooperativeExecutor:
                  bounded_memory=False,
                  policy=None,
                  monitor=None,
-                 orchestrator=None):
+                 orchestrator=None,
+                 precision_request=None,
+                 max_jit_shapes=4,
+                 prewarm_shapes=None):
         self.model = model
         self.registry = registry
         self.cache_dir = cache_dir
@@ -279,9 +283,57 @@ class CooperativeExecutor:
         self.policy = policy
         self.monitor = monitor or PressureMonitor()
         self.orchestrator = orchestrator or DeviceOrchestrator(requested=['cpu'])
+        self.precision_request = precision_request
+        self.max_jit_shapes = max(1, int(max_jit_shapes))
+        self.prewarm_shapes = list(prewarm_shapes) if prewarm_shapes else []
         self._aot_session = None
         self._aot_key = None
-        self._jit_models = {}
+        self._jit_models = OrderedDict()
+
+    def _jit_cache_put(self, shape_signature, compiled, telemetry):
+        """Insert into the in-process JIT cache with LRU eviction (V1.5.2).
+
+        The cache is bounded by ``max_jit_shapes`` so long sessions cannot
+        grow without limit; the evicted shape signature is recorded in
+        telemetry, never silently dropped.
+        """
+        if shape_signature in self._jit_models:
+            self._jit_models.move_to_end(shape_signature)
+            self._jit_models[shape_signature] = compiled
+            return
+        if len(self._jit_models) >= self.max_jit_shapes:
+            evicted, _ = self._jit_models.popitem(last=False)
+            telemetry.setdefault('jit_cache_evictions', []).append({
+                'evicted_shape':
+                list(evicted),
+                'reason':
+                f'jit cache at bound max_jit_shapes={self.max_jit_shapes}; '
+                'least-recently-used signature evicted',
+            })
+        self._jit_models[shape_signature] = compiled
+
+    def _prewarm_extra_shapes(self, telemetry, dtype_key, device_class):
+        """Compile the caller-requested extra shape signatures synchronously (V1.5.2).
+
+        Each entry is an example tensor; compiled signatures join the same
+        bounded LRU cache so mixed dispatch stays deterministic when tiles
+        have more than one shape (edge tiles included).
+        """
+        for index, example in enumerate(self.prewarm_shapes):
+            shape_signature = tuple(example.shape)
+            if shape_signature in self._jit_models:
+                continue
+            compiled, _, decision, _ = prepare_jit_region(
+                self.model,
+                example,
+                self.graph_id,
+                self.arch_name,
+                self.registry,
+                dtype_key=dtype_key,
+                device_class=device_class)
+            telemetry['decisions'].append(decision)
+            if compiled is not None:
+                self._jit_cache_put(shape_signature, compiled, telemetry)
 
     def _crops(self, tensor):
         """Yield ``(top, left, crop)`` for every exact tile of the image."""
@@ -380,7 +432,7 @@ class CooperativeExecutor:
                 reason='jit artifact ready and shape signature matched')
         return output, error_kind, drift, time.perf_counter() - started, decision
 
-    def run(self, tensor, dtype_key='fp32', device_class='cpu'):
+    def run(self, tensor, dtype_key=None, device_class='cpu'):
         """Execute the whole image cooperatively; returns ``(output, telemetry)``.
 
         The output is stitched from per-tile results; each tile runs on the
@@ -394,6 +446,14 @@ class CooperativeExecutor:
         if tensor.dim() == 3:
             tensor = tensor.unsqueeze(0)
         crops = list(self._crops(tensor))
+        precision_plan = None
+        if dtype_key is None:
+            dtype_key = 'fp32'
+            if self.precision_request is not None:
+                from .precision import resolve_execution_precision
+
+                precision_plan = resolve_execution_precision(self.precision_request, device_kind=device_class)
+                dtype_key = precision_plan.aot_dtype_key
         self.orchestrator.reset()
         device_plan = [self.orchestrator.assign(index) for index in range(len(crops))]
         if self.policy is not None:
@@ -426,6 +486,8 @@ class CooperativeExecutor:
         finally:
             coordinator.free()
         telemetry.update(self.orchestrator.telemetry())
+        if precision_plan is not None:
+            telemetry['precision'] = precision_plan.to_dict()
         if self.policy is not None:
             self.monitor.observe(telemetry)
         return output, telemetry
@@ -502,8 +564,9 @@ class CooperativeExecutor:
             if compiled is not None:
                 jit_context['model'] = compiled
                 jit_context['shape'] = tuple(first_crop.shape)
-                self._jit_models[shape_signature] = compiled
+                self._jit_cache_put(shape_signature, compiled, telemetry)
             jit_context['event'].set()
+            self._prewarm_extra_shapes(telemetry, dtype_key, device_class)
             return jit_context, None
         warm_thread = warm_jit_async(
             self.model,
@@ -608,15 +671,18 @@ class CooperativeExecutor:
                     match = next(item for item in task_ids if item[0] == task_id)
                     _, tile_index, top, left, crop = match
                     assignment = device_plan[tile_index] if device_plan is not None else None
-                    use_jit = (
-                        assignment is not None and assignment.device == 'cpu' and jit_context['model'] is not None
-                        and jit_context['event'].is_set() and tuple(crop.shape) == jit_context['shape'])
+                    jit_model = None
+                    if assignment is not None and assignment.device == 'cpu' and jit_context['event'].is_set():
+                        shape_key = tuple(crop.shape)
+                        if shape_key == jit_context['shape'] and jit_context['model'] is not None:
+                            jit_model = jit_context['model']
+                        elif shape_key in self._jit_models:
+                            jit_model = self._jit_models[shape_key]
                     if assignment is not None and assignment.device != 'cpu':
                         output, error_kind, drift, latency, tile_decision = self._run_device_tile(assignment, crop)
                         tile_path = 'device' if error_kind is None else 'eager'
-                    elif use_jit:
-                        output, error_kind, drift, latency, tile_decision = self._run_jit_tile(
-                            jit_context['model'], crop)
+                    elif jit_model is not None:
+                        output, error_kind, drift, latency, tile_decision = self._run_jit_tile(jit_model, crop)
                         tile_path = 'jit' if error_kind is None else 'eager'
                     else:
                         output, error_kind, drift, latency = self._run_tile(session, crop)
@@ -682,7 +748,7 @@ class CooperativeExecutor:
             warm_thread.join(timeout=120.0)
             compiled = telemetry.get('jit_warmup', {}).get('compiled')
             if compiled is not None:
-                self._jit_models[tuple(crops[0][2].shape)] = compiled
+                self._jit_cache_put(tuple(crops[0][2].shape), compiled, telemetry)
         run_finished = time.perf_counter()
         slot = telemetry.get('jit_warmup', {})
         warm_started = slot.get('started_at')

@@ -42,6 +42,7 @@ FROZEN_SYMBOLS = [
     'prepare_jit_region',
     'probe_devices',
     'resolve_execution_precision',
+    'report_artifact_cache',
     'sha256_of_file',
     'warm_jit_async',
 ]

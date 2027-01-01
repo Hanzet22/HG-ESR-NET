@@ -79,6 +79,22 @@ class DeviceOrchestrator:
         self.assignments = []
         self.fallbacks = []
 
+    @classmethod
+    def from_capability(cls, capability=None):
+        """Build the requested device order from SPM capability discovery (V1.5.2).
+
+        SPM's ``StackCapability`` is the single source of truth for what the
+        installed stack exposes; actual per-tile eligibility is still gated
+        by ``probe_devices`` so a capability entry without a real runtime
+        degrades to the explicit recorded CPU fallback.
+        """
+        if capability is None:
+            from ..spm.capability import discover
+
+            capability = discover()
+        accelerators = [dev.kind for dev in capability.devices if dev.kind != 'cpu']
+        return cls(requested=accelerators + ['cpu'])
+
     def assign(self, tile_index):
         """Assign one tile index to a device, recording the handoff reason."""
         if tile_index < len(self.requested) and self.requested[tile_index] not in self.available:

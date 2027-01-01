@@ -9,7 +9,7 @@ not exported here is internal and may change without notice.
 from __future__ import annotations
 
 from .analysis import build_graph_contract, infer_supported_paths
-from .artifacts import ArtifactKey, ArtifactRecord, ArtifactRegistry, sha256_of_file
+from .artifacts import ArtifactKey, ArtifactRecord, ArtifactRegistry, report_artifact_cache, sha256_of_file
 from .contracts import (POLICY_VERSION, DependencyEdge, ExecutionDecision, ExecutionErrorKind, ExecutionPath,
                         GraphContract, RegionSpec, ShapeDynamism, TensorSpec)
 from .coordinator import CooperativeExecutor, PythonTaskQueue, RustBridge, build_coordinator
@@ -61,6 +61,7 @@ __all__ = [
     'prepare_aot_region',
     'prepare_jit_region',
     'probe_devices',
+    'report_artifact_cache',
     'resolve_execution_precision',
     'sha256_of_file',
     'warm_jit_async',
