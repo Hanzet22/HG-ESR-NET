@@ -1,10 +1,11 @@
 """
 JAX Math Processing Engine - the first tested slice of ROADMAP section 8.1.
 
-Scope here: the section 8.1.1 interpolation/reconstruction filter family and
-the section 8.1.2 spatial-gradient operators, behind an explicit registry
-(section 8.1.4's algorithm-registry requirement: definition, parameters,
-support radius, boundary behavior per algorithm).
+Scope here: the section 8.1.1 interpolation/reconstruction filter family, the
+section 8.1.2 spatial-gradient operators, and the section 8.1.3
+filtering/morphology family, behind explicit registries (section 8.1.4's
+algorithm-registry requirement: definition, parameters, support radius,
+boundary behavior per algorithm).
 
 Execution backends (section 8.1.5 "Individual algorithms may use native JAX
 kernels, compatible library implementations, backend-specific kernels, or
@@ -21,6 +22,12 @@ validated fallback paths"):
     hardware-tested library operators; Prewitt is a filter2D composition).
     Section 8.1.2 semantics: operators provide MEASUREMENTS (masks, maps) -
     they do not recover missing high-frequency detail.
+  - ``morphology()`` / ``denoise()`` / ``unsharp()`` - cv2-backed section
+    8.1.3 mask/shape and enhancement operations behind the ``FILTER_OPS``
+    registry (erosion/dilation/opening/closing on elliptical elements,
+    Non-Local Means, unsharp masking). They reshape or amplify structure
+    that is already in the image - none recovers missing high-frequency
+    detail. BM3D is deliberately NOT implemented (see denoise()).
 
 Honest scope (section 8.1 preamble): inclusion in this registry does not
 claim equal speed to optimized library paths on every device, and section
@@ -344,3 +351,271 @@ def gradient_operators(img, kind='sobel'):
     magnitude = cv2.magnitude(gx, gy)
     orientation = np.mod(np.arctan2(gy, gx), 2.0 * np.pi)
     return magnitude, orientation, gx, gy
+
+
+# --- section 8.1.3 image filtering and morphology --------------------------
+#
+# Implements three of the five section 8.1.3 bullets:
+#   - "Morphological operations: erosion, dilation, opening, and closing"
+#   - "Denoising methods" (Non-Local Means, treated as its own validated
+#     algorithm per the section's closing warning)
+#   - "Sharpening and unsharp-mask-style operations"
+# Honest gap for a later slice: "Edge-aware fusion and mask-guided blending"
+# - registering mask producers does not make a fuser; "Gaussian smoothing
+# and scale-space" is covered here only as the blur stage inside unsharp().
+#
+# All three entry points are cv2-backed (section 8.1.5's compatible-library
+# path, same reasoning as the 8.1.2 operators) and operate on structure that
+# is ALREADY in the image: they reshape masks, remove noise, or amplify
+# existing edges. None of them recovers missing high-frequency detail, so
+# none is a super-resolution stage. FILTER_OPS is the section 8.1.4-style
+# registry for this family; it reuses FilterSpec with kernel=None because
+# these are neighborhood OPERATIONS executed by cv2, not resampling weight
+# functions - support is each operation's default neighborhood radius (not
+# a resampling support) and interpolating is meaningless here -> False.
+
+_MORPH_OPS = ('erode', 'dilate', 'open', 'close')
+_MORPH_CV = {'erode': cv2.MORPH_ERODE, 'dilate': cv2.MORPH_DILATE,
+             'open': cv2.MORPH_OPEN, 'close': cv2.MORPH_CLOSE}
+_MORPH_CV_NATIVE = (np.uint8, np.uint16, np.int16, np.float32, np.float64)
+
+
+def morphology(img, operation, kernel_size=3, iterations=1):
+    """Erode / dilate / open / close under an elliptical element (the
+    section 8.1.3 morphological-operations bullet).
+
+    Section 8.1.3 semantics: these are MASK/SHAPE operations - they reshape
+    regions that already exist and are meaningful for binary masks and mask
+    cleanup, not for recovering image detail. cv2-backed per section 8.1.5
+    (OpenCV's morphology is the hardware-tested library path; the element is
+    cv2.getStructuringElement(MORPH_ELLIPSE)).
+
+    operation - one of:
+        'erode'  - local minimum: white (high-value) regions shrink by the
+            element radius per iteration (a 16x16 white square goes
+            256 -> 196 -> 144 white pixels at iterations 1/2 under the
+            default 3x3 element - asserted in test_jax_math_filters.py).
+        'dilate' - local maximum: white regions grow by the same radius
+            (256 -> 320 -> 388 white pixels, monotone asserted).
+        'open'   - erode then dilate: structures smaller than the element
+            are removed and what survives is restored to shape. The default
+            3x3 MORPH_ELLIPSE is the plus-shaped element
+            [[0,1,0],[1,1,1],[0,1,0]], so a 1-px speck vanishes while a
+            16x16 square survives at 252/256 px (only its 4 corners yield
+            to the plus shape) - both asserted.
+        'close'  - dilate then erode: holes/gaps smaller than the element
+            are filled (a 1-px hole in the square disappears and the square
+            comes back at its full 256 px - asserted).
+
+    kernel_size: odd positive size of the elliptical structuring element.
+        Even sizes are rejected: an ellipse needs a center pixel, and an
+        anchor-less even window shifts every operation by half a pixel.
+    iterations: applied to the operation itself (for 'open'/'close' OpenCV
+        applies it to both of their phases); the effect is monotone in
+        iterations (white-pixel counts strictly shrink/grow - asserted).
+
+    dtypes: uint8/uint16/int16/float32/float64 go straight to cv2 (its
+        supported set); bool is read as 0/1 uint8; anything else is computed
+        in float32 and cast back with resize's round-half-even + clip rule.
+        Shape and dtype are always preserved; on multi-channel input cv2
+        applies the element per channel independently (verified equal to the
+        2-D result).
+
+    Boundary behavior: OpenCV's morphology default - the constant border is
+    +inf for erosion and -inf for dilation, so the image frame never
+    manufactures or erases structure at the edges.
+    """
+    if operation not in _MORPH_OPS:
+        raise ValueError(f'unknown morphology operation {operation!r} - expected one '
+                         f'of {list(_MORPH_OPS)}')
+    k = int(kernel_size)
+    if k < 1 or k % 2 == 0:
+        raise ValueError(f'kernel_size must be a positive odd integer (the elliptical '
+                         f'element needs a center pixel), got {kernel_size!r}')
+    it = int(iterations)
+    if it < 1:
+        raise ValueError(f'iterations must be >= 1, got {iterations!r}')
+    orig = np.asarray(img)
+    if orig.ndim not in (2, 3):
+        raise ValueError(f'expected a 2-D or 3-D image, got shape {orig.shape}')
+    work = orig.astype(np.uint8) if orig.dtype == np.bool_ else orig
+    kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k, k))
+    if work.dtype in _MORPH_CV_NATIVE:
+        out = cv2.morphologyEx(work, _MORPH_CV[operation], kernel, iterations=it)
+        return out.astype(orig.dtype, copy=False)
+    out = cv2.morphologyEx(work.astype(np.float32), _MORPH_CV[operation], kernel,
+                           iterations=it)
+    return _cast_back(out, orig.dtype)
+
+
+def denoise(img, method='nlm', strength=10):
+    """Non-Local Means denoising (the section 8.1.3 denoising bullet).
+
+    method='nlm' runs cv2.fastNlMeansDenoising (grayscale) /
+    cv2.fastNlMeansDenoisingColored (3-channel, via CIELAB) - the validated
+    compatible-library path per section 8.1.5; cv2's NLM IS the validated
+    library implementation of the Buades et al. algorithm the roadmap names.
+    strength is OpenCV's h: higher removes more noise and more detail (10 is
+    the default; the salted-gradient conformance test uses 30 - tune per
+    noise level).
+
+    HONEST SCOPE (the section 8.1.3 closing warning): "Methods such as
+    Non-Local Means and BM3D must be treated as distinct algorithms. A JAX
+    implementation does not automatically make an algorithm differentiable,
+    efficient, or suitable for every device; each implementation requires
+    its own numerical and performance validation." No JAX NLM is claimed
+    here and none is implied by this entry.
+
+    BM3D is NOT implemented: there is no license-clean BM3D dependency in
+    this repo's dependency set, and the section's distinct-algorithms rule
+    forbids quietly substituting NLM and labelling it BM3D. Requesting
+    method='bm3d' raises instead of pretending.
+
+    Validated in test_jax_math_filters.py: on a clean gradient with 5% salt
+    noise at strength 30, the output is closer to the clean original than
+    the noisy input (PSNR 17.8 dB -> 25.6 dB); float [0,1] inputs are
+    denoised in-range with dtype preserved.
+
+    dtypes: uint8 native (cv2's NLM is an 8-bit path); floats are assumed
+    [0,1] when max <= 1.0, else [0,255], computed in uint8 and rescaled
+    back (output float dtype preserved); other dtypes are rejected rather
+    than silently rescaled. 3-channel input is treated as BGR (the pipeline
+    convention, same as gradient_operators); 2- or 4+-channel input is
+    rejected because the CIELAB conversion behind
+    fastNlMeansDenoisingColored is 3-channel (RGBA must drop alpha first).
+
+    Boundary/window behavior: OpenCV defaults - templateWindowSize=7,
+    searchWindowSize=21 (search window radius 10 = this entry's support).
+    """
+    if method != 'nlm':
+        raise ValueError(f'unknown denoise method {method!r} - registered: [\'nlm\']. '
+                         'BM3D is deliberately NOT implemented (no license-clean '
+                         'dependency; see the docstring) and section 8.1.3 requires '
+                         'NLM and BM3D to be validated as distinct algorithms rather '
+                         'than silently substituted')
+    strength = float(strength)
+    if strength <= 0.0:
+        raise ValueError(f'strength (cv2 h) must be > 0, got {strength!r}')
+    orig = np.asarray(img)
+    if orig.ndim not in (2, 3) or (orig.ndim == 3 and orig.shape[2] != 3):
+        raise ValueError(f'expected a 2-D grayscale or 3-channel BGR image, got shape '
+                         f'{orig.shape} - the CIELAB conversion behind '
+                         f'fastNlMeansDenoisingColored is 3-channel; RGBA must drop '
+                         f'alpha first')
+    if orig.dtype == np.uint8:
+        work = orig
+    elif np.issubdtype(orig.dtype, np.floating):
+        lo_scaled = bool(orig.max() <= 1.0) if orig.size else True
+        work = np.rint(np.clip(orig * (255.0 if lo_scaled else 1.0), 0.0, 255.0)) \
+            .astype(np.uint8)
+    else:
+        raise ValueError(f'cv2 NLM is an 8-bit path: pass uint8, or floats in '
+                         f'[0,1]/[0,255], got dtype {orig.dtype}')
+    if work.ndim == 3:
+        out = cv2.fastNlMeansDenoisingColored(work, None, strength, strength, 7, 21)
+    else:
+        out = cv2.fastNlMeansDenoising(work, None, strength, 7, 21)
+    if orig.dtype == np.uint8:
+        return out
+    return (out.astype(np.float32) / 255.0).astype(orig.dtype)
+
+
+def unsharp(img, amount=1.0, radius=2):
+    """Unsharp-mask sharpening (the section 8.1.3 sharpening/unsharp bullet).
+
+    out = img + amount * (img - gaussian(img, sigma=radius)): subtract a
+    blurred copy and add the difference back, the classic unsharp mask.
+    Like the section 8.1.2 operators, this AMPLIFIES high-frequency content
+    that is already in the image - it does not reconstruct detail lost to
+    downsampling, and at large amounts it manufactures overshoot halos
+    (hence the clamp below).
+
+    amount: clamped into [0, 10]. 0.0 is an exact passthrough (output equals
+        the input bit-for-bit - asserted); negative amounts would blur-erase
+        detail and clamp to 0; values above 10 are pure halo territory and
+        clamp to 10.
+    radius: gaussian sigma in pixels (> 0); cv2.GaussianBlur with an
+        auto-sized odd window (17 taps at the default sigma 2 in float
+        compute -> support radius 8) and OpenCV's default reflect-101
+        boundary. Applied per channel, alpha included if present.
+
+    Validated in test_jax_math_filters.py: after a known radius-2 blur, the
+    max Sobel gradient magnitude grows monotonically across amounts
+    0.5 / 1.0 / 2.0 (383 -> 437 -> 492 -> 607).
+
+    dtypes: computed in float32 (the subtract-add chain would wrap or clip
+    catastrophically in uint8); output cast back to the input dtype with
+    resize's round-half-even + clip rule (integers) or plain cast (floats,
+    unclamped like resize).
+    """
+    orig = np.asarray(img)
+    if orig.ndim not in (2, 3):
+        raise ValueError(f'expected a 2-D or 3-D image, got shape {orig.shape}')
+    amount = float(np.clip(float(amount), 0.0, 10.0))
+    radius = float(radius)
+    if radius <= 0.0:
+        raise ValueError(f'radius (gaussian sigma in pixels) must be > 0, got {radius!r}')
+    work = orig.astype(np.float32)
+    blurred = cv2.GaussianBlur(work, (0, 0), sigmaX=radius, sigmaY=radius,
+                               borderType=cv2.BORDER_REFLECT_101)
+    return _cast_back(work + amount * (work - blurred), orig.dtype)
+
+
+FILTER_OPS = {
+    'nlm': FilterSpec(
+        'nlm', None, 10.0, False,
+        'section 8.1.3 denoising bullet - Non-Local Means via '
+        'cv2.fastNlMeansDenoising[Colored] (search window 21 = support radius '
+        '10), the validated library path per 8.1.5; BM3D is NOT implemented '
+        '(no license-clean dependency) and is not silently substituted - 8.1.3 '
+        'requires NLM and BM3D to be validated as distinct algorithms. '
+        'Evidence: 5% salt on a gradient, strength 30: 17.8 -> 25.6 dB vs clean',
+        {'strength': 'cv2 h, default 10; tune per noise level (test uses 30)',
+         'template_window': 7, 'search_window': 21,
+         'dtype': 'uint8 native; float [0,1]/[0,255] scaled; others rejected'}),
+    'erode': FilterSpec(
+        'erode', None, 1.0, False,
+        'section 8.1.3 morphology bullet - erosion: per-pixel local MIN under '
+        'an elliptical element; a mask/shape operation that shrinks white '
+        'regions and never recovers high-frequency detail (16x16 square: '
+        '256 -> 196 white px at kernel_size=3)',
+        {'kernel_size': 'odd element size, default 3 (support = (kernel_size-1)/2)',
+         'iterations': 'default 1; effect monotone (256 -> 196 -> 144)',
+         'element': 'cv2 MORPH_ELLIPSE (3x3 = plus-shaped)'}),
+    'dilate': FilterSpec(
+        'dilate', None, 1.0, False,
+        'section 8.1.3 morphology bullet - dilation: per-pixel local MAX under '
+        'an elliptical element; grows white regions, mask/shape semantics only '
+        '(16x16 square: 256 -> 320 -> 388 white px at iterations 1/2)',
+        {'kernel_size': 'odd element size, default 3 (support = (kernel_size-1)/2)',
+         'iterations': 'default 1; effect monotone',
+         'element': 'cv2 MORPH_ELLIPSE (3x3 = plus-shaped)'}),
+    'open': FilterSpec(
+        'open', None, 1.0, False,
+        'section 8.1.3 morphology bullet - opening (erode then dilate): removes '
+        'structures smaller than the element (a 1-px speck vanishes) and '
+        'restores what survives; mask-cleanup semantics, never detail recovery '
+        '(16x16 square survives at 252/256 px - only the 4 corners yield to '
+        'the plus-shaped 3x3 element)',
+        {'kernel_size': 'odd element size, default 3',
+         'iterations': 'applied to both phases, default 1',
+         'element': 'cv2 MORPH_ELLIPSE'}),
+    'close': FilterSpec(
+        'close', None, 1.0, False,
+        'section 8.1.3 morphology bullet - closing (dilate then erode): fills '
+        'holes/gaps smaller than the element (a 1-px hole vanishes, the square '
+        'returns at its full 256 px); mask-cleanup semantics',
+        {'kernel_size': 'odd element size, default 3',
+         'iterations': 'applied to both phases, default 1',
+         'element': 'cv2 MORPH_ELLIPSE'}),
+    'unsharp': FilterSpec(
+        'unsharp', None, 8.0, False,
+        'section 8.1.3 sharpening/unsharp-mask bullet - out = img + amount * '
+        '(img - gaussian(img, sigma=radius)); amplifies high frequency ALREADY '
+        'in the image, never reconstructs lost detail; amount clamped to '
+        '[0, 10]. Evidence: known radius-2 blur, max Sobel magnitude 383 -> '
+        '437 / 492 / 607 at amounts 0.5 / 1.0 / 2.0',
+        {'amount': 'default 1.0, clamped [0, 10] (0 = exact passthrough)',
+         'radius': 'gaussian sigma in px, default 2 (cv2 auto odd window = '
+                   '17 taps in float compute -> support radius 8)'}),
+}
