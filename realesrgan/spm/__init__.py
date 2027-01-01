@@ -9,6 +9,7 @@ it describes and decides, it does not execute model operators.
 from __future__ import annotations
 
 from .capability import DTYPES_PROBED, DeviceCapability, StackCapability, discover
+from .efficiency import Technique, get_technique, list_techniques
 from .formats import REGISTRY, FormatSpec, get_format, list_formats, registry_problems
 from .hardware import CATALOG as HARDWARE_CATALOG
 from .hardware import Paradigm, backend_honesty, get_paradigm, list_paradigms, paradigm_problems
@@ -30,6 +31,7 @@ __all__ = [
     'Resolution',
     'StackCapability',
     'TORCH_DTYPE_TO_KEY',
+    'Technique',
     'audit_and_validate',
     'audit_checkpoint',
     'discover',
@@ -38,9 +40,11 @@ __all__ = [
     'catalog_problems',
     'get_method',
     'get_paradigm',
+    'get_technique',
     'list_formats',
     'list_methods',
     'list_paradigms',
+    'list_techniques',
     'paradigm_problems',
     'recommend_methods',
     'registry_problems',
