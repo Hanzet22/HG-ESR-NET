@@ -9,6 +9,34 @@ attribution specifics.
 
 ---
 
+## V1.4.3
+
+**Added** - Phase 3 separate execution paths: the AOT path with a hardened ONNX Runtime backend and the compilation artifact registry (ROADMAP 18.5, 18.8, 18.11 gate 3):
+- `realesrgan/exec/artifacts.py`: `ArtifactKey` - the full compatibility key
+  (graph id, arch, weights hash, compiler + version, SPM dtype key, shape
+  mode, device class; never a filename or model name) - plus `ArtifactRecord`
+  and `ArtifactRegistry` with integrity verification on every lookup:
+  missing files and tampered content are quarantined with a recorded reason
+  instead of silently reused, and quarantined records stay visible for
+  telemetry (18.8, 18.9, 18.10).
+- `realesrgan/exec/onnx_path.py`: the measured-findings-driven AOT backend.
+  Dynamic-axes export (finding B4 - the 148-vs-138 edge-tile rejection is now
+  impossible), session options with validated thread counts, parity checking
+  against the native path with a drift tolerance gate, and classified
+  failures (BACKEND_FAILURE for backend errors, ARTIFACT_MISMATCH when drift
+  exceeds tolerance) - never swallowed errors, never silent substitution
+  (18.5, 18.9). `prepare_aot_region` reports an `ExecutionDecision` for both
+  the cold export path and the warm cache-hit path.
+- `realesrgan/exec/__init__.py`: public exports for the registry, analysis,
+  and contract layers.
+- `test_exec_onnx_path.py`: 10 reference tests on a real tiny RRDBNet - the
+  B4 edge-tile regression (148 and 138 both execute), native parity within
+  tolerance, cold/warm registry flow, weights-change key separation, tamper
+  quarantine, key completeness, weights-hash determinism, classified backend
+  failure, drift-gate mismatch, and shape-mismatch detection.
+
+---
+
 ## V1.4.2
 
 **Added** - Phase 2 graph analysis and region partitioning (ROADMAP 18.11 gate 2):

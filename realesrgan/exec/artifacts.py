@@ -1,0 +1,155 @@
+"""Compilation artifact registry with full compatibility keys (ROADMAP 18.8).
+
+Cache safety rule: a lookup validates the *entire* key - graph identity,
+architecture, weights hash, compiler and version, precision, shape mode, and
+device class - plus the artifact file's integrity hash. A filename or model
+name is never a sufficient cache key, and a tampered or missing artifact is
+quarantined instead of silently reused.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+from dataclasses import asdict, dataclass
+from pathlib import Path
+
+from .contracts import POLICY_VERSION
+
+REGISTRY_SCHEMA_VERSION = '18.8-v1'
+
+
+def sha256_of_file(path):
+    """Content hash used as the artifact integrity hash (18.8)."""
+    digest = hashlib.sha256()
+    with open(path, 'rb') as handle:
+        for chunk in iter(lambda: handle.read(1024 * 1024), b''):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+@dataclass(frozen=True)
+class ArtifactKey:
+    """The full compatibility key for one reusable artifact (18.8)."""
+
+    graph_id: str
+    arch_name: str
+    weights_hash: str
+    compiler: str
+    compiler_version: str
+    dtype_key: str
+    shape_mode: str
+    device_class: str
+
+    def problems(self):
+        """Return key problems; empty means the key is lookup-safe."""
+        issues = []
+        required = {
+            'graph_id': self.graph_id,
+            'arch_name': self.arch_name,
+            'weights_hash': self.weights_hash,
+            'compiler': self.compiler,
+            'compiler_version': self.compiler_version,
+            'dtype_key': self.dtype_key,
+            'shape_mode': self.shape_mode,
+            'device_class': self.device_class,
+        }
+        for field_name, value in required.items():
+            if not value:
+                issues.append(f'compatibility key field {field_name!r} must be set')
+        if self.shape_mode not in ('static', 'dynamic'):
+            issues.append(f'shape_mode must be static or dynamic, got {self.shape_mode!r}')
+        return issues
+
+
+@dataclass
+class ArtifactRecord:
+    """One registered artifact: its key, file, integrity hash, and status."""
+
+    key: ArtifactKey
+    artifact_path: str
+    integrity_hash: str
+    status: str = 'valid'
+    quarantine_reason: str = ''
+    policy_version: str = POLICY_VERSION
+    schema_version: str = REGISTRY_SCHEMA_VERSION
+
+    def problems(self):
+        """Return record problems; empty means the record is registrable."""
+        issues = list(self.key.problems())
+        if not self.artifact_path:
+            issues.append('artifact_path must be set')
+        if not self.integrity_hash:
+            issues.append('integrity_hash must be set')
+        if self.status not in ('valid', 'quarantined'):
+            issues.append(f'status must be valid or quarantined, got {self.status!r}')
+        return issues
+
+    def to_json(self):
+        """JSON form for on-disk registry persistence."""
+        return json.dumps(asdict(self), indent=1, sort_keys=True)
+
+
+class ArtifactRegistry:
+    """In-memory registry with on-disk persistence and quarantine on mismatch."""
+
+    def __init__(self, cache_dir=None):
+        self.cache_dir = Path(cache_dir) if cache_dir else None
+        self._records = {}
+
+    def register(self, record):
+        """Register a validated record; returns the list of problems (if any)."""
+        issues = record.problems()
+        if issues:
+            return issues
+        if record.key in self._records:
+            return [f'artifact already registered for key {record.key}']
+        if self.cache_dir is not None and not Path(record.artifact_path).is_file():
+            return [f'artifact file missing: {record.artifact_path}']
+        self._records[record.key] = record
+        return []
+
+    def lookup(self, key, verify_integrity=True):
+        """Full-key lookup with integrity verification (18.8).
+
+        Returns the record only when every key field matches, the status is
+        valid, the file exists, and the content hash still matches. Any
+        mismatch quarantines the record and returns None.
+        """
+        record = self._records.get(key)
+        if record is None or record.status != 'valid':
+            return None
+        path = Path(record.artifact_path)
+        if not path.is_file():
+            self.quarantine(key, 'artifact file disappeared')
+            return None
+        if verify_integrity:
+            actual = sha256_of_file(path)
+            if actual != record.integrity_hash:
+                self.quarantine(key, f'integrity mismatch: expected {record.integrity_hash}, got {actual}')
+                return None
+        return record
+
+    def quarantine(self, key, reason):
+        """Mark a record unusable with a recorded reason (18.9 retry rule)."""
+        record = self._records.get(key)
+        if record is None:
+            return False
+        record.status = 'quarantined'
+        record.quarantine_reason = reason
+        return True
+
+    def valid_records(self):
+        """All currently valid records, for telemetry (18.10)."""
+        return [record for record in self._records.values() if record.status == 'valid']
+
+    def save(self, path):
+        """Persist every record (including quarantined ones) to disk."""
+        payload = {
+            'schema_version': REGISTRY_SCHEMA_VERSION,
+            'policy_version': POLICY_VERSION,
+            'records': [record.to_json() for record in self._records.values()],
+        }
+        Path(path).write_text(json.dumps(payload, indent=1))
+
+    def __len__(self):
+        return len(self._records)

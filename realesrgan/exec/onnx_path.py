@@ -1,0 +1,156 @@
+"""AOT execution path backed by ONNX Runtime (ROADMAP 18.5, Phase 3).
+
+The measured findings B2/B4 drive this module: the ONNX artifact is the
+fastest warm path (1.44x) with a cheap cold start, but only when exported
+with dynamic spatial axes - a static-shape export rejects the real pipeline's
+edge tiles (148 vs 138). Every invocation returns the actual path used and a
+classified error kind on failure; numerical drift against the native path is
+measured, never hidden (18.10).
+"""
+from __future__ import annotations
+
+import hashlib
+import numpy as np
+import torch
+from pathlib import Path
+
+from .artifacts import ArtifactKey, ArtifactRecord, sha256_of_file
+from .contracts import ExecutionDecision, ExecutionErrorKind, ExecutionPath
+
+ONNX_OPSET = 17
+DEFAULT_DRIFT_TOLERANCE = 0.05
+
+
+def weights_hash(model):
+    """Deterministic hash of a module's weights (part of the 18.8 key)."""
+    digest = hashlib.sha256()
+    for name, tensor in sorted(model.state_dict().items()):
+        digest.update(name.encode('utf-8'))
+        digest.update(tensor.detach().cpu().contiguous().numpy().tobytes())
+    return digest.hexdigest()
+
+
+def export_dynamic_onnx(model, example_input, out_path):
+    """Export with symbolic height/width axes (finding B4).
+
+    Returns a small metadata dict describing the artifact. Raises on export
+    failure - a failed export produces no artifact and no registry entry.
+    """
+    torch.onnx.export(
+        model,
+        example_input,
+        str(out_path),
+        opset_version=ONNX_OPSET,
+        input_names=['input'],
+        output_names=['output'],
+        dynamo=False,
+        dynamic_axes={
+            'input': {
+                2: 'height',
+                3: 'width'
+            },
+            'output': {
+                2: 'height',
+                3: 'width'
+            }
+        })
+    return {'artifact_path': str(out_path), 'opset': ONNX_OPSET, 'dynamic_axes': True}
+
+
+def open_session(onnx_path, intra_op_threads=None):
+    """Open a validated ORT session for one artifact (18.6 runtime state)."""
+    import onnxruntime as ort
+
+    options = ort.SessionOptions()
+    if intra_op_threads is not None:
+        if int(intra_op_threads) < 1:
+            raise ValueError(f'intra_op_threads must be >= 1, got {intra_op_threads!r}')
+        options.intra_op_num_threads = int(intra_op_threads)
+    providers = [provider for provider in ort.get_available_providers() if provider != 'TensorrtExecutionProvider']
+    return ort.InferenceSession(str(onnx_path), sess_options=options, providers=providers)
+
+
+def invoke(session, input_tensor):
+    """Run one input through an ORT session, returning a torch tensor."""
+    input_name = session.get_inputs()[0].name
+    feed = input_tensor.detach().cpu().numpy()
+    results = session.run(None, {input_name: feed})
+    return torch.from_numpy(np.asarray(results[0]))
+
+
+def max_abs_drift(native_output, aot_output):
+    """Measured numerical drift between the native and AOT outputs (18.10)."""
+    a = np.asarray(native_output, dtype=np.float64)
+    b = np.asarray(aot_output, dtype=np.float64)
+    if a.shape != b.shape:
+        raise ValueError(f'shape mismatch in drift check: {a.shape} vs {b.shape}')
+    return float(np.max(np.abs(a - b))) if a.size else 0.0
+
+
+def prepare_aot_region(model,
+                       example_input,
+                       graph_id,
+                       arch_name,
+                       registry,
+                       cache_dir,
+                       dtype_key='fp32',
+                       device_class='cpu',
+                       intra_op_threads=None,
+                       compiler_version='onnxruntime'):
+    """Export, register, and open the AOT artifact for one region (18.5 AOT-first).
+
+    Cold path: export with dynamic axes, register with the full compatibility
+    key, record the decision reason. Warm path: full-key lookup with integrity
+    verification, then open the cached artifact. Both paths return an
+    `ExecutionDecision` reporting what actually happened.
+    """
+    key = ArtifactKey(
+        graph_id=graph_id,
+        arch_name=arch_name,
+        weights_hash=weights_hash(model),
+        compiler='onnx',
+        compiler_version=compiler_version,
+        dtype_key=dtype_key,
+        shape_mode='dynamic',
+        device_class=device_class)
+    cached = registry.lookup(key)
+    if cached is not None:
+        session = open_session(cached.artifact_path, intra_op_threads=intra_op_threads)
+        decision = ExecutionDecision(
+            region_id=graph_id, path=ExecutionPath.AOT, reason='compatible artifact found in registry (warm cache hit)')
+        return session, cached, decision
+
+    cache_dir_path = Path(cache_dir)
+    cache_dir_path.mkdir(parents=True, exist_ok=True)
+    artifact_path = cache_dir_path / f'{graph_id}_{key.weights_hash[:16]}.onnx'
+    metadata = export_dynamic_onnx(model, example_input, artifact_path)
+    record = ArtifactRecord(
+        key=key, artifact_path=metadata['artifact_path'], integrity_hash=sha256_of_file(artifact_path))
+    issues = registry.register(record)
+    if issues:
+        raise ValueError(f'artifact registration rejected: {issues}')
+    session = open_session(artifact_path, intra_op_threads=intra_op_threads)
+    decision = ExecutionDecision(
+        region_id=graph_id,
+        path=ExecutionPath.AOT,
+        reason='no compatible artifact; exported with dynamic axes and registered (cold)')
+    return session, record, decision
+
+
+def execute_aot_region(session, input_tensor, native_output=None, drift_tolerance=DEFAULT_DRIFT_TOLERANCE):
+    """Execute one region through the AOT session with classified failure (18.9).
+
+    Returns (output, error_kind_or_None, drift_or_None). Backend failures are
+    reported as BACKEND_FAILURE, never swallowed; drift beyond tolerance is
+    ARTIFACT_MISMATCH - the caller decides the fallback policy (18.5).
+    """
+    try:
+        output = invoke(session, input_tensor)
+    except Exception as error:
+        return None, ExecutionErrorKind.BACKEND_FAILURE, str(error)[:200]
+    drift = None
+    if native_output is not None:
+        drift = max_abs_drift(native_output, output)
+        if drift > drift_tolerance:
+            return output, ExecutionErrorKind.ARTIFACT_MISMATCH, drift
+    return output, None, drift
