@@ -252,7 +252,7 @@ def check_run_vfr(tmp, onnx_path, src, vfr_src):
 
 def main():
     print('=== 0. Assets: tiny ONNX + h264/AAC + VFR clips ===')
-    with tempfile.TemporaryDirectory(dir='/tmp') as tmp:
+    with tempfile.TemporaryDirectory(dir=tempfile.gettempdir()) as tmp:
         onnx_path = os.path.join(tmp, 'tiny.onnx')
         _export_tiny(onnx_path)
         src = os.path.join(tmp, 'src.mp4')

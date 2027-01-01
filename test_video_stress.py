@@ -550,7 +550,7 @@ def main():
     logging.basicConfig(level=logging.ERROR)
 
     suite_started = time.perf_counter()
-    tmp = tempfile.mkdtemp(prefix='video_stress_', dir='/tmp')
+    tmp = tempfile.mkdtemp(prefix='video_stress_', dir=tempfile.gettempdir())
     try:
         print('=== 0. Setup: tiny ONNX upsampler + checkerboard sources ===')
         onnx_path = os.path.join(tmp, 'tiny_stress.onnx')

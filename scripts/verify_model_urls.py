@@ -176,8 +176,9 @@ def probe(url, sniff=False):
 
     req = urllib.request.Request(url, method='HEAD', headers={'User-Agent': VERIFIER_UA})
     try:
-        # nosec B310 - https URLs come from the repo's own verified manifest
-        with urllib.request.urlopen(req, timeout=REQUEST_TIMEOUT) as resp:
+        with urllib.request.urlopen(
+                req,
+                timeout=REQUEST_TIMEOUT) as resp:  # nosec B310 - https URLs come from the repo's own verified manifest
             code = getattr(resp, 'status', None) or getattr(resp, 'code', 0)
             size = content_length(resp.headers)
             ctype = resp.headers.get('Content-Type', '') or ''
@@ -226,8 +227,9 @@ def ranged_get(url):
     """
     req = urllib.request.Request(url, headers={'User-Agent': VERIFIER_UA, 'Range': 'bytes=0-15'})
     try:
-        # nosec B310 - https URLs come from the repo's own verified manifest
-        with urllib.request.urlopen(req, timeout=REQUEST_TIMEOUT) as resp:
+        with urllib.request.urlopen(
+                req,
+                timeout=REQUEST_TIMEOUT) as resp:  # nosec B310 - https URLs come from the repo's own verified manifest
             code = getattr(resp, 'status', None) or getattr(resp, 'code', 0)
             body = resp.read(SNIFF_BYTES)
             ctype = resp.headers.get('Content-Type', '') or ''

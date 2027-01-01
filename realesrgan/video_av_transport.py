@@ -313,13 +313,13 @@ class _FrameDecoder:
         self._closed = True
         try:
             self._container.close()
-        except Exception:  # noqa: BLE001 - best-effort release
+        except Exception:  # noqa: BLE001 - best-effort release  # nosec B110 - close must never raise during cleanup
             pass
 
     def __del__(self):
         try:
             self.close()
-        except Exception:  # noqa: BLE001 - never raise from __del__
+        except Exception:  # noqa: BLE001 - never raise from __del__  # nosec B110 - destructors must not raise
             pass
 
 

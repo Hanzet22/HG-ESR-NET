@@ -575,7 +575,7 @@ def check_integration_with_validation(tmp):
 
 
 def main():
-    with tempfile.TemporaryDirectory(prefix='video_vfi_edges_', dir='/tmp') as tmp:
+    with tempfile.TemporaryDirectory(prefix='video_vfi_edges_', dir=tempfile.gettempdir()) as tmp:
         check_contract_abuse()
         check_scene_cut_boundaries()
         check_stream_edges()

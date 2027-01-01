@@ -454,7 +454,7 @@ def check_garbage_and_filtering(fx):
 
 
 def main():
-    with tempfile.TemporaryDirectory(prefix='video_validation_test_', dir='/tmp') as tmp:
+    with tempfile.TemporaryDirectory(prefix='video_validation_test_', dir=tempfile.gettempdir()) as tmp:
         fx = _build_fixtures(tmp)
         check_contract()
         check_healthy_clip(fx)
