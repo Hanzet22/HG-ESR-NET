@@ -1,0 +1,29 @@
+"""SPM: Supporting Precision Mechanism (ROADMAP section 3).
+
+A hardware- and backend-aware layer that sits beside the inference engines:
+capability discovery (3.1), the precision/format registry (3.2), and the
+precision resolver (3.4) with validated, honestly-labeled fallbacks (3.5).
+SPM is deliberately decoupled from the inference engines (ROADMAP 11.8) -
+it describes and decides, it does not execute model operators.
+"""
+from __future__ import annotations
+
+from .capability import DTYPES_PROBED, DeviceCapability, StackCapability, discover
+from .formats import REGISTRY, FormatSpec, get_format, list_formats, registry_problems
+from .resolver import ACCUMULATION_DEFAULTS, FALLBACK_CHAINS, Resolution, resolve
+
+__all__ = [
+    'ACCUMULATION_DEFAULTS',
+    'DTYPES_PROBED',
+    'DeviceCapability',
+    'FALLBACK_CHAINS',
+    'FormatSpec',
+    'REGISTRY',
+    'Resolution',
+    'StackCapability',
+    'discover',
+    'get_format',
+    'list_formats',
+    'registry_problems',
+    'resolve',
+]
