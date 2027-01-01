@@ -9,7 +9,22 @@ attribution specifics.
 
 ---
 
-## V1.3.32
+## V1.3.36
+
+**Added** - the reproducible Google Colab demo (ROADMAP 17):
+- `colab/HG_ESR_NET_Demo.ipynb`: an end-to-end, user-configurable notebook
+  covering 17.2-17.8 - inference-only runtime setup (no basicsr), checkpoint
+  selection with SPM audit + `--model_info` inspection BEFORE inference,
+  `--precision`/`--tile`-configurable inference, manifest-reconciled results
+  preview and Drive export, bounded workspace cleanup, a troubleshooting
+  table (OOM vs exit 137 vs interrupt vs unreadable input), and the 17.8
+  acceptance-gate checklist mapping each gate to its 16.7 evidence source.
+- The notebook drives the committed CLIs; it does not reimplement inference.
+- `test_colab_notebook.py`: 5 gates - strict nbformat 4 JSON, 17.1-17.8
+  section markers, code cells compile, committed-CLI usage, and a
+  no-secrets check.
+
+
 
 **Added** - the SPM quantization method catalog (ROADMAP 5):
 - `realesrgan/spm/methods.py`: 16 methods with targets, granularity,
