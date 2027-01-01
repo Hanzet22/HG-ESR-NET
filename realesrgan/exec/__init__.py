@@ -17,7 +17,11 @@ memory budget, backpressure counted in telemetry) and measured worker-count
 scaling in the benchmark harness. Phase 7 (V1.4.7) real-time adaptation: a
 deterministic adaptive policy that chooses the execution path from shape,
 cache warmth, resource pressure, and recent error kinds, with safe recorded
-fallback to the native path under pressure.
+fallback to the native path under pressure. Phase 8 (V1.4.8) production
+qualification: the hardware/backend matrix and regression suite in
+`scripts/qualify_exec.py` (parity, bounded memory, tamper quarantine and
+recovery, policy fallback, cold/warm timings) with measured results and
+documented limitations in `docs/QUALIFICATION.md`.
 """
 from .analysis import build_graph_contract, infer_supported_paths
 from .artifacts import ArtifactKey, ArtifactRecord, ArtifactRegistry, sha256_of_file

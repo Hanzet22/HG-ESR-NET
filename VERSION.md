@@ -9,6 +9,14 @@ attribution specifics.
 
 ---
 
+## V1.4.8
+
+**Phase 8 - Production qualification (ROADMAP 18.11)**
+
+- Added `scripts/qualify_exec.py`: the Phase 8 qualification harness running the hardware/backend matrix (python/torch/onnxruntime versions, providers, coordinator backend) plus the regression suite as gating probes - native-vs-AOT parity, mixed-path (JIT+AOT) parity, bounded-memory limits (inflight peak vs workers+queue bound), failure recovery (tampered artifact quarantined, cold re-export recovers, policy pressure downgrades to native fallback with parity), and policy determinism. JSON report, non-zero exit on any FAIL.
+- Added `docs/QUALIFICATION.md`: measured qualification results (all gating probes PASS, drift 3.7e-08 AOT / 0.0388 mixed vs 0.05 tolerance, inflight_peak 6 == bound) plus cold/warm timings and a documented limitations section (mixed-path drift near tolerance, Rust coordinator is a scheduler prototype, CPU-only measurements, bytes-not-tiles bound semantics, cold JIT first-use latency, tiny-model workload scope).
+- No engine code changes - qualification only.
+
 ## V1.4.7
 
 **Phase 7 - Real-time adaptation (ROADMAP 18.11)**
