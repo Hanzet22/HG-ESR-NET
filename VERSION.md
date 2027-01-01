@@ -9,6 +9,31 @@ attribution specifics.
 
 ---
 
+## V1.3.30
+
+**Added** - SPM checkpoint audit and conversion validation (ROADMAP 3.3,
+3.6, and the checkpoint-validation bullet of 5):
+- `realesrgan/spm/validation.py`: `audit_checkpoint()` inspects a state
+  dict's storage dtypes without touching tensor data (per-registry-key
+  counts, unknown-encoding capture, mixed-precision detection,
+  bookkeeping dtypes excluded from the dominant-dtype vote);
+  `validate_conversion()` validates the resolver's conversion story
+  against what the checkpoint stores and issues honest verdicts - `ok`,
+  `conversion_required`, or `lossy_quantization` (quantizing at load
+  needs calibration data and is never done silently, ROADMAP 11.8);
+  `audit_and_validate()` composes both with one resolution.
+- `python -m realesrgan.spm <model.pth>`: checkpoint audit mode. Loads
+  with `weights_only=True`, unwraps `state_dict`/`params_ema`/`params`
+  containers, and reports the audit plus fp32/fp16 conversion validation
+  against this machine's discovered capability. torch imports lazily;
+  the no-argument report mode stays torch-free.
+- 9 new tests (41 SPM total) with torch-free tensor stand-ins: dtype
+  counting, mixed-precision flags, unknown-encoding capture, dominant
+  dtype voting, all three conversion verdicts, and the no-torch
+  informational path.
+
+---
+
 ## V1.3.29
 
 **Added** - SPM registry expansion (ROADMAP 4.2/4.3/4.4): the precision
