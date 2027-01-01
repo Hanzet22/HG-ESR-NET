@@ -222,8 +222,11 @@ def check_structural():
         note(f'{label} {method} FULL-image jax-vs-numpy max|diff| = {full} LSB, '
              f'confined to the {m}px border region (interior is 0-2 LSB): the '
              f'numpy reference accumulates out-of-range taps onto the clamped '
-             f'edge index while jax treats the antialiased border differently - '
-             f'a boundary-convention difference, MEASURED here, not asserted')
+             f'edge index before normalizing, while jax sums the widened '
+             f'kernel over in-range taps only and renormalizes (one-hot probe '
+             f'at this geometry: reference row 0 weighs the edge pixel 1/2, '
+             f'jax weighs it 3/7, interior rows identical) - a '
+             f'boundary-convention difference, MEASURED here, not asserted')
         # content dependence of that border deviation (measured, informational)
         h, w = 1080, 1920
         ramp = np.tile(np.linspace(0, 255, w), (h, 1)).astype(np.uint8)
@@ -344,9 +347,8 @@ def main():
     agreement()
     print()
     print('Final honest note: numbers are environment-specific; the numpy core '
-          'exists as the validated reference, not as a fast path - production '
-          "speed stays with cv2-backed ops per section 8.1.5's "
-          'compatible-library allowance.')
+          'is the validated reference, not a fast path - production speed '
+          'stays with cv2-backed ops per section 8.1.5.')
     print(f'\nALL JAX-MATH PERF PROBE CHECKS PASSED ({_OK} checks)')
 
 
