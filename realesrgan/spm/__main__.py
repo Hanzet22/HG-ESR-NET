@@ -13,6 +13,8 @@ import argparse
 import json
 
 from .capability import discover
+from .efficiency import CATALOG as EFFICIENCY_CATALOG
+from .efficiency import catalog_problems as efficiency_catalog_problems
 from .formats import list_formats, registry_problems
 from .methods import CATALOG, catalog_problems, list_methods
 from .resolver import resolve
@@ -109,8 +111,17 @@ def main() -> None:
     parser = argparse.ArgumentParser(description='SPM capability report and checkpoint audit')
     parser.add_argument('model', nargs='?', default=None, help='optional checkpoint path (.pth) to audit')
     parser.add_argument('--methods', action='store_true', help='print the quantization method catalog as JSON')
+    parser.add_argument('--efficiency', action='store_true', help='print the efficiency technique catalog as JSON')
     args = parser.parse_args()
-    if args.methods:
+    if args.efficiency:
+        report = {
+            'efficiency': {
+                key: vars(tech)
+                for key, tech in EFFICIENCY_CATALOG.items()
+            },
+            'problems': efficiency_catalog_problems(),
+        }
+    elif args.methods:
         report = {'methods': {key: vars(method) for key, method in CATALOG.items()}, 'problems': catalog_problems()}
     elif args.model:
         report = build_audit_report(args.model)

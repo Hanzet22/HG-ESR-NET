@@ -9,6 +9,7 @@ it describes and decides, it does not execute model operators.
 from __future__ import annotations
 
 from .capability import DTYPES_PROBED, DeviceCapability, StackCapability, discover
+from .efficiency import Technique, get_technique, list_techniques
 from .formats import REGISTRY, FormatSpec, get_format, list_formats, registry_problems
 from .methods import CATALOG, QuantMethod, catalog_problems, get_method, list_methods, recommend_methods
 from .resolver import ACCUMULATION_DEFAULTS, FALLBACK_CHAINS, Resolution, resolve
@@ -26,14 +27,17 @@ __all__ = [
     'Resolution',
     'StackCapability',
     'TORCH_DTYPE_TO_KEY',
+    'Technique',
     'audit_and_validate',
     'audit_checkpoint',
     'discover',
     'get_format',
     'catalog_problems',
     'get_method',
+    'get_technique',
     'list_formats',
     'list_methods',
+    'list_techniques',
     'recommend_methods',
     'registry_problems',
     'resolve',

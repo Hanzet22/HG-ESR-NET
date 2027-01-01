@@ -9,7 +9,28 @@ attribution specifics.
 
 ---
 
-## V1.3.32
+## V1.3.35
+
+**Added** - the SPM efficiency technique catalog (ROADMAP 6):
+- `realesrgan/spm/efficiency.py`: 21 techniques across 6.1-6.5 - sparsity
+  (unstructured, structured, 2:4 hardware patterns, metadata/indexing
+  overhead as a first-class caveat), pruning (magnitude, channel/block,
+  Deep Compression, SparseGPT, Wanda, dense reconstruction), distillation
+  (teacher/student, compact SR students, post-compression recovery),
+  mixture-of-experts (structure, precision placement, serving overhead),
+  and memory/communication (KV-cache precision, FlashAttention-style
+  tiling, optimizer-state compression, gradient compression,
+  bandwidth-aware loading).
+- Honesty metadata per technique: `training_required` (never
+  inference-ready when true) and `sr_relevance` (direct / indirect /
+  catalog_only). Enforced rule: MoE entries are catalog-only because
+  HG-ESR-NET models are dense.
+- Sparsity entries record the gap between theoretical operation reduction
+  and measured speedup instead of quoting one number.
+- CLI: `python -m realesrgan.spm --efficiency`.
+- 7 new tests.
+
+
 
 **Added** - the SPM quantization method catalog (ROADMAP 5):
 - `realesrgan/spm/methods.py`: 16 methods with targets, granularity,
