@@ -9,6 +9,28 @@ attribution specifics.
 
 ---
 
+## V1.4.1
+
+**Added** - the Phase 1 execution contract for cooperative JIT/AOT execution (ROADMAP 18.11 gate 1):
+- `realesrgan/exec/contracts.py`: the backend-neutral execution contract -
+  `TensorSpec` (SPM dtype keys, rank, static/dynamic dims - dynamic dims are
+  first-class per the measured edge-tile failure, finding B4), `RegionSpec`
+  (block-level granularity per finding B6), `ExecutionPath` (native/jit/aot/
+  fallback), `ExecutionDecision` (recorded path + reason - no silent
+  substitution, 18.5), `DependencyEdge` and `GraphContract` (producer-consumer
+  DAG with Kahn cycle detection, edge/IO dtype-and-shape compatibility checks,
+  topological order), `ShapeDynamism`, and the six distinct `ExecutionErrorKind`
+  classifications from 18.9. The contract layer validates and reports only:
+  it imports no framework code and executes no operators (honesty gate test).
+- `realesrgan/exec/__init__.py`: public exports.
+- `test_exec_contracts.py`: 12 reference tests - valid-graph pass, cycle
+  reporting, duplicate ids, dangling edges, incompatible edge dtypes, the
+  static 138-vs-148 shape mismatch as a contract rejection, dynamic/static
+  compatibility, decision reasonability, error-kind completeness, and the
+  description-only honesty gate.
+
+---
+
 ## V1.4.0
 
 **Added** - the measured bottleneck analysis that seeds the V1.4.x JIT/AOT line (ROADMAP 18):
