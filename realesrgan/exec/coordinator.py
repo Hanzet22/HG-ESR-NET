@@ -449,10 +449,20 @@ class CooperativeExecutor:
         precision_plan = None
         if dtype_key is None:
             dtype_key = 'fp32'
-            if self.precision_request is not None:
+            if self.precision_request == 'auto':
+                from .precision import resolve_for_checkpoint
+
+                precision_plan, checkpoint_audit = resolve_for_checkpoint(
+                    self.model.state_dict(), capability=None, device_kind=device_class)
+                telemetry_checkpoint = {
+                    'checkpoint_dtypes': checkpoint_audit.get('dtypes'),
+                    'checkpoint_mixed': checkpoint_audit.get('mixed', False)
+                }
+            elif self.precision_request is not None:
                 from .precision import resolve_execution_precision
 
                 precision_plan = resolve_execution_precision(self.precision_request, device_kind=device_class)
+            if precision_plan is not None:
                 dtype_key = precision_plan.aot_dtype_key
         self.orchestrator.reset()
         device_plan = [self.orchestrator.assign(index) for index in range(len(crops))]
@@ -487,7 +497,10 @@ class CooperativeExecutor:
             coordinator.free()
         telemetry.update(self.orchestrator.telemetry())
         if precision_plan is not None:
-            telemetry['precision'] = precision_plan.to_dict()
+            plan_dict = precision_plan.to_dict()
+            if self.precision_request == 'auto':
+                plan_dict.update(telemetry_checkpoint)
+            telemetry['precision'] = plan_dict
         if self.policy is not None:
             self.monitor.observe(telemetry)
         return output, telemetry

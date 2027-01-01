@@ -38,7 +38,7 @@ from .devices import DeviceAssignment, DeviceOrchestrator, probe_devices
 from .jit_path import JIT_COMPILER_NAME, prepare_jit_region, warm_jit_async
 from .policy import AdaptiveExecutionPolicy, PressureMonitor, RuntimeState
 from .precision import (FP16_DRIFT_TOLERANCE, SUPPORTED_AOT_DTYPE_KEYS, PrecisionPlan, convert_aot_fp16,
-                        resolve_execution_precision)
+                        resolve_execution_precision, resolve_for_checkpoint)
 
 __all__ = [
     'POLICY_VERSION',
@@ -72,6 +72,7 @@ __all__ = [
     'probe_devices',
     'report_artifact_cache',
     'resolve_execution_precision',
+    'resolve_for_checkpoint',
     'prepare_jit_region',
     'sha256_of_file',
     'warm_jit_async',

@@ -73,3 +73,31 @@ B5 (1 to 4 threads = 2.7x on the full-frame path). Measure before claiming
 more.
 
 Reproduce with `python scripts/benchmark_exec.py --scaling`.
+
+## V1.5.3 measurements: converted fp16 AOT and multi-shape prewarm mixed
+
+Config 9 (`--fp16`, `9_aot_fp16_converted`) and config 10
+(`10_multi_shape_prewarm_mixed`), same tiny RRDBNet reference workload,
+250x250 input, tile 100, repeats 3, torch 2.16.0+cpu, ORT 1.32.0:
+
+| Config | Cold (s) | Warm median (s) | Notes |
+| --- | --- | --- | --- |
+| 1 native eager | 0.3954 | 0.2457 | baseline |
+| 2 JIT full frame | 5.5530 | 0.1249 | cold = torch.compile |
+| 3 AOT fp32 full frame | 0.6988 | 0.1005 | fastest warm path |
+| 9 AOT fp16 (converted) | 0.2866 | 0.3652 | drift vs fp32 native 8.7e-05 |
+| 10 multi-shape prewarm mixed | 0.5987 | 0.4995 | 4/9 tiles on JIT (tile paths include edge shapes), drift 4.5e-08 |
+
+Honest readings:
+
+- **The converted fp16 path is SLOWER than fp32 AOT on this CPU stack**
+  (0.365s vs 0.100s warm). That is exactly why the SPM-driven precision plan
+  labels fp16 artifacts as CONVERTED execution: the half-precision graph buys
+  nothing on a CPU that computes in fp32 internally, and native fp16 speed is
+  never claimed. On hardware with real fp16 execution the tradeoff differs -
+  measure there before claiming anything.
+- Multi-shape prewarm makes JIT coverage deterministic across edge-tile
+  shapes (config 10 covers every tile shape, not just the first crop), at the
+  cost of extra synchronous compile time in the cold run.
+
+Reproduce with `python scripts/benchmark_exec.py --fp16`.

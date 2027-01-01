@@ -155,3 +155,47 @@ def test_precision_plan_to_dict_roundtrip():
 def test_measured_fp16_drift_recorded(fp16_drift):
     assert np.isfinite(fp16_drift)
     assert FP16_DRIFT_TOLERANCE >= fp16_drift
+
+
+def test_resolve_for_checkpoint_fp32_follows_storage(model, tmp_path):
+    from realesrgan.exec.precision import resolve_for_checkpoint
+
+    plan, audit = resolve_for_checkpoint(model.state_dict())
+    assert audit['mixed'] is False
+    assert audit['dtypes'].get('fp32', 0) > 0
+    assert plan.requested == 'fp32' and plan.effective == 'fp32'
+    assert plan.aot_dtype_key == 'fp32'
+
+
+def test_resolve_for_checkpoint_fp16_labels_conversion(model, tmp_path):
+    from realesrgan.exec.precision import resolve_for_checkpoint
+
+    half_model = RRDBNet(num_in_ch=3, num_out_ch=3, num_feat=16, num_block=1, num_grow_ch=16, scale=4).half().eval()
+    plan, audit = resolve_for_checkpoint(half_model.state_dict())
+    assert audit['dtypes'].get('fp16', 0) > 0
+    assert plan.requested == 'fp16'
+    assert plan.aot_dtype_key in ('fp16', 'fp32')
+    if plan.aot_dtype_key == 'fp16':
+        assert plan.converted is True
+        assert any('CONVERTED' in w for w in plan.warnings)
+
+
+def test_executor_precision_request_auto_follows_checkpoint(model, tmp_path):
+    registry = ArtifactRegistry(cache_dir=tmp_path)
+    image = torch.rand(1, 3, 120, 120)
+    executor = CooperativeExecutor(
+        model,
+        registry,
+        cache_dir=tmp_path,
+        graph_id='precision-auto',
+        arch_name='rrdbnet',
+        tile=100,
+        max_workers=2,
+        mixed_jit=True,
+        precision_request='auto')
+    out, telemetry = executor.run(image)
+    plan = telemetry['precision']
+    assert plan['requested'] == 'fp32'
+    assert plan['checkpoint_dtypes'].get('fp32', 0) > 0
+    assert plan['checkpoint_mixed'] is False
+    assert out.shape == (1, 3, 480, 480)

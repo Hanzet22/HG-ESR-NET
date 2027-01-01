@@ -21,7 +21,7 @@ from realesrgan.archs2.rrdbnet_arch import RRDBNet
 from realesrgan.exec.artifacts import ArtifactRegistry
 from realesrgan.exec.coordinator import CooperativeExecutor
 from realesrgan.exec.jit_path import prepare_jit_region
-from realesrgan.exec.onnx_path import prepare_aot_region
+from realesrgan.exec.onnx_path import invoke, max_abs_drift, prepare_aot_region
 
 
 def _median_wall(fn, repeats):
@@ -46,6 +46,10 @@ def main():
         '--scaling',
         action='store_true',
         help='also measure worker-count scaling for the parallel AOT config (Phase 6)')
+    parser.add_argument(
+        '--fp16',
+        action='store_true',
+        help='also measure the converted fp16 AOT path and the multi-shape prewarm mixed config (V1.5.3)')
     args = parser.parse_args()
 
     torch.manual_seed(0)
@@ -146,6 +150,62 @@ def main():
     telemetry = _coop_async()
     _record('6_cooperative_async_compilation',
             time.perf_counter() - cold, _median_wall(_coop_async, args.repeats), telemetry)
+
+    if args.fp16:
+
+        def _fp16_fresh():
+            fresh_dir = tempfile.mkdtemp()
+            fresh_registry = ArtifactRegistry(cache_dir=fresh_dir)
+            session, _, _ = prepare_aot_region(
+                model, image, 'bench-fp16', 'rrdbnet', fresh_registry, fresh_dir, dtype_key='fp16')
+            return session
+
+        cold = time.perf_counter()
+        fp16_session = _fp16_fresh()
+        fp16_cold = time.perf_counter() - cold
+
+        def _fp16_warm():
+            invoke(fp16_session, image)
+
+        native_ref = model(image).detach()
+        fp16_out = invoke(fp16_session, image)
+        drift = max_abs_drift(native_ref.numpy(), fp16_out.numpy())
+        entry = {
+            'cold_seconds': round(fp16_cold, 4),
+            'warm_median_seconds': round(_median_wall(_fp16_warm, args.repeats), 4),
+            'drift_vs_native_fp32': drift,
+            'note': 'converted execution - fp16 graph, fp32 accumulation inside ORT; no native fp16 speed claimed',
+        }
+        results['9_aot_fp16_converted'] = entry
+
+        def _coop_multi_shape():
+            executor = CooperativeExecutor(
+                model,
+                registry,
+                tempfile.mkdtemp(),
+                graph_id='bench-multishape',
+                arch_name='rrdbnet',
+                tile=args.tile,
+                max_workers=2,
+                mixed_jit=True,
+                prewarm_jit=True,
+                prewarm_shapes=list(executor_crops(image)))
+            _, telemetry = executor.run(image)
+            return telemetry
+
+        def executor_crops(tensor):
+            _, _, height, width = tensor.shape
+            for top in range(0, height - args.tile + 1, args.tile):
+                for left in range(0, width - args.tile + 1, args.tile):
+                    yield tensor[..., top:top + args.tile, left:left + args.tile]
+
+        cold = time.perf_counter()
+        telemetry = _coop_multi_shape()
+        _record('10_multi_shape_prewarm_mixed',
+                time.perf_counter() - cold, _median_wall(_coop_multi_shape, args.repeats), telemetry)
+        jit_n = telemetry.get('jit_tiles', 0)
+        aot_n = telemetry.get('aot_tiles', 0)
+        results['10_multi_shape_prewarm_mixed']['tile_shape_coverage'] = f'{jit_n}/{jit_n + aot_n} tiles on JIT'
 
     if args.scaling:
         scaling = {}

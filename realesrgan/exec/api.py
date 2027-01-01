@@ -19,7 +19,7 @@ from .onnx_path import (DEFAULT_DRIFT_TOLERANCE, ONNX_OPSET, execute_aot_region,
                         prepare_aot_region)
 from .policy import AdaptiveExecutionPolicy, PressureMonitor, RuntimeState
 from .precision import (FP16_DRIFT_TOLERANCE, SUPPORTED_AOT_DTYPE_KEYS, PrecisionPlan, convert_aot_fp16,
-                        resolve_execution_precision)
+                        resolve_execution_precision, resolve_for_checkpoint)
 
 EXEC_API_VERSION = 1
 
@@ -63,6 +63,7 @@ __all__ = [
     'probe_devices',
     'report_artifact_cache',
     'resolve_execution_precision',
+    'resolve_for_checkpoint',
     'sha256_of_file',
     'warm_jit_async',
 ]

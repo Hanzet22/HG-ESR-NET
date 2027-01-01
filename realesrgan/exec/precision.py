@@ -54,24 +54,23 @@ class PrecisionPlan:
         }
 
 
-def resolve_execution_precision(requested='fp32', device_kind='auto', capability=None):
+def resolve_execution_precision(requested='fp32', device_kind='auto', capability=None, model_dtype=None):
     """Resolve one requested precision for engine execution (3.4).
 
     Uses the SPM resolver so the engine and SPM agree on fallback chains and
     reasons. Only formats the AOT path can actually produce are eligible as
     the effective artifact dtype; anything else falls back along the SPM
-    chain with every reason recorded.
+    chain with every reason recorded. ``model_dtype`` (the checkpoint's own
+    storage dtype) participates in the resolution like any other SPM input.
     """
-    resolution = resolve(requested, capability=capability, device_kind=device_kind)
+    resolution = resolve(requested, capability=capability, device_kind=device_kind, model_dtype=model_dtype)
     aot_dtype_key = resolution.effective
-    converted = False
     if aot_dtype_key not in SUPPORTED_AOT_DTYPE_KEYS:
         fallback = next((k for k in ('fp16', 'fp32') if k in SUPPORTED_AOT_DTYPE_KEYS), 'fp32')
-        conversion_needed = requested == 'fp16' and fallback == 'fp16'
-        converted = conversion_needed
         aot_dtype_key = fallback
         resolution.reasons.append(f'AOT artifact produced as {fallback} (requested {requested} is not a supported '
                                   f'AOT artifact dtype; supported: {", ".join(SUPPORTED_AOT_DTYPE_KEYS)})')
+    converted = aot_dtype_key == 'fp16'
     if converted:
         resolution.warnings.append('fp16 artifact on this stack is CONVERTED execution: the ONNX graph is half '
                                    'precision but compute is fp32 accumulation - native fp16 speed is not claimed')
@@ -87,6 +86,31 @@ def resolve_execution_precision(requested='fp32', device_kind='auto', capability
         converted=converted,
         reasons=list(resolution.reasons),
         warnings=list(resolution.warnings))
+
+
+def resolve_for_checkpoint(state_dict, requested=None, capability=None, device_kind='auto'):
+    """Audit a checkpoint and resolve precision against its storage dtype (3.3, 3.4).
+
+    ``audit_checkpoint`` inspects storage dtypes without touching tensor
+    data; the primary weight dtype becomes ``model_dtype`` in the SPM
+    resolution. ``requested=None`` means follow the checkpoint's own
+    precision - the honest default, recorded as such. Returns
+    ``(PrecisionPlan, audit_dict)`` so callers can log both.
+    """
+    from ..spm.validation import audit_checkpoint
+
+    audit = audit_checkpoint(state_dict)
+    counts = audit.get('dtypes', {})
+    bookkeeping = {'int64', 'int32', 'bool'}
+    weight_counts = {key: count for key, count in counts.items() if key not in bookkeeping}
+    primary = max(weight_counts, key=weight_counts.get) if weight_counts else None
+    if requested is None:
+        requested = primary or 'fp32'
+    plan = resolve_execution_precision(requested, device_kind=device_kind, capability=capability, model_dtype=primary)
+    if audit.get('mixed'):
+        plan.warnings.append('checkpoint stores more than one weight-bearing dtype '
+                             f'({audit["dtypes"]}); the primary dtype {primary!r} drove the resolution')
+    return plan, audit
 
 
 def convert_aot_fp16(fp32_path, fp16_path):

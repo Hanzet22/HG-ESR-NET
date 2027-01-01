@@ -9,6 +9,15 @@ attribution specifics.
 
 ---
 
+## V1.5.3
+
+**Measured fp16/multi-shape benchmark + checkpoint-driven precision (ROADMAP 18.10, 3.3, 3.4)**
+
+- `resolve_for_checkpoint(state_dict)`: audits a checkpoint's storage dtypes with the SPM validator (3.3) and resolves execution precision against them - `requested=None` honestly follows the checkpoint's own precision, and mixed-dtype checkpoints add a recorded warning. `resolve_execution_precision` forwards `model_dtype` into the SPM resolution.
+- `CooperativeExecutor(precision_request='auto')`: the executor audits its own model's checkpoint and follows its storage precision; the telemetry precision plan now carries `checkpoint_dtypes` / `checkpoint_mixed` alongside requested/effective/accumulation. Honesty fix in the plan: an fp16 AOT artifact is ALWAYS flagged converted (the artifact is produced by graph conversion), not only in the fallback branch.
+- Benchmark harness (`scripts/benchmark_exec.py --fp16`): config 9 measures the converted fp16 AOT path (cold convert + warm invoke + drift) and config 10 the multi-shape prewarm mixed config with tile-shape coverage. Measured honest finding recorded in `docs/BENCHMARK-EXEC.md`: the converted fp16 path is SLOWER than fp32 AOT on CPU (0.365s vs 0.100s warm) - exactly why converted execution is labeled, never claimed native.
+- 3 new tests (108 exec tests total). EXEC_API_VERSION stays 1 - additive-only.
+
 ## V1.5.2
 
 **SPM / JIT / AOT maturation (ROADMAP 18.5, 3.1, 18.10)**
