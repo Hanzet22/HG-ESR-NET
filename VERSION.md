@@ -9,6 +9,92 @@ attribution specifics.
 
 ---
 
+## V1.3.29
+
+**Added** - the 12-agent technology wave: section 8.1 completion, neural VFI
+breadth, and the multi-backend model-loading story (ROADMAP 3/8/15/17):
+
+- Section 8.1.3 in jax_math.py: morphology() (cv2 elliptical kernels),
+  denoise() (cv2 NLM as the validated library path; BM3D deliberately absent
+  and method=bm3d raises rather than substituting), unsharp() (amount-clamped),
+  registered as FILTER_OPS with per-bullet evidence (NLM PSNR 17.8 -> 25.6 dB
+  measured). test_jax_math_filters.py (22 checks).
+- Section 8.1.4 resolver: realesrgan/filter_resolver.py - the auditable
+  R1-R10 rule policy (nearest identity passthrough, exact box <= 3x, triangle
+  for noisy/>4x decimation, catmullrom sharpen-down, lanczos3 catch-alls,
+  mandatory antialias on decimation, gaussian never) with explain() audit
+  trails. Library API; continuous-mask blending recorded as future work.
+  test_filter_resolver.py (32 checks).
+- FilmOnnxVFI (video_vfi.py): the second neural InterpolationEngine - the
+  Apache-2.0 FILM ONNX conversion (time/x0/x1 NHWC, 27 outputs, fused result
+  'image'), SYMMETRIC padding to the probe-derived crash boundary. CLI
+  --vfi_engine film. test_video_vfi_film.py (14 checks on real weights);
+  docs/research/FILM-ADAPTER.md (verified primary + rejected candidates).
+- Benchmark neural rows: --vfi_engine/--vfi_model/--vfi_factor add rows (d)/(e)
+  to the selftest A/B; RIFE vs blend measured on real weights - the contract
+  holds for any engine, quality is the model's own and is NOT ranked.
+  test_video_benchmark_vfi.py (7 checks).
+- Evidence records: docs/research/VFI-QUALITY-EVIDENCE.md (measured selftest
+  runs on two synthetic scenes + a segmented MSD diagnostic - the controlled
+  flash localizes exactly and cut protection proves engine-independent) and
+  docs/research/V4-TEMPORAL-CONSISTENCY.md (the V4 bridge: candidates, the
+  precise input-anchored TWE formula, scene-cut-aware aggregation, GT biases;
+  the metric layer is the recommended first step, everything else gated).
+- scripts/run_all_checks.py: regression runner over ALL top-level suites
+  (36 at count; --list/--only/--skip/--no-network/--fail-fast, per-suite
+  timeouts, Ctrl+C -> partial summary). Verified full-tree.
+- CI: five new smoke steps (RIFE adapter, JAX Math registry, ONNX conformance
+  with real-model download, benchmark VFI A/B, resolver rules).
+- docs: docs/BACKENDS.md (the unified backend inventory + routing order),
+  docs/MODEL-ARCH-COVERAGE.md + docs/arch-coverage.json (the 2010-2027
+  audit: SUPPORTED 49 / EXTRA 1 / VIA-ONNX 4 / MISSING 28, evidence-backed),
+  docs/research/FILM-ADAPTER.md, FAQ five technology entries, README
+  diffusion/filters notes, ROADMAP 8.1/15.4/15.11 status refresh.
+
+**Added** - multi-backend model loading (ROADMAP 3/8/15):
+- TensorFlow/Keras backend (realesrgan/tf_backend.py): .h5 + SavedModel
+  routing in RealESRGANer (structural detection ahead of the ONNX content
+  check), strict contract (rank-4, 3-channel, float I/O, fixed-dims
+  probe-validated), scale always caller-supplied; TF optional
+  (tensorflow-cpu), the tf_export/numpy-2.6 pairing bug handled by a narrow
+  documented shim. test_tf_backend.py (bit-exact vs nearest-2x on .h5 AND
+  SavedModel, tiled too).
+- JAX/Flax backend (realesrgan/jax_backend.py): Flax checkpoints behind the
+  adapter surface with an EXPLICIT trust boundary - pre-built module
+  instances are the safe path; module_path imports model code as explicit
+  opt-in, logged as weights_only=False-equivalent. Scale required (param
+  trees carry no graph). test_flax_backend.py.
+- Diffusion adapter (realesrgan/diffusion.py): StableDiffusionUpscalePipeline
+  behind the same enhance() surface, documented lossy 64x64 precondition,
+  fp16/CUDA auto, minutes-per-image honesty, no quality claims. CLI --diffusion
+  with --diffusion_model/--diffusion_prompt/--diffusion_steps/
+  --diffusion_guidance (parser.errors vs --video/-n; torch-path flags log
+  ignore-notes). test_diffusion.py (15) + test_diffusion_cli.py (13).
+- SPM precision resolver wired into the CLI (realesrgan/spm.py + --spm/
+  --spm-report): requested vs effective vs accumulation disclosure, fp16+
+  torch-cpu -> fp32 citing slow_conv2d_cpu, ONNX follows the session dtype,
+  exotic ROADMAP formats named-but-not-executable per section 10. Manifest
+  gains the spm dict. test_spm.py (35) + test_spm_cli.py (5).
+- test_cross_framework.py: the SAME tiny 2x model in torch, ONNX, TF (.h5 +
+  SavedModel) and Flax (instance + checkpoint) - 15/15 pairwise outputs
+  BIT-IDENTICAL (0 LSB) through the repo's real loading paths.
+- test_transformer_archs.py: transformer support proven with real weights -
+  SwinIR-M x2 (64.2 MB) and Swin2SR (65.6 MB) load via spandrel and run
+  deterministically (asset-name corrections documented).
+
+**Changed**
+- docs: BACKENDS.md, MODEL-ARCH-COVERAGE.md, FAQ five entries, VIDEO-ENGINE
+  resolver table, README diffusion/filters/transformer notes, ROADMAP
+  8.1/15.4/15.11 status, notebook multi-backend section (42 cells; SPM/TF/
+  Flax demos verified in-sandbox).
+
+**Fixed**
+- The Mitchell outer branch was missing its linear+constant terms - Catmull-Rom
+  now matches Keys a=-0.5 exactly and PIL BICUBIC at 48.5 dB; smoothing cubics
+  (mitchell/bspline/robidoux) honestly flagged interpolating=False. The
+  conformance _Tiny 'identity conv' was actually a box filter (eye(3)
+  broadcast) - now a true center-tap identity.
+
 ## V1.3.28
 
 **Added** - new technology adapters (ROADMAP 15.4.2 neural VFI + 8.1 JAX Math):

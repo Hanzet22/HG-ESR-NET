@@ -72,7 +72,16 @@ SUITES = [
     ('test_video_vfi_rife',     ('test_video_vfi_rife.py',),     True,  False, 300),  # RIFE weights, self-SKIPs offline
     ('test_video_vfi_film',     ('test_video_vfi_film.py',),     True,  False, 300),  # FILM weights, self-SKIPs offline
     ('test_video_benchmark_vfi', ('test_video_benchmark_vfi.py',), True, False, 600),  # RIFE A/B selftest
-    ('test_video_stress',       ('test_video_stress.py',),       False, False, 600),  # 600-frame long clip
+    ('test_video_stress',       ('test_video_stress.py',),       False, False, 600),
+    # multi-backend cycle (SPM / TF / Flax / Diffusion / coverage / cross-framework)
+    ('test_spm',                ('test_spm.py',),                False, False, 300),
+    ('test_spm_cli',            ('test_spm_cli.py',),            False, False, 300),
+    ('test_tf_backend',         ('test_tf_backend.py',),         False, False, 300),
+    ('test_flax_backend',       ('test_flax_backend.py',),       False, False, 300),
+    ('test_diffusion',          ('test_diffusion.py',),          False, False, 300),
+    ('test_diffusion_cli',      ('test_diffusion_cli.py',),      False, False, 300),
+    ('test_cross_framework',    ('test_cross_framework.py',),    False, False, 600),
+    ('test_transformer_archs',  ('test_transformer_archs.py',),  True,  False, 600),  # 600-frame long clip
     ('test_video_integration',  ('test_video_integration.py',),  False, True,  600),  # + PyAV
 ]
 
