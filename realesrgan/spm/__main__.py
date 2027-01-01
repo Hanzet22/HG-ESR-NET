@@ -14,6 +14,7 @@ import json
 
 from .capability import discover
 from .formats import list_formats, registry_problems
+from .methods import CATALOG, catalog_problems, list_methods
 from .resolver import resolve
 from .validation import audit_and_validate
 
@@ -61,6 +62,10 @@ def build_report() -> dict:
             'formats': list_formats(),
             'problems': registry_problems(),
         },
+        'methods': {
+            'catalog': list_methods(),
+            'problems': catalog_problems(),
+        },
         'sample_resolutions': resolutions,
     }
 
@@ -85,9 +90,15 @@ def build_audit_report(path: str) -> dict:
     capability = discover()
     device = capability.preferred_device()
     report = {'checkpoint': path, 'stack': capability.torch_version, 'device': device.kind}
+    from .methods import recommend_methods
+    from .validation import audit_checkpoint
+    audit = audit_checkpoint(state_dict)
+    report['audit'] = audit
     for requested in AUDIT_REQUESTS:
         try:
-            report[requested] = audit_and_validate(state_dict, capability, requested, device.kind)
+            result = audit_and_validate(state_dict, capability, requested, device.kind)
+            result['applicable_methods'] = recommend_methods(audit, resolve(requested, capability, device.kind))
+            report[requested] = result
         except (KeyError, ValueError) as exc:
             report[requested] = {'error': str(exc)}
     return report
@@ -97,8 +108,11 @@ def main() -> None:
     """Print the SPM report (and optional checkpoint audit) as JSON."""
     parser = argparse.ArgumentParser(description='SPM capability report and checkpoint audit')
     parser.add_argument('model', nargs='?', default=None, help='optional checkpoint path (.pth) to audit')
+    parser.add_argument('--methods', action='store_true', help='print the quantization method catalog as JSON')
     args = parser.parse_args()
-    if args.model:
+    if args.methods:
+        report = {'methods': {key: vars(method) for key, method in CATALOG.items()}, 'problems': catalog_problems()}
+    elif args.model:
         report = build_audit_report(args.model)
     else:
         report = build_report()

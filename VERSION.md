@@ -9,6 +9,31 @@ attribution specifics.
 
 ---
 
+## V1.3.32
+
+**Added** - the SPM quantization method catalog (ROADMAP 5):
+- `realesrgan/spm/methods.py`: 16 methods with targets, granularity,
+  calibration/training requirements, and runtime overhead - PTQ (static/
+  dynamic), weight-only/activation-only/weight-and-activation, QAT with
+  the straight-through estimator and fake quantization, the outlier-aware
+  family (LLM.int8, SmoothQuant, SpQR, Hadamard incoherence processing),
+  GPTQ/AWQ weight-only error compensation, NF4/QLoRA low-bit fine-tuning,
+  stochastic rounding, and delayed (amax-history) scaling.
+- `recommend_methods(audit, resolution)`: honest inference-time advice.
+  Only training-free methods are ever recommended, every entry carries a
+  *why*, no-runtime stacks get deferred advice instead of invented
+  answers, and the recommendation never quantizes anything (ROADMAP
+  11.8) - producing a quantized checkpoint stays an explicit offline
+  operation.
+- `python -m realesrgan.spm --methods`: prints the full catalog as JSON;
+  checkpoint audit reports now include `applicable_methods` per request.
+- 9 new tests (59 SPM+CLI total): catalog coherence, ROADMAP 5 flagship
+  presence with honest requirements, validation catches, per-storage
+  recommendations, deferred no-torch advice, and a training-free
+  guarantee across every storage/resolution pair.
+
+---
+
 ## V1.3.31
 
 **Added** - SPM-driven `--precision` on the inference CLI (ROADMAP 3.4,
