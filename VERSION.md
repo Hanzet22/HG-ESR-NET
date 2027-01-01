@@ -9,6 +9,32 @@ attribution specifics.
 
 ---
 
+## V1.3.31
+
+**Added** - SPM-driven `--precision` on the inference CLI (ROADMAP 3.4,
+3.7, and the 11.8 decide/execute split):
+- `inference_realesrgan.py` gains `--precision <registry-key>` (all 33
+  SPM keys offered dynamically). The request is resolved against the
+  real machine before the model loads; the resolved engine ``half``
+  flag is applied, and the log line names requested, effective,
+  accumulation, execution path, and what the engine will execute.
+- Honesty rules preserved end to end: a request whose effective
+  precision is not fp16/fp32 (e.g. natively-supported bf16) still runs
+  - as fp32 - with an explicit adapter-limitation warning; conversion
+  and unavailable paths pass their warnings through; `--precision`
+  overrides `--fp32` with a recorded notice; no-SPM environments fall
+  back to the legacy fp16/fp32 switch with a warning.
+- The run manifest records `precision` (engine-executed) plus a new
+  `spm_precision` block (requested/effective/accumulation/execution
+  path/warnings), so every run shows both the decision and the
+  execution (ROADMAP 16 manifest discipline).
+- 9 new tests (50 SPM+CLI total) with injectable fake capabilities:
+  legacy behavior preservation, native/fallback/conversion/unavailable
+  mappings, the adapter-limitation warning, unknown-key failure, and
+  the no-SPM fallback.
+
+---
+
 ## V1.3.30
 
 **Added** - SPM checkpoint audit and conversion validation (ROADMAP 3.3,
