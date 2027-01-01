@@ -34,13 +34,21 @@ FALLBACK_CHAINS: dict[str, tuple[str, ...]] = {
     'nvfp4': ('mxfp4', 'bf16', 'fp32'),
     'fp6e3m2': ('bf16', 'fp32'),
     'fp6e2m3': ('bf16', 'fp32'),
+    'mxfp6': ('bf16', 'fp32'),
     'fp4e2m1': ('bf16', 'fp32'),
     'fp3e1m1': ('bf16', 'fp32'),
+    'int16': ('int8', 'fp16', 'fp32'),
     'int8': ('uint8', 'fp16', 'fp32'),
+    'mxint8': ('int8', 'fp16', 'fp32'),
     'uint8': ('int8', 'fp16', 'fp32'),
+    'int7': ('int8', 'fp16', 'fp32'),
+    'int6': ('int8', 'fp16', 'fp32'),
+    'int5': ('int8', 'fp16', 'fp32'),
     'int4': ('int8', 'fp16', 'fp32'),
     'uint4': ('uint8', 'fp16', 'fp32'),
+    'int3': ('int8', 'fp16', 'fp32'),
     'int2': ('int8', 'fp16', 'fp32'),
+    'nf4': ('fp16', 'fp32'),
 }
 
 ACCUMULATION_DEFAULTS: dict[str, str] = {
@@ -50,9 +58,17 @@ ACCUMULATION_DEFAULTS: dict[str, str] = {
     'fp8e4m3': 'fp32',
     'fp8e5m2': 'fp32',
     'mxfp8': 'fp32',
+    'mxfp6': 'fp32',
+    'int16': 'int32',
     'int8': 'int32',
+    'mxint8': 'int32',
     'uint8': 'int32',
+    'int7': 'int32',
+    'int6': 'int32',
+    'int5': 'int32',
     'int4': 'int32',
+    'int3': 'int32',
+    'nf4': 'fp32',
 }
 
 

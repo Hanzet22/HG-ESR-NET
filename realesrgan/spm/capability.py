@@ -16,7 +16,7 @@ from __future__ import annotations
 import platform
 from dataclasses import dataclass, field
 
-DTYPES_PROBED = ('fp64', 'fp32', 'bf16', 'fp16', 'fp8e4m3', 'fp8e5m2', 'int8', 'uint8', 'int64')
+DTYPES_PROBED = ('fp64', 'fp32', 'bf16', 'fp16', 'fp8e4m3', 'fp8e5m2', 'int16', 'int8', 'uint8', 'int64')
 
 _TORCH_DTYPES = {
     'fp64': 'float64',
@@ -26,6 +26,7 @@ _TORCH_DTYPES = {
     'fp8e4m3': 'float8_e4m3fn',
     'fp8e5m2': 'float8_e5m2',
     'int8': 'int8',
+    'int16': 'int16',
     'uint8': 'uint8',
     'int64': 'int64',
 }

@@ -9,6 +9,31 @@ attribution specifics.
 
 ---
 
+## V1.3.29
+
+**Added** - SPM registry expansion (ROADMAP 4.2/4.3/4.4): the precision
+registry grows from 25 to 33 formats, closing the explicitly listed gaps.
+- Integers: `int16` (now also dtype-probed by capability discovery),
+  `int7`, `int6`, `int5`, `int3` - the sub-byte family bridges through
+  `int8` in the resolver with `int32` accumulation.
+- Block-scaled: `mxfp6` (OCP MX, E3M2/E2M3 element layouts sharing one
+  E8M0-scaled block format - the element encoding alone is not the
+  format) and `mxint8` (int8 elements with E8M0 block scales every 32
+  elements).
+- Codebook: `nf4` opens the codebook family (4-bit NormalFloat,
+  quantile-matched levels, weight-only) - the resolver labels it
+  conversion-only, never native.
+- `python -m realesrgan.spm` sample requests extended
+  (mxfp6/int8/nf4), and 6 new tests cover the block-scale metadata,
+  the codebook family, and the sub-byte fallback bridge (32 total).
+
+Still open in ROADMAP 4: fixed-point Q formats, posit/takum/DLFloat
+research number systems, and the wider codebook families (PQ/AQ,
+AQLM/QuIP#/QTIP/VPTQ, GGUF K-quants) plus the 5 quantization *methods*
+of ROADMAP 5.
+
+---
+
 ## V1.3.28
 
 **Added** - the SPM core (Supporting Precision Mechanism, ROADMAP 3.1/3.2/3.4/3.5):

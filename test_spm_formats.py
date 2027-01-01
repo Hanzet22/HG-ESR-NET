@@ -1,7 +1,7 @@
 """Tests for the SPM format registry (ROADMAP 3.2, 4.3)."""
 import pytest
 
-from realesrgan.spm.formats import FormatSpec, get_format, list_formats, registry_problems
+from realesrgan.spm.formats import REGISTRY, FormatSpec, get_format, list_formats, registry_problems
 
 
 def test_registry_metadata_is_coherent():
@@ -67,3 +67,31 @@ def test_format_spec_rejects_float_without_bias():
     """validate() catches float-like specs missing an exponent bias."""
     broken = FormatSpec(key='bad', family='float', bits=16, exponent_bits=5, mantissa_bits=10)
     assert any('exponent bias' in problem for problem in broken.validate())
+
+
+def test_mxfp6_keeps_dual_layout_metadata():
+    """MXFP6 records one block format whose element layouts E3M2/E2M3 share scales."""
+    spec = get_format('mxfp6')
+    assert spec.block_size == 32 and spec.scale_format == 'e8m0'
+    assert spec.exponent_bits == 3 and spec.mantissa_bits == 2
+    assert spec.validate() == []
+    assert spec.bits == get_format('fp6e3m2').bits + 0
+
+
+def test_mxint8_is_block_scaled_integer():
+    """MXINT8 is integer, not minifloat, and requires E8M0 scales per 32 elements."""
+    spec = get_format('mxint8')
+    assert spec.family == 'int' and spec.is_block_scaled
+    assert spec.scale_format == 'e8m0' and spec.block_size == 32
+    assert spec.torch_dtype is None
+    assert spec.validate() == []
+
+
+def test_nf4_opens_the_codebook_family():
+    """NF4 is the first codebook entry: quantile levels, weight-only, no torch dtype."""
+    spec = get_format('nf4')
+    assert spec.family == 'codebook' and spec.bits == 4
+    assert spec.torch_dtype is None and not spec.is_float_like
+    assert spec.validate() == []
+    codebook_keys = [k for k in REGISTRY if get_format(k).family == 'codebook']
+    assert codebook_keys == ['nf4']
