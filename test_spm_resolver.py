@@ -139,3 +139,29 @@ def test_resolution_to_dict_round_trips(cpu_fp32_capability):
     result = resolve('fp32', cpu_fp32_capability, device_kind='cpu')
     payload = json.dumps(result.to_dict())
     assert 'native' in payload and '"effective": "fp32"' in payload
+
+
+def test_int16_falls_back_when_the_stack_lacks_it(cpu_fp32_capability):
+    """The fp32-only fake exposes no int16, so the chain walks to int8 with a reason."""
+    result = resolve('int16', cpu_fp32_capability, device_kind='cpu')
+    assert result.effective == 'int8'
+    assert result.execution_path == 'fallback'
+    assert result.accumulation == 'int32'
+    assert any('int16' in reason and 'int8' in reason for reason in result.reasons)
+
+
+def test_nf4_is_always_conversion_never_native(cpu_fp32_capability):
+    """Codebook formats have no torch dtype, so they resolve through conversion only."""
+    result = resolve('nf4', cpu_fp32_capability, device_kind='cpu')
+    assert result.effective != 'nf4'
+    assert result.execution_path == 'conversion'
+    assert result.accumulation == 'fp32'
+    assert any('no standalone torch dtype' in reason for reason in result.reasons)
+
+
+def test_sub_byte_integer_formats_share_the_int8_bridge():
+    """int7/int6/int5/int3 all fall back through int8 before floating point."""
+    for key in ('int7', 'int6', 'int5', 'int3'):
+        chain = FALLBACK_CHAINS[key]
+        assert chain[0] == 'int8', f'{key} must bridge through int8 first'
+        assert ACCUMULATION_DEFAULTS[key] == 'int32'

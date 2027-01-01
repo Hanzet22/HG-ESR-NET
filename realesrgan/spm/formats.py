@@ -251,6 +251,21 @@ REGISTRY: dict[str, FormatSpec] = {
         torch_dtype=None,
         standard='OCP MX',
         description='OCP MXFP8: E4M3 elements with E8M0 block scales every 32 elements.'),
+    'mxfp6':
+    _spec(
+        key='mxfp6',
+        family='minifloat',
+        bits=6,
+        exponent_bits=3,
+        mantissa_bits=2,
+        exponent_bias=3,
+        finite_only=True,
+        scale_format='e8m0',
+        block_size=32,
+        torch_dtype=None,
+        standard='OCP MX',
+        description='OCP MXFP6: E3M2 and E2M3 element layouts share one block format with '
+        'E8M0 scales every 32 elements; the element encoding alone is not the format.'),
     'mxfp4':
     _spec(
         key='mxfp4',
@@ -305,6 +320,13 @@ REGISTRY: dict[str, FormatSpec] = {
         bits=32,
         torch_dtype='torch.int32',
         description='int32; the default accumulation format for integer work.'),
+    'int16':
+    _spec(
+        key='int16',
+        family='int',
+        bits=16,
+        torch_dtype='torch.int16',
+        description='int16; mid-range integer storage; supported as a torch dtype but rare in SR.'),
     'int8':
     _spec(
         key='int8',
@@ -312,6 +334,37 @@ REGISTRY: dict[str, FormatSpec] = {
         bits=8,
         torch_dtype='torch.int8',
         description='int8; the classic quantized inference format.'),
+    'mxint8':
+    _spec(
+        key='mxint8',
+        family='int',
+        bits=8,
+        scale_format='e8m0',
+        block_size=32,
+        torch_dtype=None,
+        standard='OCP MX',
+        description='OCP MXINT8: int8 elements with E8M0 power-of-two block scales every 32 elements.'),
+    'int7':
+    _spec(
+        key='int7',
+        family='int',
+        bits=7,
+        torch_dtype=None,
+        description='int7; packed sub-byte integer storage; vendor-specific packing.'),
+    'int6':
+    _spec(
+        key='int6',
+        family='int',
+        bits=6,
+        torch_dtype=None,
+        description='int6; packed sub-byte integer storage; vendor-specific packing.'),
+    'int5':
+    _spec(
+        key='int5',
+        family='int',
+        bits=5,
+        torch_dtype=None,
+        description='int5; packed sub-byte integer storage; vendor-specific packing.'),
     'uint8':
     _spec(
         key='uint8',
@@ -338,6 +391,17 @@ REGISTRY: dict[str, FormatSpec] = {
         description='uint4; vendor-specific packed storage.'),
     'int2':
     _spec(key='int2', family='int', bits=2, torch_dtype=None, description='int2; ternary-adjacent research storage.'),
+    'int3':
+    _spec(key='int3', family='int', bits=3, torch_dtype=None, description='int3; packed sub-byte integer storage.'),
+    'nf4':
+    _spec(
+        key='nf4',
+        family='codebook',
+        bits=4,
+        torch_dtype=None,
+        standard='bitsandbytes QLoRA',
+        description='4-bit NormalFloat: 16 quantile-matched codebook levels of a normal '
+        'distribution; weight-only, dequantized to a float dtype before compute.'),
 }
 
 

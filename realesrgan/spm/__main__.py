@@ -12,7 +12,7 @@ from .capability import discover
 from .formats import list_formats, registry_problems
 from .resolver import resolve
 
-SAMPLE_REQUESTS = ('fp32', 'fp16', 'bf16', 'fp8e4m3', 'nvfp4')
+SAMPLE_REQUESTS = ('fp32', 'fp16', 'bf16', 'fp8e4m3', 'mxfp6', 'int8', 'nf4', 'nvfp4')
 
 
 def build_report() -> dict:

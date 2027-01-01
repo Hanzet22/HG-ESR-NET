@@ -9,6 +9,64 @@ attribution specifics.
 
 ---
 
+## V1.3.29
+
+**Added** - SPM registry expansion (ROADMAP 4.2/4.3/4.4): the precision
+registry grows from 25 to 33 formats, closing the explicitly listed gaps.
+- Integers: `int16` (now also dtype-probed by capability discovery),
+  `int7`, `int6`, `int5`, `int3` - the sub-byte family bridges through
+  `int8` in the resolver with `int32` accumulation.
+- Block-scaled: `mxfp6` (OCP MX, E3M2/E2M3 element layouts sharing one
+  E8M0-scaled block format - the element encoding alone is not the
+  format) and `mxint8` (int8 elements with E8M0 block scales every 32
+  elements).
+- Codebook: `nf4` opens the codebook family (4-bit NormalFloat,
+  quantile-matched levels, weight-only) - the resolver labels it
+  conversion-only, never native.
+- `python -m realesrgan.spm` sample requests extended
+  (mxfp6/int8/nf4), and 6 new tests cover the block-scale metadata,
+  the codebook family, and the sub-byte fallback bridge (32 total).
+
+Still open in ROADMAP 4: fixed-point Q formats, posit/takum/DLFloat
+research number systems, and the wider codebook families (PQ/AQ,
+AQLM/QuIP#/QTIP/VPTQ, GGUF K-quants) plus the 5 quantization *methods*
+of ROADMAP 5.
+
+---
+
+## V1.3.28
+
+**Added** - the SPM core (Supporting Precision Mechanism, ROADMAP 3.1/3.2/3.4/3.5):
+- `realesrgan/spm/formats.py`: a 25-entry precision-format registry with exact
+  encoding metadata (bits, exponent/mantissa widths, bias, signedness,
+  finite-only flags, scale formats, standards, dialect lineage). IEEE
+  binaries, NVIDIA TF32 (19-bit encoding in a 32-bit container), OCP FP8
+  (E4M3/E5M2), the FNUZ dialects, FP6/FP4/FP3 minifloats, and the block-scaled
+  MXFP4 vs NVFP4 identities kept distinct (block 32 vs 16, e8m0 vs fp8e4m3
+  scale), plus the integer family. Import-light: no torch required.
+- `realesrgan/spm/capability.py`: honest hardware/software stack discovery.
+  Every dtype flag comes from a real `torch.zeros` probe on a real device
+  handle (CPU/CUDA/ROCm/MPS/XPU); an unavailable accelerator is reported as
+  absent, never assumed. torch/onnxruntime/jax are all optional and
+  injectable, so the module imports cleanly in bare tooling and CI.
+- `realesrgan/spm/resolver.py`: the precision resolver. It keeps requested,
+  effective, and accumulation precision distinguishable, walks deterministic
+  fallback chains (every non-terminal format has one), labels conversion-only
+  formats honestly (never claimed native), records a reason for every
+  decision and a warning for every silent-would-be conversion (checkpoint
+  dtype mismatch, fp16-on-cpu kernel gaps, no-torch = NOT applied).
+- `python -m realesrgan.spm`: a JSON capability/resolution report for the
+  running stack (stack versions, devices, per-format resolutions for a sample
+  request set) for manifests, CI, and debugging.
+- 26 new tests (registry coherence and bit-layout sums, MXFP4 != NVFP4,
+  FNUZ dialect identity, capability probing with fake torch stacks, resolver
+  fallback/conversion/unavailable paths, chain coverage, JSON round-trip).
+
+SPM decides, never executes (ROADMAP 11.8): it reports what the stack can
+honor and why; execution wiring comes in the following increments.
+
+---
+
 ## V1.3.27
 
 **Added** - the PyAV transport is wired into the CLI (ROADMAP 15.3):
