@@ -29,6 +29,24 @@ attribution specifics.
   and measured speedup instead of quoting one number.
 - CLI: `python -m realesrgan.spm --efficiency`.
 - 7 new tests.
+## V1.3.34
+
+**Added** - the format registry completes ROADMAP 4 coverage (33 -> 55 formats):
+- ROADMAP 4.1: DLFloat (1S/6E/9M, no subnormals; the 31/32 bias discrepancy in
+  secondary sources is recorded, not hidden), posit<16,2>/posit<32,2> with
+  quire notes, takum-16 (CoNGA 2024), block floating point (BFP16), and
+  Flexpoint as a new `shared_exponent` family.
+- ROADMAP 4.2: fixed-point Q7.8/Q15.16/Q31.32 (new `fixed` family with an
+  explicit `fraction_bits` field), dynamic fixed point (fraction width kept as
+  side metadata), and uint3.
+- ROADMAP 4.4: product/additive quantization, AQLM, QuIP/QuIP# (dialect
+  linkage), QTIP, VPTQ, and the GGUF block quantization family (Q8_0, Q4_K,
+  Q5_K, Q6_K) with block sizes, scale placement, and real bits-per-weight
+  instead of bare bit labels.
+- Resolver: every new key has a fallback chain; the shared-exponent family
+  must record its scale and fixed formats validate their fraction width.
+- 5 new tests; the SPM suite grows accordingly.
+
 ## V1.3.33
 
 **Added** - the SPM hardware paradigm registry (ROADMAP 7):

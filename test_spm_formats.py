@@ -94,4 +94,67 @@ def test_nf4_opens_the_codebook_family():
     assert spec.torch_dtype is None and not spec.is_float_like
     assert spec.validate() == []
     codebook_keys = [k for k in REGISTRY if get_format(k).family == 'codebook']
-    assert codebook_keys == ['nf4']
+    assert len(codebook_keys) == 8
+    assert set(codebook_keys) == {'nf4', 'pq', 'aq', 'aqlm', 'quip', 'quips', 'qtip', 'vptq'}
+
+
+def test_roadmap_4_registry_is_complete():
+    """Every explicitly listed ROADMAP 4 format family is represented."""
+    assert len(REGISTRY) == 55
+    for key in ('dlfloat', 'posit16', 'posit32', 'takum16', 'bfp16', 'flexpoint'):
+        assert key in REGISTRY, f'ROADMAP 4.1 missing {key}'
+    for key in ('q78', 'q1516', 'q3132', 'dynfxp', 'uint3'):
+        assert key in REGISTRY, f'ROADMAP 4.2 missing {key}'
+    for key in ('mxfp8', 'mxfp6', 'mxfp4', 'mxint8', 'nvfp4'):
+        assert key in REGISTRY, f'ROADMAP 4.3 missing {key}'
+    for key in ('pq', 'aq', 'aqlm', 'quip', 'quips', 'qtip', 'vptq', 'gguf_q4k', 'gguf_q5k', 'gguf_q6k', 'gguf_q8_0'):
+        assert key in REGISTRY, f'ROADMAP 4.4 missing {key}'
+
+
+def test_dlfloat_records_exact_layout_and_open_question():
+    """DLFloat is 1S/6E/9M with no subnormals; the 31/32 bias discrepancy stays visible."""
+    spec = get_format('dlfloat')
+    assert (spec.bits, spec.exponent_bits, spec.mantissa_bits) == (16, 6, 9)
+    assert spec.exponent_bias == 32
+    assert 'no subnormals' in spec.description
+    assert '31 or 32' in spec.description
+    assert spec.validate() == []
+
+
+def test_fixed_point_records_fraction_bits():
+    """Q formats carry their fraction width; dynamic fixed point keeps it as side metadata."""
+    assert get_format('q78').fraction_bits == 8
+    assert get_format('q1516').fraction_bits == 16
+    assert get_format('q3132').fraction_bits == 32
+    dyn = get_format('dynfxp')
+    assert dyn.fraction_bits is None
+    assert 'side metadata' in dyn.description
+    for key in ('q78', 'q1516', 'q3132'):
+        spec = get_format(key)
+        assert spec.family == 'fixed' and spec.exponent_bits is None
+        assert spec.validate() == []
+
+
+def test_shared_exponent_formats_require_scale_metadata():
+    """BFP16 and Flexpoint carry shared scales; the validator rejects one without them."""
+    for key in ('bfp16', 'flexpoint'):
+        spec = get_format(key)
+        assert spec.family == 'shared_exponent' and spec.scale_format
+        assert spec.torch_dtype is None
+        assert spec.validate() == []
+    broken = FormatSpec(key='bad_bfp', family='shared_exponent', bits=16)
+    assert any('shared-exponent' in problem for problem in broken.validate())
+
+
+def test_gguf_k_quants_carry_block_metadata():
+    """GGUF entries record block structure and scale placement, not just a bit label."""
+    q4k = get_format('gguf_q4k')
+    assert q4k.block_size == 256 and q4k.scale_format == 'gguf_k_subblock'
+    assert q4k.bits == 4 and '4.5 bits per weight' in q4k.description
+    assert get_format('gguf_q5k').block_size == 256
+    assert get_format('gguf_q6k').bits == 6
+    q8 = get_format('gguf_q8_0')
+    assert q8.block_size == 32 and q8.is_block_scaled
+    for key in ('gguf_q4k', 'gguf_q5k', 'gguf_q6k', 'gguf_q8_0'):
+        assert get_format(key).validate() == []
+    assert get_format('quips').dialect_of == 'quip'

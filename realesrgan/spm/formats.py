@@ -30,6 +30,7 @@ class FormatSpec:
     finite_only: bool = False
     scale_format: str | None = None
     block_size: int | None = None
+    fraction_bits: int | None = None
     torch_dtype: str | None = None
     standard: str | None = None
     dialect_of: str | None = None
@@ -62,6 +63,10 @@ class FormatSpec:
             problems.append(f'{self.key}: integer formats must not carry exponent/mantissa widths')
         if self.is_block_scaled and self.scale_format is None:
             problems.append(f'{self.key}: block-scaled formats need a scale format')
+        if self.family == 'shared_exponent' and self.scale_format is None:
+            problems.append(f'{self.key}: shared-exponent formats need a scale format')
+        if self.family == 'fixed' and self.fraction_bits is not None and self.fraction_bits >= self.bits:
+            problems.append(f'{self.key}: fraction bits must be smaller than the total width')
         if self.dialect_of is not None and self.dialect_of not in REGISTRY:
             problems.append(f'{self.key}: dialect_of points outside the registry')
         return problems
@@ -402,6 +407,218 @@ REGISTRY: dict[str, FormatSpec] = {
         standard='bitsandbytes QLoRA',
         description='4-bit NormalFloat: 16 quantile-matched codebook levels of a normal '
         'distribution; weight-only, dequantized to a float dtype before compute.'),
+    'dlfloat':
+    _spec(
+        key='dlfloat',
+        family='minifloat',
+        bits=16,
+        exponent_bits=6,
+        mantissa_bits=9,
+        exponent_bias=32,
+        torch_dtype=None,
+        standard='IBM DLFloat (ARITH 2019)',
+        description='IBM 16-bit DL format: 1 sign, 6 exponent, 9 fraction bits; no '
+        'subnormals, unsigned zero, single merged inf/NaN at the last code. Secondary '
+        'tabulations report the bias as 31 or 32; the registry records 32 and leaves '
+        'final bias confirmation to the implementation.'),
+    'posit16':
+    _spec(
+        key='posit16',
+        family='tapered',
+        bits=16,
+        torch_dtype=None,
+        standard='posit standard draft (ES=2)',
+        description='Posit<16,2>: regime-based tapered precision with exactness '
+        'concentrated near 1, paired with a 32-bit quire accumulator. Successor to the '
+        'unum type-III proposal; no native SR backend exists.'),
+    'posit32':
+    _spec(
+        key='posit32',
+        family='tapered',
+        bits=32,
+        torch_dtype=None,
+        standard='posit standard draft (ES=2)',
+        description='Posit<32,2>: wider tapered precision with a 64-bit quire; exponent '
+        'and mantissa widths vary per value, so no fixed split is recorded.'),
+    'takum16':
+    _spec(
+        key='takum16',
+        family='tapered',
+        bits=16,
+        torch_dtype=None,
+        standard='takum (CoNGA 2024)',
+        description='Takum-16: logarithmic tapered-precision format with a bounded '
+        'exponent encoding that keeps precision further from unity than posit; a linear '
+        '(floating-point) variant exists. Bounded taper simplifies hardware codecs.'),
+    'bfp16':
+    _spec(
+        key='bfp16',
+        family='shared_exponent',
+        bits=16,
+        scale_format='e8m0_shared',
+        torch_dtype=None,
+        description='Block floating point in its common 16-bit footprint: ~7-bit '
+        'mantissa elements sharing an 8-bit exponent per block; block size and scale '
+        'placement are implementation-defined. Ancestor of the MX block formats; '
+        'unrelated to bfloat16 despite the name.'),
+    'flexpoint':
+    _spec(
+        key='flexpoint',
+        family='shared_exponent',
+        bits=16,
+        scale_format='fp16_per_tensor',
+        torch_dtype=None,
+        standard='Nervana/Intel Flexpoint',
+        description='Per-tensor shared fp16 exponent over fixed-width integer '
+        'mantissas; a training-time format where tensors, not scalars, carry the scale.'),
+    'q78':
+    _spec(
+        key='q78',
+        family='fixed',
+        bits=16,
+        fraction_bits=8,
+        torch_dtype=None,
+        description='Q7.8 signed fixed point: 1 sign + 7 integer + 8 fraction bits; '
+        'classic DSP/audio scaling.'),
+    'q1516':
+    _spec(
+        key='q1516',
+        family='fixed',
+        bits=32,
+        fraction_bits=16,
+        torch_dtype=None,
+        description='Q15.16 signed fixed point: 1 sign + 15 integer + 16 fraction bits.'),
+    'q3132':
+    _spec(
+        key='q3132',
+        family='fixed',
+        bits=64,
+        fraction_bits=32,
+        torch_dtype=None,
+        description='Q31.32 signed fixed point: 1 sign + 31 integer + 32 fraction bits.'),
+    'dynfxp':
+    _spec(
+        key='dynfxp',
+        family='fixed',
+        bits=8,
+        torch_dtype=None,
+        description='Dynamic fixed point: per-layer (or per-tensor) fractional lengths '
+        'over int8/int16 elements, chosen from the observed dynamic range; the fraction '
+        'width is side metadata, not a format constant.'),
+    'uint3':
+    _spec(
+        key='uint3',
+        family='uint',
+        bits=3,
+        signed=False,
+        torch_dtype=None,
+        description='uint3; packed unsigned sub-byte storage; vendor-specific packing.'),
+    'pq':
+    _spec(
+        key='pq',
+        family='codebook',
+        bits=8,
+        torch_dtype=None,
+        description='Product quantization: a vector is split into m subvectors, each '
+        'coded by an 8-bit index into its own k-means codebook; effective bits per '
+        'scalar = 8*m/d, not a fixed dtype.'),
+    'aq':
+    _spec(
+        key='aq',
+        family='codebook',
+        bits=8,
+        torch_dtype=None,
+        description='Additive quantization: a vector is approximated by the sum of one '
+        'codeword from each of m codebooks, loosening the sub-space independence PQ '
+        'imposes.'),
+    'aqlm':
+    _spec(
+        key='aqlm',
+        family='codebook',
+        bits=2,
+        torch_dtype=None,
+        description='AQLM: additive quantization with learned codebooks and group-wise '
+        '16-bit indices; typically 2-3.5 effective bits per weight, tuned with a small '
+        'calibration/fine-tuning budget.'),
+    'quip':
+    _spec(
+        key='quip',
+        family='codebook',
+        bits=2,
+        torch_dtype=None,
+        description='QuIP: 2-bit weight quantization using LDPC-based incoherence '
+        'processing so weights become codeword-like before quantization.'),
+    'quips':
+    _spec(
+        key='quips',
+        family='codebook',
+        bits=2,
+        torch_dtype=None,
+        dialect_of='quip',
+        description='QuIP#: replaces LDPC incoherence with random Hadamard rotations '
+        'and E8-lattice codebooks plus low-rank fine-tuning; still 2-bit class.'),
+    'qtip':
+    _spec(
+        key='qtip',
+        family='codebook',
+        bits=2,
+        torch_dtype=None,
+        description='QTIP: trellis-coded quantization (low-complexity LTCQ) over '
+        'incoherence-processed weights; ~2-4 effective bits per weight.'),
+    'vptq':
+    _spec(
+        key='vptq',
+        family='codebook',
+        bits=2,
+        torch_dtype=None,
+        description='VPTQ: vector post-training quantization with learned per-layer '
+        'codebooks and residual codebooks; typical 1.5-2.2 bits per weight.'),
+    'gguf_q8_0':
+    _spec(
+        key='gguf_q8_0',
+        family='int',
+        bits=8,
+        scale_format='fp16_per_block',
+        block_size=32,
+        torch_dtype=None,
+        standard='GGUF',
+        description='GGUF Q8_0: 8-bit elements with one fp16 scale per 32-element block '
+        '(34 bytes per block, ~8.5 bits per weight).'),
+    'gguf_q4k':
+    _spec(
+        key='gguf_q4k',
+        family='int',
+        bits=4,
+        scale_format='gguf_k_subblock',
+        block_size=256,
+        torch_dtype=None,
+        standard='GGUF K-quants',
+        description='GGUF Q4_K: 256-element superblock of 8 sub-blocks (32 each) with '
+        'per-sub-block fp16 scale and min plus 6-bit quantized scale adjustments; 144 '
+        'bytes per block, ~4.5 bits per weight. _S/_M/_L variants mix block types.'),
+    'gguf_q5k':
+    _spec(
+        key='gguf_q5k',
+        family='int',
+        bits=5,
+        scale_format='gguf_k_subblock',
+        block_size=256,
+        torch_dtype=None,
+        standard='GGUF K-quants',
+        description='GGUF Q5_K: the Q4_K block structure with 5-bit elements plus a '
+        '32-bit high-bit mask; 176 bytes per block, ~5.5 bits per weight.'),
+    'gguf_q6k':
+    _spec(
+        key='gguf_q6k',
+        family='int',
+        bits=6,
+        scale_format='int8_per_subblock',
+        block_size=256,
+        torch_dtype=None,
+        standard='GGUF K-quants',
+        description='GGUF Q6_K: 256-element block of 16 sub-blocks (16 each), 6-bit '
+        'elements, 8-bit scales and 2-bit super-scales; 210 bytes per block, ~6.6 bits '
+        'per weight.'),
 }
 
 
