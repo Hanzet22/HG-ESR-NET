@@ -24,10 +24,9 @@ without that package installed.)
 
 import base64
 import os
-import urllib.error
-
 import pytest
 import torch
+import urllib.error
 from torch.nn import functional as F
 
 try:

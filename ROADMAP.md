@@ -1,9 +1,9 @@
 # Supporting Precision Mechanism (SPM)
 ## HG-ESR-NET Processing & Hardware Compatibility Roadmap
 
-> Roadmap established: 22 December 2026  
-> Research foundation: **AI Processing 2010–2027: Semua Full Research**  
-> Scope: numerical formats, quantization, accelerator architectures, hardware execution, software stacks, sparsity, pruning, distillation, MoE, memory efficiency, and emerging computing paradigms.  
+> Roadmap established: 22 December 2026
+> Research foundation: **AI Processing 2010–2027: Semua Full Research**
+> Scope: numerical formats, quantization, accelerator architectures, hardware execution, software stacks, sparsity, pruning, distillation, MoE, memory efficiency, and emerging computing paradigms.
 > Status note: this document records the intended coverage and engineering direction. A roadmap target is not a claim that the current release already implements or has validated every listed format, device, backend, or computing paradigm. 2027 items remain roadmap/vendor claims unless independently demonstrated.
 
 ---
