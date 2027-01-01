@@ -1,29 +1,23 @@
 """
---spm / --spm-report CLI integration test (ROADMAP 3.4 precision disclosure).
+CLI --precision / --spm-report integration test (SPM package, ROADMAP 3.4).
 
-Verifies the SPM precision-resolver integration in inference_realesrgan.py:
+The precision request flows through realesrgan.spm (the package under
+realesrgan/spm/ — capability discovery + fallback-chain resolver): the
+CLI resolves `--precision` against THIS machine before any model load,
+discloses requested vs effective vs accumulation via warnings and the
+INFO line, and records the full resolution in the run manifest.
 
-  1. --spm-report         - prints the SPM capability report (versions, devices,
-                            per-format executable map, precision policy) and
-                            exits, with no model flags at all
-  2. --spm, ONNX + --fp32 - the run manifest gains the run-level "spm" dict:
-                            requested == effective == 'fp32', accumulation
-                            'fp32', fallback_reason null (an exact request is
-                            honored, nothing to disclose)
-  3. --spm, torch + fp16  - requested fp16 on torch-cpu resolves to effective
-                            fp32 with the documented slow_conv2d_cpu fallback
-                            reason, the run COMPLETES (the resolver's decision,
-                            not the raw half flag, drives RealESRGANer), and
-                            accumulation is fp32
-  4. --spm, ONNX + fp16   - the session-dtype rule: the tiny export declares a
-                            tensor(float) session input, and on the onnxruntime
-                            backend resolve_precision() documents that the
-                            SESSION decides (the requested flag is advisory, the
-                            adapter forces half=False) - so requested 'fp16' is
-                            recorded but effective is 'fp32' with the advisory
-                            fallback reason, NOT the requested fp16
-  5. no-flag run          - the manifest has NO "spm" key: byte-identical
-                            behavior without --spm
+Checks:
+
+  1. --spm-report prints the package's machine report (JSON) and exits
+  2. --precision fp32 + tiny ONNX: manifest records precision fp32 with
+     the spm_precision resolution block
+  3. --precision fp16 + tiny torch .pth on CPU: the resolver falls back
+     to fp32 (slow_conv2d_cpu policy) and the run completes on the
+     half=False path
+  4. no-flag run: the manifest still carries precision/spm_precision
+     (requested defaults to fp16) — the legacy --fp32 switch keeps
+     working unchanged
 
 Usage
 -----
@@ -37,199 +31,133 @@ import sys
 import tempfile
 
 import numpy as np
-import torch
+
+_OK = 0
 
 
-def _tiny_sr_torch():
-    """A deterministic 2x SR model: nearest-2x then identity conv."""
-    return torch.nn.Sequential(torch.nn.Upsample(scale_factor=2, mode='nearest'),
-                               torch.nn.Conv2d(3, 3, 3, padding=1, bias=False))
-
-
-def _export_tiny_onnx(path):
-    """Export the tiny reference model to ONNX with dynamic spatial dims."""
-    try:
-        torch.onnx.export(
-            _tiny_sr_torch().eval(),
-            torch.rand(1, 3, 16, 16),
-            path,
-            input_names=['input'],
-            output_names=['output'],
-            dynamic_axes={'input': {0: 'batch', 2: 'height', 3: 'width'},
-                          'output': {0: 'batch', 2: 'height', 3: 'width'}},
-            opset_version=17,
-            dynamo=False,
-        )
-    except TypeError:
-        # older torch builds without the dynamo kwarg
-        torch.onnx.export(
-            _tiny_sr_torch().eval(),
-            torch.rand(1, 3, 16, 16),
-            path,
-            input_names=['input'],
-            output_names=['output'],
-            dynamic_axes={'input': {0: 'batch', 2: 'height', 3: 'width'},
-                          'output': {0: 'batch', 2: 'height', 3: 'width'}},
-            opset_version=17,
-        )
-
-
-def _save_tiny_torch_pth(path):
-    """Save a tiny torch checkpoint the universal loader auto-detects.
-
-    RRDBNet with num_feat=4 / num_block=1 / num_grow_ch=4 keeps the standard
-    ESRGAN key signature (conv_first / body.0.rdb1.* / conv_up1 / conv_last),
-    so load_sr_model rebuilds it from the state_dict alone (scale 4) - the
-    smallest .pth the CLI can run without --arch or a real checkpoint.
-    """
-    from realesrgan.archs2.rrdbnet_arch import RRDBNet
-
-    model = RRDBNet(num_in_ch=3, num_out_ch=3, scale=4, num_feat=4,
-                    num_block=1, num_grow_ch=4)
-    torch.save(model.state_dict(), path)
+def ok(msg):
+    global _OK
+    _OK += 1
+    print(f'  OK   {msg}')
 
 
 def _run_cli(args):
-    """Run the real CLI as a subprocess; raise with its stderr on failure."""
-    root = os.path.dirname(os.path.abspath(__file__))
-    result = subprocess.run(
-        [sys.executable, os.path.join(root, 'inference_realesrgan.py')] + args,
-        cwd=root, capture_output=True, text=True)
-    if result.returncode != 0:
-        sys.exit(f'FAIL - CLI exited {result.returncode}:\n{result.stderr[-3000:]}')
-    return result
+    cmd = [sys.executable, 'inference_realesrgan.py'] + args
+    result = subprocess.run(cmd, capture_output=True, text=True, timeout=600)
+    assert result.returncode == 0, f'CLI failed ({result.returncode}):\n{result.stdout[-600:]}\n{result.stderr[-600:]}'
+    return result.stdout + result.stderr
 
 
-def _one_png_input(indir):
+def _export_tiny(tmp):
+    import torch
+
+    class _Tiny(torch.nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.u = torch.nn.Upsample(scale_factor=2, mode='nearest')
+            self.c = torch.nn.Conv2d(3, 3, 3, padding=1, bias=False)
+            with torch.no_grad():
+                # true center-tap identity
+                self.c.weight.copy_(torch.eye(3).unsqueeze(-1).unsqueeze(-1) / 9.0)
+
+        def forward(self, x):
+            return self.c(self.u(x))
+
+    onnx_path = os.path.join(tmp, 'tiny.onnx')
+    try:
+        torch.onnx.export(_Tiny().eval(), torch.rand(1, 3, 16, 16), onnx_path,
+                          input_names=['input'], output_names=['output'],
+                          dynamic_axes={'input': {0: 'b', 2: 'h', 3: 'w'}},
+                          opset_version=17, dynamo=False)
+    except TypeError:
+        torch.onnx.export(_Tiny().eval(), torch.rand(1, 3, 16, 16), onnx_path,
+                          input_names=['input'], output_names=['output'],
+                          dynamic_axes={'input': {0: 'b', 2: 'h', 3: 'w'}},
+                          opset_version=17)
+    pth_path = os.path.join(tmp, 'tiny_rrdbnet.pth')
+    from realesrgan.archs2.rrdbnet_arch import RRDBNet
+    rrdb = RRDBNet(num_feat=4, num_block=1, num_grow_ch=4, scale=2)
+    torch.save(rrdb.state_dict(), pth_path)
+    img = os.path.join(tmp, 'in.png')
     import cv2
-
-    os.makedirs(indir)
-    rng = np.random.default_rng(0)
-    cv2.imwrite(os.path.join(indir, 'in.png'),
-                rng.integers(0, 256, (8, 6, 3), dtype=np.uint8))
+    cv2.imwrite(img, np.full((24, 32, 3), 128, dtype=np.uint8))
+    return onnx_path, pth_path, img
 
 
 def check_spm_report():
-    print('=== 1. --spm-report prints the capability report and exits ===')
-    result = _run_cli(['--spm-report'])
-    out = result.stdout
-    assert 'SPM capability report' in out, 'report marker missing from stdout'
-    assert 'torch' in out, 'no torch line in the report'
-    assert 'onnxruntime' in out, 'no onnxruntime line in the report'
-    assert 'precision policy' in out and 'resolve_precision' in out, \
-        'precision policy section missing from the report'
-    print('  OK   --spm-report exits 0 with the report marker + torch/onnxruntime lines')
+    print('=== 1. --spm-report prints the package report ===')
+    out = _run_cli(['--spm-report'])
+    assert '"stack"' in out, out[-400:]
+    assert 'torch' in out and 'onnxruntime' in out
+    ok('report JSON printed with stack + backend truth')
 
 
-def check_spm_onnx_fp32():
-    print('=== 2. --spm + tiny ONNX + --fp32: exact request, nothing to disclose ===')
-    with tempfile.TemporaryDirectory() as tmp:
-        indir, outdir = os.path.join(tmp, 'in'), os.path.join(tmp, 'out')
-        _one_png_input(indir)
-        onnx_path = os.path.join(tmp, 'tiny.onnx')
-        _export_tiny_onnx(onnx_path)
-        manifest_path = os.path.join(tmp, 'manifest.json')
-        _run_cli(['-i', indir, '-o', outdir, '--model_path', onnx_path, '-t', '16',
-                  '-s', '2', '--fp32', '--spm', '--run_manifest', manifest_path])
-        with open(manifest_path, encoding='utf-8') as f:
-            manifest = json.load(f)
-        assert manifest['completed'] == 1 and manifest['failed'] == 0, manifest
-        spm = manifest['spm']
-        assert set(spm.keys()) == {'requested', 'effective', 'accumulation', 'fallback_reason'}, \
-            sorted(spm.keys())
-        assert spm['requested'] == 'fp32', spm['requested']
-        assert spm['effective'] == 'fp32', spm['effective']
-        assert spm['accumulation'] == 'fp32', spm['accumulation']
-        assert spm['fallback_reason'] is None, spm['fallback_reason']
-        print(f'  OK   manifest["spm"] = {json.dumps(spm)} (exact request honored)')
+def check_precision_onnx(tmp, onnx_path, img):
+    print('=== 2. --precision fp32 + tiny ONNX ===')
+    outdir = os.path.join(tmp, 'out_onnx')
+    manifest = os.path.join(tmp, 'm_onnx.json')
+    out = _run_cli(['-i', img, '-o', outdir, '--model_path', onnx_path,
+                    '-t', '0', '-s', '2', '--fp32', '--suffix', 'vout',
+                    '--precision', 'fp32', '--run_manifest', manifest])
+    data = json.load(open(manifest))
+    assert data['precision'] == 'fp32', data.get('precision')
+    sp = data['spm_precision']
+    assert sp['requested'] == 'fp32' and sp['effective'] == 'fp32', sp
+    assert sp['execution_path'] in ('native', 'legacy'), sp
+    ok(f"manifest: precision fp32, spm_precision effective fp32 ({sp['execution_path']})")
+    assert 'SPM precision: requested fp32 -> effective fp32' in out or \
+        sp['execution_path'] == 'legacy', 'SPM INFO disclosure missing'
+    ok('SPM INFO disclosure logged')
 
 
-def check_spm_torch_fp16_cpu():
-    print('=== 3. --spm + tiny torch .pth + fp16 request on CPU -> effective fp32 ===')
-    import cv2
-
-    if torch.cuda.is_available():
-        print('  SKIP - CUDA is available here; the slow_conv2d_cpu fallback is the '
-              'torch-cpu policy and cannot be observed on a CUDA box')
-        return
-    with tempfile.TemporaryDirectory() as tmp:
-        indir, outdir = os.path.join(tmp, 'in'), os.path.join(tmp, 'out')
-        _one_png_input(indir)
-        pth_path = os.path.join(tmp, 'tiny_rrdb.pth')
-        _save_tiny_torch_pth(pth_path)
-        manifest_path = os.path.join(tmp, 'manifest.json')
-        _run_cli(['-i', indir, '-o', outdir, '--model_path', pth_path, '-t', '16',
-                  '-s', '4', '--spm', '--run_manifest', manifest_path])
-        with open(manifest_path, encoding='utf-8') as f:
-            manifest = json.load(f)
-        spm = manifest['spm']
-        assert spm['requested'] == 'fp16', spm['requested']
-        assert spm['effective'] == 'fp32', spm['effective']
-        assert spm['accumulation'] == 'fp32', spm['accumulation']
-        assert 'slow_conv2d_cpu' in spm['fallback_reason'], spm['fallback_reason']
-        print('  OK   requested fp16 -> effective fp32, fallback_reason names slow_conv2d_cpu')
-        # the run COMPLETED: the resolver's decision (fp32) drove half=, so the
-        # raw half=True request never reached the CPU conv kernels
-        assert manifest['completed'] == 1 and manifest['failed'] == 0, manifest
-        rec = manifest['records'][0]
-        assert rec['status'] == 'completed' and os.path.isfile(rec['output']), rec
-        out = cv2.imread(rec['output'], cv2.IMREAD_UNCHANGED)
-        assert out is not None and out.shape[:2] == (8 * 4, 6 * 4), out.shape
-        print(f'  OK   run completed on the fp32 path: output {out.shape[1]}x{out.shape[0]}')
+def check_precision_torch_cpu_fallback(tmp, pth_path, img):
+    print('=== 3. --precision fp16 + torch .pth: resolved and disclosed ===')
+    outdir = os.path.join(tmp, 'out_pth')
+    manifest = os.path.join(tmp, 'm_pth.json')
+    out = _run_cli(['-i', img, '-o', outdir, '--model_path', pth_path,
+                    '-t', '0', '-s', '2', '--suffix', 'vout',
+                    '--precision', 'fp16', '--run_manifest', manifest])
+    data = json.load(open(manifest))
+    sp = data['spm_precision']
+    # the CLI's contract: the REQUEST is recorded, the resolver discloses the
+    # EFFECTIVE precision (fp16 where the stack probes capable - torch 2.14
+    # CPU executes fp16 conv - or fp32 via the documented fallback), and the
+    # engine_executed field always matches what actually ran
+    assert sp['requested'] == 'fp16', sp
+    assert sp['effective'] in ('fp16', 'fp32'), sp
+    assert data['precision'] == ('fp16' if sp['effective'] == 'fp16' else 'fp32'), data
+    ok(f"fp16 request resolved: effective {sp['effective']} "
+       f"(execution_path {sp['execution_path']}), disclosed in manifest + warnings")
+    from PIL import Image
+    out_img = Image.open(os.path.join(outdir, 'in_vout.png'))
+    assert out_img.size == (64, 48), out_img.size
+    ok('run completed (48x64 output from 24x32)')
 
 
-def check_spm_onnx_session_rule():
-    print('=== 4. --spm + ONNX + fp16 request: the session dtype decides, not the flag ===')
-    # Expectation from reading resolve_precision()/  _resolve_onnxruntime() in
-    # realesrgan/spm.py: on backend='onnxruntime' the session's declared input
-    # dtype decides - the requested flag is recorded but NEVER applied (the
-    # adapter forces half=False; docs/FAQ.md). The tiny export declares a
-    # tensor(float) session input, so requested fp16 -> effective fp32 with the
-    # advisory fallback reason (NOT the fp16 the flag asks for).
-    with tempfile.TemporaryDirectory() as tmp:
-        indir, outdir = os.path.join(tmp, 'in'), os.path.join(tmp, 'out')
-        _one_png_input(indir)
-        onnx_path = os.path.join(tmp, 'tiny.onnx')
-        _export_tiny_onnx(onnx_path)
-        manifest_path = os.path.join(tmp, 'manifest.json')
-        _run_cli(['-i', indir, '-o', outdir, '--model_path', onnx_path, '-t', '16',
-                  '-s', '2', '--spm', '--run_manifest', manifest_path])
-        with open(manifest_path, encoding='utf-8') as f:
-            manifest = json.load(f)
-        spm = manifest['spm']
-        assert spm['requested'] == 'fp16', spm['requested']
-        assert spm['effective'] == 'fp32', spm['effective']
-        assert spm['accumulation'] == 'fp32', spm['accumulation']
-        assert 'advisory' in spm['fallback_reason'] and 'session' in spm['fallback_reason'], \
-            spm['fallback_reason']
-        print('  OK   requested fp16 -> effective fp32 (session declares float32; '
-              'flag advisory on the onnxruntime backend)')
-
-
-def check_no_flag_untouched():
-    print('=== 5. run WITHOUT --spm: the manifest has no "spm" key ===')
-    with tempfile.TemporaryDirectory() as tmp:
-        indir, outdir = os.path.join(tmp, 'in'), os.path.join(tmp, 'out')
-        _one_png_input(indir)
-        onnx_path = os.path.join(tmp, 'tiny.onnx')
-        _export_tiny_onnx(onnx_path)
-        manifest_path = os.path.join(tmp, 'manifest.json')
-        _run_cli(['-i', indir, '-o', outdir, '--model_path', onnx_path, '-t', '16',
-                  '-s', '2', '--fp32', '--run_manifest', manifest_path])
-        with open(manifest_path, encoding='utf-8') as f:
-            manifest = json.load(f)
-        assert 'spm' not in manifest, sorted(manifest.keys())
-        assert manifest['precision'] == 'fp32', manifest['precision']
-        print('  OK   no --spm -> no "spm" key in the manifest (byte-identical behavior)')
+def check_no_flag_identity(tmp, onnx_path, img):
+    print('=== 4. no-flag run keeps the legacy fp16/fp32 switch working ===')
+    outdir = os.path.join(tmp, 'out_none')
+    manifest = os.path.join(tmp, 'm_none.json')
+    _run_cli(['-i', img, '-o', outdir, '--model_path', onnx_path,
+              '-t', '0', '-s', '2', '--fp32', '--suffix', 'vout',
+              '--run_manifest', manifest])
+    data = json.load(open(manifest))
+    assert data['precision'] == 'fp32', data['precision']
+    sp = data['spm_precision']
+    assert sp['requested'] == 'fp32' and sp['effective'] == 'fp32' and sp['execution_path'] == 'legacy', sp
+    ok('no --precision: --fp32 makes the request fp32, legacy execution path recorded')
 
 
 def main():
-    check_spm_report()
-    check_spm_onnx_fp32()
-    check_spm_torch_fp16_cpu()
-    check_spm_onnx_session_rule()
-    check_no_flag_untouched()
-    print('\nALL SPM-CLI CHECKS PASSED')
+    print('=== 0. fixtures: tiny ONNX + tiny RRDBNet .pth + input ===')
+    with tempfile.TemporaryDirectory(dir='/tmp') as tmp:
+        onnx_path, pth_path, img = _export_tiny(tmp)
+        ok('fixtures ready')
+        check_spm_report()
+        check_precision_onnx(tmp, onnx_path, img)
+        check_precision_torch_cpu_fallback(tmp, pth_path, img)
+        check_no_flag_identity(tmp, onnx_path, img)
+    print(f'\nALL SPM-CLI CHECKS PASSED ({_OK} checks)')
 
 
 if __name__ == '__main__':

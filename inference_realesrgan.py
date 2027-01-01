@@ -36,6 +36,51 @@ _OFFICIAL_MODELS = {
 }
 
 
+def resolve_precision(requested=None, fp32_flag=False, capability=None):
+    """Resolve the CLI precision request through SPM into engine settings.
+
+    SPM decides, the adapter executes (ROADMAP 11.8): the returned dict
+    carries the full SPM resolution (or None when no explicit request was
+    made and the legacy --fp32 switch rules), the ``half`` flag the PyTorch
+    adapter can honor, and the precision the engine will actually execute.
+    A request whose SPM effective precision is not fp16/fp32 still runs -
+    as fp32 - with an explicit warning; nothing is ever silently promoted
+    or downgraded.
+    """
+    result = {
+        'requested': 'fp32' if fp32_flag else 'fp16',
+        'engine_executed': 'fp32' if fp32_flag else 'fp16',
+        'half': not fp32_flag,
+        'spm': None,
+        'warnings': [],
+    }
+    if requested is None:
+        return result
+    try:
+        from realesrgan.spm.resolver import resolve as spm_resolve
+    except ImportError:
+        legacy = requested if requested in ('fp16', 'fp32') else ('fp32' if fp32_flag else 'fp16')
+        result['warnings'].append('realesrgan.spm is unavailable; the precision request falls back to the '
+                                  f'legacy fp16/fp32 switch and runs as {legacy}')
+        result['requested'] = result['engine_executed'] = legacy
+        result['half'] = legacy == 'fp16'
+        return result
+    resolution = spm_resolve(requested, capability)
+    result['spm'] = resolution.to_dict()
+    result['warnings'].extend(resolution.warnings)
+    engine = resolution.effective if resolution.effective in ('fp16', 'fp32') else 'fp32'
+    if resolution.effective not in ('fp16', 'fp32'):
+        result['warnings'].append(f'the PyTorch adapter executes fp16/fp32 only; SPM effective precision '
+                                  f'{resolution.effective} executes as fp32 here and both are recorded')
+    if resolution.execution_path == 'unavailable':
+        result['warnings'].append('SPM found no execution path for this request on this stack; the run '
+                                  'continues on the legacy fp16/fp32 switch only if the loader allows it')
+        engine = 'fp32'
+    result['engine_executed'] = engine
+    result['half'] = engine == 'fp16'
+    return result
+
+
 def _read_image(path):
     """Read an image with cv2, correcting color modes cv2 mishandles.
 
@@ -682,20 +727,25 @@ def main():
               'gfpgan and facexlib packages.'))
     parser.add_argument(
         '--fp32', action='store_true', help='Use fp32 precision during inference. Default: fp16 (half precision).')
+    try:
+        from realesrgan.spm.formats import list_formats as _spm_list_formats
+        _precision_choices = _spm_list_formats()
+    except ImportError:
+        _precision_choices = None
     parser.add_argument(
-        '--spm',
-        action='store_true',
-        help=('Route the precision decision through the SPM resolver (realesrgan/spm.py, ROADMAP 3.4): '
-              'log the capability report for this process, resolve requested vs effective vs accumulation '
-              'precision against the actual backend (torch-cpu fp16 requests fall back to fp32 per the '
-              'documented slow_conv2d_cpu constraint; on ONNX models the session\'s declared input dtype '
-              'governs), and record the decision under "spm" in the --run_manifest. Applies to the '
-              'RealESRGANer (torch/ONNX) path - --diffusion owns its own dtype contract.'))
+        '--precision',
+        type=str,
+        default=None,
+        choices=_precision_choices,
+        help=('SPM precision request by registry key (fp32, fp16, bf16, fp8e4m3, nvfp4, ...). '
+              'Resolved against this machine before load; the full resolution is recorded in '
+              'the run manifest and overrides --fp32 when both are given.'))
     parser.add_argument(
         '--spm-report',
         action='store_true',
-        help=('Print the SPM capability report (backend versions, devices, per-format executable map, '
-              'precision policy, constraints) and exit - pure inspection, no model or input needed.'))
+        help=('Print the SPM capability/precision report for this machine (the '
+              'python -m realesrgan.spm report) and exit - pure inspection, no model '
+              'or input needed.'))
     parser.add_argument(
         '--alpha_upsampler',
         type=str,
@@ -876,16 +926,25 @@ def main():
     logger = logging.getLogger('realesrgan.cli')
 
     if args.spm_report:
-        # pure inspection (ROADMAP 3.1): print what THIS process can actually
-        # execute and exit - no model flags required, nothing is loaded or run
-        from realesrgan.spm import capability_report
-        print(capability_report())
+        # pure inspection (ROADMAP 3.1): print the SPM report for this machine
+        # and exit - no model flags required, nothing is loaded or run
+        from realesrgan.spm.__main__ import build_report
+        import json as _spm_json
+        print(_spm_json.dumps(build_report(), indent=2, default=str))
         return
-    if args.spm:
-        # ROADMAP 3.4 disclosure preamble: log the full capability report once,
-        # before any model resolution or inference
-        from realesrgan.spm import capability_report
-        logger.info(capability_report())
+
+    # SPM precision resolution happens BEFORE any model resolution (ROADMAP
+    # 3.4): requested vs effective vs accumulation, disclosed via warnings and
+    # the INFO line, recorded in the run manifest
+    precision_info = resolve_precision(args.precision, args.fp32)
+    for warning in precision_info['warnings']:
+        logger.warning(f'precision: {warning}')
+    if precision_info['spm'] is not None:
+        spm_res = precision_info['spm']
+        logger.info(f'SPM precision: requested {precision_info["requested"]} -> effective '
+                    f'{spm_res["effective"]} (accumulation {spm_res.get("accumulation")}, '
+                    f'execution path {spm_res.get("execution_path")}) - '
+                    f'engine executes: {precision_info["engine_executed"]}')
 
     if args.vfi is not None and args.vfi < 1:
         parser.error(f'--vfi must be >= 1 (1 = passthrough), got {args.vfi}.')
@@ -987,7 +1046,6 @@ def main():
     dni_weight = None
     upsampler = None
     diffusion_upsampler = None
-    spm_decision = None  # SPM PrecisionDecision when --spm routed the precision (ROADMAP 3.4)
 
     # --- Determine model_path + scale ---
     if args.diffusion:
@@ -995,7 +1053,8 @@ def main():
         # a RealESRGANer every enhance() goes through DiffusionUpsampler.
         from realesrgan.diffusion import DiffusionUpsampler
 
-        ignored = [name for name, given in (('--fp32', args.fp32), ('--tile', bool(args.tile)),
+        ignored = [name for name, given in (('--fp32', args.fp32), ('--precision', bool(args.precision)),
+                                            ('--tile', bool(args.tile)),
                                             ('--face_enhance', args.face_enhance),
                                             ('--model_path', args.model_path is not None),
                                             ('--model_url', args.model_url is not None)) if given]
@@ -1075,27 +1134,7 @@ def main():
         # requested vs effective vs accumulation stay distinguishable: the raw
         # half flag is applied to the torch path only when the resolver confirms
         # fp16 actually executes there (torch-cpu fp16 is the documented
-        # slow_conv2d_cpu fallback -> fp32; the ONNX path is decided by the
-        # session, after construction).
-        spm_requested = 'fp32' if args.fp32 else 'fp16'
-        spm_backend = None
-        half = not args.fp32
-        if args.spm:
-            from realesrgan.spm import resolve_precision
-            from realesrgan.universal_loader import detect_checkpoint_format
-            probe = model_path[0] if isinstance(model_path, list) else model_path
-            if detect_checkpoint_format(probe) == 'onnx':
-                spm_backend = 'onnxruntime'
-                # The adapter ignores half on this path anyway - the session's
-                # declared input dtype governs (realesrgan/utils.py forces
-                # half=False for ONNX models), so keep passing the raw flag to
-                # avoid a behavior change; the decision itself is computed
-                # below, after the session exists, from its declared dtype.
-            else:
-                import torch as _spm_torch
-                spm_backend = 'torch-cuda' if _spm_torch.cuda.is_available() else 'torch-cpu'
-                spm_decision = resolve_precision(spm_requested, spm_backend, model_dtype='float32')
-                half = (spm_decision.effective == 'fp16')
+        half = precision_info['half']
         # stage telemetry accumulates across the whole batch (ROADMAP 16.2)
         run_started = time.strftime('%Y-%m-%dT%H:%M:%S')
         timer = StageTimer(logger)
@@ -1118,27 +1157,11 @@ def main():
                 onnx_graph_opt=args.onnx_graph_opt,
                 resize_filter=args.resize_filter)
 
-        if args.spm and spm_backend == 'onnxruntime':
-            # the session now exists: its declared input dtype decides the
-            # effective precision on this backend (the requested flag is
-            # recorded but never applied - resolve_precision refuses to guess
-            # without the session dtype)
-            from realesrgan.spm import resolve_precision
-            session_dtype = (getattr(upsampler, '_load_meta', None) or {}).get('input_dtype')
-            spm_decision = resolve_precision(spm_requested, 'onnxruntime', model_dtype='float32',
-                                             session_input_dtype=session_dtype)
-        if spm_decision is not None:
-            logger.info(f'SPM: requested {spm_decision.requested} -> effective {spm_decision.effective} '
-                        f'(accumulation {spm_decision.accumulation})')
-            if spm_decision.fallback_reason:
-                logger.info(f'SPM fallback reason: {spm_decision.fallback_reason}')
-
         if hasattr(upsampler, '_load_meta'):
             m = upsampler._load_meta
             m_backend = m['backend']
             m_arch = m['arch']
-            precision = (spm_decision.effective if spm_decision is not None
-                         else ('fp32' if args.fp32 else 'fp16'))
+            precision = precision_info['engine_executed']
             logger.info(f'Loaded model - backend: {m_backend}, arch: {m_arch}, scale: {upsampler.scale}, '
                         f'precision: {precision}')
 
@@ -1334,16 +1357,17 @@ def main():
                 'num_inference_steps': args.diffusion_steps,
                 'guidance_scale': args.diffusion_guidance,
             }
-        if spm_decision is not None:
-            # ROADMAP 3.4 disclosure: requested vs effective vs accumulation,
-            # exactly as the resolver decided them for this run ('precision'
-            # above stays the requested flag; 'spm' holds what will execute)
-            manifest['spm'] = {
-                'requested': spm_decision.requested,
-                'effective': spm_decision.effective,
-                'accumulation': spm_decision.accumulation,
-                'fallback_reason': spm_decision.fallback_reason,
-            }
+        manifest['precision'] = precision_info['engine_executed']
+        manifest['spm_precision'] = {
+            'requested': precision_info['requested'],
+            'effective':
+            precision_info['spm']['effective'] if precision_info['spm'] else precision_info['engine_executed'],
+            'accumulation':
+            precision_info['spm']['accumulation'] if precision_info['spm'] else None,
+            'execution_path':
+            precision_info['spm']['execution_path'] if precision_info['spm'] else 'legacy',
+            'warnings': precision_info['warnings'],
+        }
         if write_json_atomic(args.run_manifest, manifest):
             logger.info(f'Run manifest written to {args.run_manifest} '
                         f'({n_ok} completed, {n_skipped + n_failed} unresolved)')

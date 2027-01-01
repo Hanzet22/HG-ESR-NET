@@ -9,119 +9,237 @@ attribution specifics.
 
 ---
 
+## V1.4.0
+
+**Added** - the measured bottleneck analysis that seeds the V1.4.x JIT/AOT line (ROADMAP 18):
+- `docs/BOTTLENECK-ANALYSIS.md`: an evidence-first analysis of where inference
+  time actually goes, measured on a reproducible CPU workload (tiny RRDBNet,
+  256x256, tile=128, torch 2.16.0+cpu, ONNX Runtime 1.32.0). Findings: the
+  model forward is 98% of end-to-end time (torch.conv2d alone 83% of profiled
+  time); the AOT path (ONNX Runtime, dynamic-shape) is the fastest warm path
+  (1.44x vs eager) with a cheap cold start (0.44 s); the JIT path
+  (torch.compile) gains 1.11x warm but pays a 44x cold-start penalty; a
+  static-shape AOT artifact rejects edge tiles (148 vs 138), making
+  dynamic-shape artifacts mandatory; intra-op threads already saturate the
+  CPU, so coordinator parallelism must target multi-backend cooperation; and
+  granularity has a real optimum (tile=128 beats tile=64 and whole-image).
+  Each finding maps to a ROADMAP 18 design decision, and section 8 lays out
+  the V1.4.1-V1.4.5+ increment plan aligned to the 18.11 acceptance-gate
+  phases. No speedup is claimed beyond what was measured on this workload
+  and hardware (ROADMAP 18.10/18.12).
+- `test_bottleneck_analysis.py`: acceptance gates - sections present, the
+  three measured paths recorded, the dynamic-shape failure documented, the
+  honesty disclaimer enforced, and the B1-B6 mapping plus the phase plan
+  complete.
+
+---
+
+## V1.3.36
+
+**Added** - the reproducible Google Colab demo (ROADMAP 17):
+- `colab/HG_ESR_NET_Demo.ipynb`: an end-to-end, user-configurable notebook
+  covering 17.2-17.8 - inference-only runtime setup (no basicsr), checkpoint
+  selection with SPM audit + `--model_info` inspection BEFORE inference,
+  `--precision`/`--tile`-configurable inference, manifest-reconciled results
+  preview and Drive export, bounded workspace cleanup, a troubleshooting
+  table (OOM vs exit 137 vs interrupt vs unreadable input), and the 17.8
+  acceptance-gate checklist mapping each gate to its 16.7 evidence source.
+- The notebook drives the committed CLIs; it does not reimplement inference.
+- `test_colab_notebook.py`: 5 gates - strict nbformat 4 JSON, 17.1-17.8
+  section markers, code cells compile, committed-CLI usage, and a
+  no-secrets check.
+## V1.3.35
+
+**Added** - the SPM efficiency technique catalog (ROADMAP 6):
+- `realesrgan/spm/efficiency.py`: 21 techniques across 6.1-6.5 - sparsity
+  (unstructured, structured, 2:4 hardware patterns, metadata/indexing
+  overhead as a first-class caveat), pruning (magnitude, channel/block,
+  Deep Compression, SparseGPT, Wanda, dense reconstruction), distillation
+  (teacher/student, compact SR students, post-compression recovery),
+  mixture-of-experts (structure, precision placement, serving overhead),
+  and memory/communication (KV-cache precision, FlashAttention-style
+  tiling, optimizer-state compression, gradient compression,
+  bandwidth-aware loading).
+- Honesty metadata per technique: `training_required` (never
+  inference-ready when true) and `sr_relevance` (direct / indirect /
+  catalog_only). Enforced rule: MoE entries are catalog-only because
+  HG-ESR-NET models are dense.
+- Sparsity entries record the gap between theoretical operation reduction
+  and measured speedup instead of quoting one number.
+- CLI: `python -m realesrgan.spm --efficiency`.
+- 7 new tests.
+## V1.3.34
+
+**Added** - the format registry completes ROADMAP 4 coverage (33 -> 55 formats):
+- ROADMAP 4.1: DLFloat (1S/6E/9M, no subnormals; the 31/32 bias discrepancy in
+  secondary sources is recorded, not hidden), posit<16,2>/posit<32,2> with
+  quire notes, takum-16 (CoNGA 2024), block floating point (BFP16), and
+  Flexpoint as a new `shared_exponent` family.
+- ROADMAP 4.2: fixed-point Q7.8/Q15.16/Q31.32 (new `fixed` family with an
+  explicit `fraction_bits` field), dynamic fixed point (fraction width kept as
+  side metadata), and uint3.
+- ROADMAP 4.4: product/additive quantization, AQLM, QuIP/QuIP# (dialect
+  linkage), QTIP, VPTQ, and the GGUF block quantization family (Q8_0, Q4_K,
+  Q5_K, Q6_K) with block sizes, scale placement, and real bits-per-weight
+  instead of bare bit labels.
+- Resolver: every new key has a fallback chain; the shared-exponent family
+  must record its scale and fixed formats validate their fraction width.
+- 5 new tests; the SPM suite grows accordingly.
+
+## V1.3.33
+
+**Added** - the SPM hardware paradigm registry (ROADMAP 7):
+- `realesrgan/spm/hardware.py`: 9 processing paradigms covering ROADMAP
+  7.1-7.8 - digital matrix/dataflow (GPU Tensor Cores, TPU systolic),
+  DSP/edge, FPGA, analog in-memory compute, SRAM-CIM/HBM-PIM,
+  neuromorphic, photonic, and emerging number systems (posit, takum,
+  LNS, RNS, stochastic computing, double-double).
+- Backend honesty statuses on every paradigm: `available` (shipping
+  adapter), `partial` (third-party runtime device layer only), `none`
+  (cataloged, no path, none implied). Enforced rule: `research` maturity
+  can never claim `available` - cataloging is not a backend claim.
+- Analog IMC entries record the effective-precision caveats (ADC/DAC
+  conversion, device variation, drift, endurance) instead of headline
+  precision numbers.
+- CLI: `python -m realesrgan.spm --hardware` prints the registry with
+  validation problems and the backend-honesty grouping.
+- 7 tests covering registry coherence, section coverage, honesty
+  mapping, the research-never-claims-backends rule, and metadata
+  validation.
+
+
+
+## V1.3.32
+
+**Added** - the SPM quantization method catalog (ROADMAP 5):
+- `realesrgan/spm/methods.py`: 16 methods with targets, granularity,
+  calibration/training requirements, and runtime overhead - PTQ (static/
+  dynamic), weight-only/activation-only/weight-and-activation, QAT with
+  the straight-through estimator and fake quantization, the outlier-aware
+  family (LLM.int8, SmoothQuant, SpQR, Hadamard incoherence processing),
+  GPTQ/AWQ weight-only error compensation, NF4/QLoRA low-bit fine-tuning,
+  stochastic rounding, and delayed (amax-history) scaling.
+- `recommend_methods(audit, resolution)`: honest inference-time advice.
+  Only training-free methods are ever recommended, every entry carries a
+  *why*, no-runtime stacks get deferred advice instead of invented
+  answers, and the recommendation never quantizes anything (ROADMAP
+  11.8) - producing a quantized checkpoint stays an explicit offline
+  operation.
+- `python -m realesrgan.spm --methods`: prints the full catalog as JSON;
+  checkpoint audit reports now include `applicable_methods` per request.
+- 9 new tests (59 SPM+CLI total): catalog coherence, ROADMAP 5 flagship
+  presence with honest requirements, validation catches, per-storage
+  recommendations, deferred no-torch advice, and a training-free
+  guarantee across every storage/resolution pair.
+
+---
+
+## V1.3.31
+
+**Added** - SPM-driven `--precision` on the inference CLI (ROADMAP 3.4,
+3.7, and the 11.8 decide/execute split):
+- `inference_realesrgan.py` gains `--precision <registry-key>` (all 33
+  SPM keys offered dynamically). The request is resolved against the
+  real machine before the model loads; the resolved engine ``half``
+  flag is applied, and the log line names requested, effective,
+  accumulation, execution path, and what the engine will execute.
+- Honesty rules preserved end to end: a request whose effective
+  precision is not fp16/fp32 (e.g. natively-supported bf16) still runs
+  - as fp32 - with an explicit adapter-limitation warning; conversion
+  and unavailable paths pass their warnings through; `--precision`
+  overrides `--fp32` with a recorded notice; no-SPM environments fall
+  back to the legacy fp16/fp32 switch with a warning.
+- The run manifest records `precision` (engine-executed) plus a new
+  `spm_precision` block (requested/effective/accumulation/execution
+  path/warnings), so every run shows both the decision and the
+  execution (ROADMAP 16 manifest discipline).
+- 9 new tests (50 SPM+CLI total) with injectable fake capabilities:
+  legacy behavior preservation, native/fallback/conversion/unavailable
+  mappings, the adapter-limitation warning, unknown-key failure, and
+  the no-SPM fallback.
+
+---
+
+## V1.3.30
+
+**Added** - SPM checkpoint audit and conversion validation (ROADMAP 3.3,
+3.6, and the checkpoint-validation bullet of 5):
+- `realesrgan/spm/validation.py`: `audit_checkpoint()` inspects a state
+  dict's storage dtypes without touching tensor data (per-registry-key
+  counts, unknown-encoding capture, mixed-precision detection,
+  bookkeeping dtypes excluded from the dominant-dtype vote);
+  `validate_conversion()` validates the resolver's conversion story
+  against what the checkpoint stores and issues honest verdicts - `ok`,
+  `conversion_required`, or `lossy_quantization` (quantizing at load
+  needs calibration data and is never done silently, ROADMAP 11.8);
+  `audit_and_validate()` composes both with one resolution.
+- `python -m realesrgan.spm <model.pth>`: checkpoint audit mode. Loads
+  with `weights_only=True`, unwraps `state_dict`/`params_ema`/`params`
+  containers, and reports the audit plus fp32/fp16 conversion validation
+  against this machine's discovered capability. torch imports lazily;
+  the no-argument report mode stays torch-free.
+- 9 new tests (41 SPM total) with torch-free tensor stand-ins: dtype
+  counting, mixed-precision flags, unknown-encoding capture, dominant
+  dtype voting, all three conversion verdicts, and the no-torch
+  informational path.
+
+---
+
 ## V1.3.29
 
-**Added** - the 12-agent technology wave: section 8.1 completion, neural VFI
-breadth, and the multi-backend model-loading story (ROADMAP 3/8/15/17):
+**Added** - SPM registry expansion (ROADMAP 4.2/4.3/4.4): the precision
+registry grows from 25 to 33 formats, closing the explicitly listed gaps.
+- Integers: `int16` (now also dtype-probed by capability discovery),
+  `int7`, `int6`, `int5`, `int3` - the sub-byte family bridges through
+  `int8` in the resolver with `int32` accumulation.
+- Block-scaled: `mxfp6` (OCP MX, E3M2/E2M3 element layouts sharing one
+  E8M0-scaled block format - the element encoding alone is not the
+  format) and `mxint8` (int8 elements with E8M0 block scales every 32
+  elements).
+- Codebook: `nf4` opens the codebook family (4-bit NormalFloat,
+  quantile-matched levels, weight-only) - the resolver labels it
+  conversion-only, never native.
+- `python -m realesrgan.spm` sample requests extended
+  (mxfp6/int8/nf4), and 6 new tests cover the block-scale metadata,
+  the codebook family, and the sub-byte fallback bridge (32 total).
 
-- Section 8.1.3 in jax_math.py: morphology() (cv2 elliptical kernels),
-  denoise() (cv2 NLM as the validated library path; BM3D deliberately absent
-  and method=bm3d raises rather than substituting), unsharp() (amount-clamped),
-  registered as FILTER_OPS with per-bullet evidence (NLM PSNR 17.8 -> 25.6 dB
-  measured). test_jax_math_filters.py (22 checks).
-- Section 8.1.4 resolver: realesrgan/filter_resolver.py - the auditable
-  R1-R10 rule policy (nearest identity passthrough, exact box <= 3x, triangle
-  for noisy/>4x decimation, catmullrom sharpen-down, lanczos3 catch-alls,
-  mandatory antialias on decimation, gaussian never) with explain() audit
-  trails. Library API; continuous-mask blending recorded as future work.
-  test_filter_resolver.py (32 checks).
-- FilmOnnxVFI (video_vfi.py): the second neural InterpolationEngine - the
-  Apache-2.0 FILM ONNX conversion (time/x0/x1 NHWC, 27 outputs, fused result
-  'image'), SYMMETRIC padding to the probe-derived crash boundary. CLI
-  --vfi_engine film. test_video_vfi_film.py (14 checks on real weights);
-  docs/research/FILM-ADAPTER.md (verified primary + rejected candidates).
-- Benchmark neural rows: --vfi_engine/--vfi_model/--vfi_factor add rows (d)/(e)
-  to the selftest A/B; RIFE vs blend measured on real weights - the contract
-  holds for any engine, quality is the model's own and is NOT ranked.
-  test_video_benchmark_vfi.py (7 checks).
-- Evidence records: docs/research/VFI-QUALITY-EVIDENCE.md (measured selftest
-  runs on two synthetic scenes + a segmented MSD diagnostic - the controlled
-  flash localizes exactly and cut protection proves engine-independent) and
-  docs/research/V4-TEMPORAL-CONSISTENCY.md (the V4 bridge: candidates, the
-  precise input-anchored TWE formula, scene-cut-aware aggregation, GT biases;
-  the metric layer is the recommended first step, everything else gated).
-- scripts/run_all_checks.py: regression runner over ALL top-level suites
-  (36 at count; --list/--only/--skip/--no-network/--fail-fast, per-suite
-  timeouts, Ctrl+C -> partial summary). Verified full-tree.
-- CI: five new smoke steps (RIFE adapter, JAX Math registry, ONNX conformance
-  with real-model download, benchmark VFI A/B, resolver rules).
-- docs: docs/BACKENDS.md (the unified backend inventory + routing order),
-  docs/MODEL-ARCH-COVERAGE.md + docs/arch-coverage.json (the 2010-2027
-  audit: SUPPORTED 49 / EXTRA 1 / VIA-ONNX 4 / MISSING 28, evidence-backed),
-  docs/research/FILM-ADAPTER.md, FAQ five technology entries, README
-  diffusion/filters notes, ROADMAP 8.1/15.4/15.11 status refresh.
+Still open in ROADMAP 4: fixed-point Q formats, posit/takum/DLFloat
+research number systems, and the wider codebook families (PQ/AQ,
+AQLM/QuIP#/QTIP/VPTQ, GGUF K-quants) plus the 5 quantization *methods*
+of ROADMAP 5.
 
-**Added** - multi-backend model loading (ROADMAP 3/8/15):
-- TensorFlow/Keras backend (realesrgan/tf_backend.py): .h5 + SavedModel
-  routing in RealESRGANer (structural detection ahead of the ONNX content
-  check), strict contract (rank-4, 3-channel, float I/O, fixed-dims
-  probe-validated), scale always caller-supplied; TF optional
-  (tensorflow-cpu), the tf_export/numpy-2.6 pairing bug handled by a narrow
-  documented shim. test_tf_backend.py (bit-exact vs nearest-2x on .h5 AND
-  SavedModel, tiled too).
-- JAX/Flax backend (realesrgan/jax_backend.py): Flax checkpoints behind the
-  adapter surface with an EXPLICIT trust boundary - pre-built module
-  instances are the safe path; module_path imports model code as explicit
-  opt-in, logged as weights_only=False-equivalent. Scale required (param
-  trees carry no graph). test_flax_backend.py.
-- Diffusion adapter (realesrgan/diffusion.py): StableDiffusionUpscalePipeline
-  behind the same enhance() surface, documented lossy 64x64 precondition,
-  fp16/CUDA auto, minutes-per-image honesty, no quality claims. CLI --diffusion
-  with --diffusion_model/--diffusion_prompt/--diffusion_steps/
-  --diffusion_guidance (parser.errors vs --video/-n; torch-path flags log
-  ignore-notes). test_diffusion.py (15) + test_diffusion_cli.py (13).
-- SPM precision resolver wired into the CLI (realesrgan/spm.py + --spm/
-  --spm-report): requested vs effective vs accumulation disclosure, fp16+
-  torch-cpu -> fp32 citing slow_conv2d_cpu, ONNX follows the session dtype,
-  exotic ROADMAP formats named-but-not-executable per section 10. Manifest
-  gains the spm dict. test_spm.py (35) + test_spm_cli.py (5).
-- test_cross_framework.py: the SAME tiny 2x model in torch, ONNX, TF (.h5 +
-  SavedModel) and Flax (instance + checkpoint) - 15/15 pairwise outputs
-  BIT-IDENTICAL (0 LSB) through the repo's real loading paths.
-- test_transformer_archs.py: transformer support proven with real weights -
-  SwinIR-M x2 (64.2 MB) and Swin2SR (65.6 MB) load via spandrel and run
-  deterministically (asset-name corrections documented).
-
-**Changed**
-- docs: BACKENDS.md, MODEL-ARCH-COVERAGE.md, FAQ five entries, VIDEO-ENGINE
-  resolver table, README diffusion/filters/transformer notes, ROADMAP
-  8.1/15.4/15.11 status, notebook multi-backend section (42 cells; SPM/TF/
-  Flax demos verified in-sandbox).
-
-**Fixed**
-- The Mitchell outer branch was missing its linear+constant terms - Catmull-Rom
-  now matches Keys a=-0.5 exactly and PIL BICUBIC at 48.5 dB; smoothing cubics
-  (mitchell/bspline/robidoux) honestly flagged interpolating=False. The
-  conformance _Tiny 'identity conv' was actually a box filter (eye(3)
-  broadcast) - now a true center-tap identity.
+---
 
 ## V1.3.28
 
-**Added** - new technology adapters (ROADMAP 15.4.2 neural VFI + 8.1 JAX Math):
-- `RifeOnnxVFI` (realesrgan/video_vfi.py): the first neural
-  InterpolationEngine - loads a user-supplied RIFE ONNX export
-  (img0/img1/timestep[, scale] signature, e.g. the MIT-licensed v4.17-lite
-  on HuggingFace; weights are NOT shipped) with /32 padding+crop, BGR<->RGB
-  conversion, eager signature validation for local files, and the exact
-  contract semantics (t=0/1 endpoints, determinism). CLI:
-  --vfi_engine {linear-blend,rife} --vfi_model PATH_OR_URL (URLs cache like
-  --model_url). test_video_vfi_rife.py: 12 checks on the real weights incl.
-  motion synthesis, scene-cut no-network replication, and a CLI run to 23
-  frames @ 48 fps.
-- `realesrgan/jax_math.py` (section 8.1.1/8.1.2/8.1.4): the interpolation
-  filter registry - Mitchell-Netravali family (B/C params), Keys cubics,
-  Lanczos a=2/3/5, box/triangle/gaussian/nearest with pixel-center
-  alignment, edge-replication and antialias widening; a numpy reference
-  core plus a jax.image.resize backend restricted to NUMERICALLY VERIFIED
-  mappings (jax 0.12 lanczos/cubic kernels deviate from the textbook
-  definitions and are deliberately unmapped, documented in JAX_METHOD_MAP);
-  section 8.1.2 gradient operators (Sobel/Scharr/Prewitt/Laplacian,
-  cv2-backed per 8.1.5). CLI: --resize_filter applies the registry to the
-  final --outscale resize. test_jax_math.py: 21 checks (identity/constant/
-  box-exact analytics, PIL parity 41-48 dB, jax parity, edge ops vs cv2).
-- Fix surfaced by the validation: the Mitchell outer branch was missing its
-  linear+constant terms - Catmull-Rom now matches Keys a=-0.5 exactly and
-  PIL BICUBIC at 48.5 dB.
+**Added** - the SPM core (Supporting Precision Mechanism, ROADMAP 3.1/3.2/3.4/3.5):
+- `realesrgan/spm/formats.py`: a 25-entry precision-format registry with exact
+  encoding metadata (bits, exponent/mantissa widths, bias, signedness,
+  finite-only flags, scale formats, standards, dialect lineage). IEEE
+  binaries, NVIDIA TF32 (19-bit encoding in a 32-bit container), OCP FP8
+  (E4M3/E5M2), the FNUZ dialects, FP6/FP4/FP3 minifloats, and the block-scaled
+  MXFP4 vs NVFP4 identities kept distinct (block 32 vs 16, e8m0 vs fp8e4m3
+  scale), plus the integer family. Import-light: no torch required.
+- `realesrgan/spm/capability.py`: honest hardware/software stack discovery.
+  Every dtype flag comes from a real `torch.zeros` probe on a real device
+  handle (CPU/CUDA/ROCm/MPS/XPU); an unavailable accelerator is reported as
+  absent, never assumed. torch/onnxruntime/jax are all optional and
+  injectable, so the module imports cleanly in bare tooling and CI.
+- `realesrgan/spm/resolver.py`: the precision resolver. It keeps requested,
+  effective, and accumulation precision distinguishable, walks deterministic
+  fallback chains (every non-terminal format has one), labels conversion-only
+  formats honestly (never claimed native), records a reason for every
+  decision and a warning for every silent-would-be conversion (checkpoint
+  dtype mismatch, fp16-on-cpu kernel gaps, no-torch = NOT applied).
+- `python -m realesrgan.spm`: a JSON capability/resolution report for the
+  running stack (stack versions, devices, per-format resolutions for a sample
+  request set) for manifests, CI, and debugging.
+- 26 new tests (registry coherence and bit-layout sums, MXFP4 != NVFP4,
+  FNUZ dialect identity, capability probing with fake torch stacks, resolver
+  fallback/conversion/unavailable paths, chain coverage, JSON round-trip).
+
+SPM decides, never executes (ROADMAP 11.8): it reports what the stack can
+honor and why; execution wiring comes in the following increments.
 
 ---
 
