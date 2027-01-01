@@ -75,6 +75,7 @@ and temporal smoothness alone proves nothing about reconstructed detail
 
 import abc
 import logging
+import os
 
 import cv2
 import numpy as np
@@ -196,6 +197,128 @@ class LinearBlendVFI(InterpolationEngine):
         info = np.iinfo(frame_a.dtype)
         return np.rint(out).clip(info.min, info.max).astype(frame_a.dtype)
 
+
+class RifeOnnxVFI(InterpolationEngine):
+    """Neural RIFE adapter (ROADMAP sections 15.4.2/15.4.3) over an ONNX export.
+
+    Accepts the common RIFE export signature - two image inputs
+    ``img0/img1`` shaped [1, 3, H, W] (float, 0-1 samples) plus a scalar
+    ``timestep`` (and, in newer exports, a scalar ``scale`` tiling
+    parameter) - and satisfies the InterpolationEngine contract on top:
+    t=0/t=1 return the exact source frames, every other t runs the network.
+    Frames are padded to the RIFE architecture's /32 spatial requirement
+    and cropped back, BGR<->RGB is converted around the session (the repo's
+    cv2 convention vs RIFE's RGB training data), and the input dtype is
+    preserved on output.
+
+    Honest scope: this adapter wires a user-supplied RIFE ONNX export
+    behind the contract; it makes NO quality claim (the synthesis quality
+    is the model's own, measurable through the 15.9 benchmark). The
+    session is created DIRECTLY rather than through
+    ``universal_loader.load_onnx_model`` - that loader's strict single-
+    image NCHW contract rightly rejects multi-input SR models, and a VFI
+    model is a different contract, validated here instead (>= 2 image
+    inputs plus >= 1 scalar, with actionable errors otherwise). Model
+    files are NOT shipped with this repo - point --vfi_model at a RIFE
+    ONNX export you trust; URLs download+cache like --model_url.
+    """
+
+    _PAD_MULTIPLE = 32  # RIFE's IFNet requires spatial dims divisible by 32
+
+    def __init__(self, model_path, providers=None):
+        self._model_path = str(model_path)
+        # fail fast on local paths (URLs resolve lazily - construction must
+        # not touch the network)
+        if not self._model_path.startswith(('http://', 'https://')) \
+                and not os.path.isfile(self._model_path):
+            raise FileNotFoundError(
+                f'RIFE ONNX model not found: {self._model_path}. Point --vfi_model at '
+                f'a RIFE ONNX export (img0/img1/timestep signature), or pass a URL to '
+                f'download+cache it like --model_url.')
+        self._providers = providers
+        self._session = None
+        self.session = None
+        if not self._model_path.startswith(('http://', 'https://')):
+            # local file: validate the export signature eagerly so a wrong
+            # model fails at construction, not at the first frame
+            self._ensure_session()
+
+    def _ensure_session(self):
+        """Create the ORT session lazily so construction never touches the network."""
+        if self._session is not None:
+            return
+        import onnxruntime as ort
+
+        path = self._model_path
+        if path.startswith(('http://', 'https://')):
+            from .model_url import resolve_model_url
+            from .utils import ROOT_DIR
+            path = resolve_model_url(path, ROOT_DIR)
+        self.session = ort.InferenceSession(path, providers=self._providers) \
+            if self._providers else ort.InferenceSession(path)
+        image_inputs, scalar_inputs = [], []
+        for inp in self.session.get_inputs():
+            shape = list(inp.shape)
+            if len(shape) == 4:
+                image_inputs.append(inp)
+            elif len(shape) <= 1:
+                scalar_inputs.append(inp)
+        if len(image_inputs) < 2 or not scalar_inputs:
+            got = [(i.name, list(i.shape)) for i in self.session.get_inputs()]
+            raise ValueError(
+                f'{path} does not look like a RIFE VFI export: expected at least two '
+                f'image inputs [1, 3, H, W] plus a scalar timestep input, got {got}. '
+                f'Point --vfi_model at a RIFE ONNX export (img0/img1/timestep[, scale]).')
+        self.img0_name = image_inputs[0].name
+        self.img1_name = image_inputs[1].name
+        self.t_name = scalar_inputs[0].name
+        self.scale_name = scalar_inputs[1].name if len(scalar_inputs) > 1 else None
+        self._output_name = self.session.get_outputs()[0].name
+        self._session = self.session
+
+    def close(self):
+        self._session = None
+
+    @property
+    def name(self):
+        return 'rife-onnx'
+
+    def interpolate(self, frame_a, frame_b, t):
+        _check_pair(frame_a, frame_b)
+        t = float(t)
+        if not (0.0 <= t <= 1.0):
+            raise ValueError(
+                f't must be in [0, 1] (0.0 = frame_a, 1.0 = frame_b), got {t!r}.')
+        if t <= 0.0:
+            return frame_a.copy()
+        if t >= 1.0:
+            return frame_b.copy()
+        self._ensure_session()
+
+        if frame_a.ndim != 3 or frame_a.shape[2] != 3:
+            raise ValueError(
+                f'RifeOnnxVFI feeds an RGB model - expected HxWx3 BGR frames, '
+                f'got shape {frame_a.shape}. Grayscale engines stay with the '
+                f'linear-blend baseline.')
+        h, w = frame_a.shape[:2]
+        pad_h = (-h) % self._PAD_MULTIPLE
+        pad_w = (-w) % self._PAD_MULTIPLE
+        a8 = np.pad(frame_a, ((0, pad_h), (0, pad_w), (0, 0)), mode='reflect')
+        b8 = np.pad(frame_b, ((0, pad_h), (0, pad_w), (0, 0)), mode='reflect')
+        # cv2 convention is BGR; RIFE is trained on RGB
+        a = np.ascontiguousarray(a8[:, :, [2, 1, 0]].astype(np.float32) / 255.0)
+        b = np.ascontiguousarray(b8[:, :, [2, 1, 0]].astype(np.float32) / 255.0)
+        feed = {
+            self.img0_name: np.transpose(a, (2, 0, 1))[None],
+            self.img1_name: np.transpose(b, (2, 0, 1))[None],
+            self.t_name: np.array([t], dtype=np.float32),
+        }
+        if self.scale_name:
+            feed[self.scale_name] = np.array([1.0], dtype=np.float32)
+        out = self.session.run([self._output_name], feed)[0]
+        out = np.clip(out[0].transpose(1, 2, 0), 0.0, 1.0)[:, :, [2, 1, 0]]  # RGB -> BGR
+        out = out[:h, :w]
+        return np.rint(out * 255.0).astype(frame_a.dtype)
 
 class SceneCutDetector:
     """Heuristic hard-cut detector for the section 15.4.1 scene-cut

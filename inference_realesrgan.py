@@ -234,7 +234,8 @@ def _apply_exif_orientation(img, path):
 
 
 def _process_video_with_vfi(upsampler, input_path, output_path, outscale=None,
-                            vfi_factor=2, progress_every=30, log=None):
+                            vfi_factor=2, progress_every=30, log=None,
+                            vfi_engine=None):
     """process_video() with an interpolate_stream() stage before inference.
 
     The engine's loop is a fixed 1:1 read -> enhance -> write stream, so the
@@ -253,6 +254,8 @@ def _process_video_with_vfi(upsampler, input_path, output_path, outscale=None,
     from realesrgan.video_vfi import LinearBlendVFI, interpolate_stream
 
     log = log or logging.getLogger('realesrgan.video_engine')
+    engine = vfi_engine or LinearBlendVFI()
+    log.info(f'VFI engine: {engine.name}')
     ext = os.path.splitext(output_path)[1].lower()
     if ext not in SUPPORTED_CONTAINERS:
         raise ValueError(
@@ -298,7 +301,7 @@ def _process_video_with_vfi(upsampler, input_path, output_path, outscale=None,
             yield frame, None
 
     try:
-        stream = interpolate_stream(LinearBlendVFI(), decoded_frames(), factor=vfi_factor)
+        stream = interpolate_stream(engine, decoded_frames(), factor=vfi_factor)
         for frame, _pts in stream:
             out, _ = upsampler.enhance(frame, outscale=outscale)
             if writer is None:
@@ -432,9 +435,22 @@ def _run_video_jobs(upsampler, args, paths, records, timer, logger):
         # decode loop); do not silently run a different mode than requested
         logger.warning('--video_mode pipelined does not support --vfi yet - running '
                        'the sequential engine for this run; records name the mode used.')
+    vfi_engine = None
     if args.vfi is not None:
-        logger.info(f'--vfi {args.vfi}: interpolating the decoded stream with LinearBlendVFI '
-                    'before inference (deterministic cross-fade baseline, no motion estimation)')
+        from realesrgan.video_vfi import LinearBlendVFI, RifeOnnxVFI
+
+        if args.vfi_engine == 'linear-blend':
+            vfi_engine = LinearBlendVFI()
+            logger.info(f'--vfi {args.vfi}: interpolating the decoded stream with LinearBlendVFI '
+                        'before inference (deterministic cross-fade baseline, no motion estimation)')
+        else:
+            if not args.vfi_model:
+                raise ValueError('--vfi_engine rife requires --vfi_model PATH_OR_URL - the RIFE '
+                                 'ONNX export (img0/img1/timestep signature); URLs download+cache '
+                                 'like --model_url. Weights are NOT shipped with this repo.')
+            vfi_engine = RifeOnnxVFI(args.vfi_model, providers=None)
+            logger.info(f'--vfi {args.vfi}: interpolating with {vfi_engine.name} '
+                        f'({args.vfi_model} - neural synthesis, quality is the model\'s own)')
 
     for path in paths:
         imgname = os.path.splitext(os.path.basename(path))[0]
@@ -484,7 +500,8 @@ def _run_video_jobs(upsampler, args, paths, records, timer, logger):
                 elif args.vfi is not None:
                     result = _process_video_with_vfi(upsampler, path, out_path,
                                                      outscale=args.outscale,
-                                                     vfi_factor=args.vfi)
+                                                     vfi_factor=args.vfi,
+                                                     vfi_engine=vfi_engine)
                 elif args.video_mode == 'pipelined':
                     result = process_video_pipelined(upsampler, path, out_path,
                                                      outscale=args.outscale)
@@ -760,6 +777,33 @@ def main():
               'motion estimation, so real motion shows ghosting (realesrgan/video_vfi.py). '
               'Scene cuts are detected and not blended across. Requires --video.'))
     parser.add_argument(
+        '--vfi_engine',
+        type=str,
+        default='linear-blend',
+        choices=['linear-blend', 'rife'],
+        help=('VFI backend used with --vfi. linear-blend (default): the deterministic '
+              'cross-fade baseline. rife: a neural RIFE ONNX export via --vfi_model '
+              '(img0/img1/timestep signature; quality is the model\'s own, measured '
+              'through the benchmark, not claimed here).'))
+    parser.add_argument(
+        '--vfi_model',
+        type=str,
+        default=None,
+        metavar='PATH_OR_URL',
+        help=('RIFE ONNX model for --vfi_engine rife. Accepts a local path or a URL '
+              '(downloaded+cached like --model_url; direct GitHub/HuggingFace release '
+              'links, Drive, MediaFire and other share links are auto-resolved).'))
+    parser.add_argument(
+        '--resize_filter',
+        type=str,
+        default=None,
+        help=('Reconstruction filter for the final --outscale resize (section 8.1.1 '
+              'registry, realesrgan/jax_math.py): box | triangle | hermite | catmullrom '
+              '| mitchell | bicubic | bspline | robidoux | robidouxsharp | lanczos2 | '
+              'lanczos3 | lanczos5 | gaussian | nearest. Default: cv2 Lanczos4 '
+              '(safe_resize, unchanged behavior). Applies to image and video jobs; '
+              'alpha channels keep bicubic.'))
+    parser.add_argument(
         '--check-output',
         action='store_true',
         help=('After encoding each video, run realesrgan.video_validation.validate_video() on '
@@ -776,6 +820,9 @@ def main():
 
     if args.vfi is not None and args.vfi < 1:
         parser.error(f'--vfi must be >= 1 (1 = passthrough), got {args.vfi}.')
+    if args.vfi_engine == 'rife' and not args.vfi_model:
+        parser.error('--vfi_engine rife requires --vfi_model PATH_OR_URL (a RIFE ONNX export '
+                     'with the img0/img1/timestep signature).')
 
     if args.list_archs:
         from realesrgan.universal_loader import spandrel_arch_names
@@ -928,7 +975,8 @@ def main():
             use_extra_arches=False if args.no_extra_arches else None,
             onnx_providers=args.onnx_providers,
             onnx_threads=args.onnx_threads,
-            onnx_graph_opt=args.onnx_graph_opt)
+            onnx_graph_opt=args.onnx_graph_opt,
+            resize_filter=args.resize_filter)
 
     if hasattr(upsampler, '_load_meta'):
         m = upsampler._load_meta

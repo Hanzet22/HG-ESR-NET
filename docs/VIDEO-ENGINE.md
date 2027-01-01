@@ -44,7 +44,14 @@ python inference_realesrgan.py -i folder/ --model_path weights/model.pth -o resu
   the stream plumbing, and scene-cut handling (cuts are detected and not
   blended across), not neural-VFI quality (`realesrgan/video_vfi.py`).
   `--video_mode pipelined` does not support `--vfi` yet - a warning says
-  so and the run stays sequential.
+  so and the run stays sequential. The engine is selectable:
+  `--vfi_engine linear-blend` (default) or `--vfi_engine rife
+  --vfi_model PATH_OR_URL` - a neural RIFE ONNX export (img0/img1/timestep
+  signature, e.g. the MIT-licensed v4.17-lite on HuggingFace; weights are
+  NOT shipped with this repo, URLs cache like --model_url). RIFE runs
+  behind the same contract (endpoints exact, scene cuts replicated) and
+  its synthesis quality is the model's own - measure it with the
+  benchmark, do not assume it.
 - The encoder chain is `mp4v` → `avc1` → `XVID`; the first `cv2.VideoWriter`
   that opens wins (avc1 encoding has no usable device on many Linux OpenCV
   builds). A caller that changes the frame count upstream passes the new

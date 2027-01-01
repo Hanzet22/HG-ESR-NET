@@ -208,7 +208,8 @@ class RealESRGANer():
                  use_extra_arches=None,
                  onnx_providers=None,
                  onnx_threads=None,
-                 onnx_graph_opt=None):
+                 onnx_graph_opt=None,
+                 resize_filter=None):
         if model_path is None:
             raise ValueError('model_path is required.')
         self.tile_size = tile
@@ -217,6 +218,7 @@ class RealESRGANer():
         self.mod_scale = None
         self.show_tile_progress = show_tile_progress
         self.half = half
+        self.resize_filter = resize_filter
 
         # initialize device
         # note: `is not None`, not truthiness - gpu_id=0 (the first GPU) must
@@ -663,10 +665,15 @@ class RealESRGANer():
         output = output_img
 
         if outscale is not None and outscale != float(self.scale):
-            output = safe_resize(output, (
-                int(w_input * outscale),
-                int(h_input * outscale),
-            ))
+            dsize = (int(w_input * outscale), int(h_input * outscale))
+            if self.resize_filter:
+                # section 8.1.1 reconstruction filters - the explicit-scale
+                # accounting lives here: the model's native output is resized
+                # to the requested final size with the chosen kernel
+                from .jax_math import resize as math_resize
+                output = math_resize(output, (dsize[1], dsize[0]), method=self.resize_filter)
+            else:
+                output = safe_resize(output, dsize)
 
         # Free cached (but no-longer-referenced) CUDA memory between calls to
         # enhance(). This does NOT reduce peak memory during a single image's

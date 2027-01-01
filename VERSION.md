@@ -9,6 +9,36 @@ attribution specifics.
 
 ---
 
+## V1.3.28
+
+**Added** - new technology adapters (ROADMAP 15.4.2 neural VFI + 8.1 JAX Math):
+- `RifeOnnxVFI` (realesrgan/video_vfi.py): the first neural
+  InterpolationEngine - loads a user-supplied RIFE ONNX export
+  (img0/img1/timestep[, scale] signature, e.g. the MIT-licensed v4.17-lite
+  on HuggingFace; weights are NOT shipped) with /32 padding+crop, BGR<->RGB
+  conversion, eager signature validation for local files, and the exact
+  contract semantics (t=0/1 endpoints, determinism). CLI:
+  --vfi_engine {linear-blend,rife} --vfi_model PATH_OR_URL (URLs cache like
+  --model_url). test_video_vfi_rife.py: 12 checks on the real weights incl.
+  motion synthesis, scene-cut no-network replication, and a CLI run to 23
+  frames @ 48 fps.
+- `realesrgan/jax_math.py` (section 8.1.1/8.1.2/8.1.4): the interpolation
+  filter registry - Mitchell-Netravali family (B/C params), Keys cubics,
+  Lanczos a=2/3/5, box/triangle/gaussian/nearest with pixel-center
+  alignment, edge-replication and antialias widening; a numpy reference
+  core plus a jax.image.resize backend restricted to NUMERICALLY VERIFIED
+  mappings (jax 0.12 lanczos/cubic kernels deviate from the textbook
+  definitions and are deliberately unmapped, documented in JAX_METHOD_MAP);
+  section 8.1.2 gradient operators (Sobel/Scharr/Prewitt/Laplacian,
+  cv2-backed per 8.1.5). CLI: --resize_filter applies the registry to the
+  final --outscale resize. test_jax_math.py: 21 checks (identity/constant/
+  box-exact analytics, PIL parity 41-48 dB, jax parity, edge ops vs cv2).
+- Fix surfaced by the validation: the Mitchell outer branch was missing its
+  linear+constant terms - Catmull-Rom now matches Keys a=-0.5 exactly and
+  PIL BICUBIC at 48.5 dB.
+
+---
+
 ## V1.3.27
 
 **Added** - the PyAV transport is wired into the CLI (ROADMAP 15.3):

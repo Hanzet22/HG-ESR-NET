@@ -257,7 +257,9 @@ in-memory frames → cv2 encode) instead of the image loop:
 ```bash
 python inference_realesrgan.py -i clip.mp4 --model_path weights/model.pth -o results/ --video
 python inference_realesrgan.py -i clip.mp4 --model_path weights/model.pth -o results/ --video --vfi 2           # frame-rate doubling: (N-1)*2+1 output frames
+python inference_realesrgan.py -i clip.mp4 --model_path weights/model.pth -o results/ --video --vfi 2 --vfi_engine rife --vfi_model /path/rife.onnx   # neural interpolation (RIFE ONNX export; weights not shipped)
 python inference_realesrgan.py -i clip.mp4 --model_path weights/model.pth -o results/ --video --check-output   # validate the output; report, never destroy
+python inference_realesrgan.py -i inputs/ --model_path weights/model.pth -o results/ --resize_filter lanczos3   # section 8.1.1 reconstruction filters (jax_math registry)
 ```
 
 Honest limitation: the CLI path is a constant-frame-rate baseline via cv2 -
