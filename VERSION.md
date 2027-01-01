@@ -27,6 +27,27 @@ attribution specifics.
   must record its scale and fixed formats validate their fraction width.
 - 5 new tests; the SPM suite grows accordingly.
 
+## V1.3.33
+
+**Added** - the SPM hardware paradigm registry (ROADMAP 7):
+- `realesrgan/spm/hardware.py`: 9 processing paradigms covering ROADMAP
+  7.1-7.8 - digital matrix/dataflow (GPU Tensor Cores, TPU systolic),
+  DSP/edge, FPGA, analog in-memory compute, SRAM-CIM/HBM-PIM,
+  neuromorphic, photonic, and emerging number systems (posit, takum,
+  LNS, RNS, stochastic computing, double-double).
+- Backend honesty statuses on every paradigm: `available` (shipping
+  adapter), `partial` (third-party runtime device layer only), `none`
+  (cataloged, no path, none implied). Enforced rule: `research` maturity
+  can never claim `available` - cataloging is not a backend claim.
+- Analog IMC entries record the effective-precision caveats (ADC/DAC
+  conversion, device variation, drift, endurance) instead of headline
+  precision numbers.
+- CLI: `python -m realesrgan.spm --hardware` prints the registry with
+  validation problems and the backend-honesty grouping.
+- 7 tests covering registry coherence, section coverage, honesty
+  mapping, the research-never-claims-backends rule, and metadata
+  validation.
+
 
 
 ## V1.3.32
