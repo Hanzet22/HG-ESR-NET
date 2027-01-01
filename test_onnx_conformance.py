@@ -86,7 +86,9 @@ class _Tiny(torch.nn.Module):
         self.upsample = torch.nn.Upsample(scale_factor=2, mode='nearest')
         self.conv = torch.nn.Conv2d(3, 3, 3, padding=1, bias=False)
         with torch.no_grad():
-            self.conv.weight.copy_(torch.eye(3).unsqueeze(-1).unsqueeze(-1))
+            # true CENTER-TAP identity (eye(3) broadcast over all 9 taps is a
+            # box filter - test_cross_framework.py documents the distinction)
+            self.conv.weight.copy_(torch.eye(3).unsqueeze(-1).unsqueeze(-1) / 9.0)
 
     def forward(self, x):
         return self.conv(self.upsample(x))
