@@ -57,12 +57,11 @@ Usage
     python test_video_vfi_edges.py
 """
 
+import cv2
+import numpy as np
 import os
 import sys
 import tempfile
-
-import cv2
-import numpy as np
 
 W, H, FPS, N_SRC = 96, 72, 24, 16
 BG, SQ, SQ_SIZE = 40, 200, 16
@@ -102,14 +101,11 @@ def check_contract_abuse():
     eng = LinearBlendVFI()
 
     # shape mismatches: H/W differs, channel count differs, 2D vs 3D
-    _expect_value_error(lambda: eng.interpolate(_solid(0, shape=(4, 6, 3)),
-                                                _solid(0, shape=(4, 5, 3)), 0.5),
+    _expect_value_error(lambda: eng.interpolate(_solid(0, shape=(4, 6, 3)), _solid(0, shape=(4, 5, 3)), 0.5),
                         'H/W shape mismatch (4x6 vs 4x5)')
-    _expect_value_error(lambda: eng.interpolate(_solid(0, shape=(4, 4, 3)),
-                                                _solid(0, shape=(4, 4, 4)), 0.5),
+    _expect_value_error(lambda: eng.interpolate(_solid(0, shape=(4, 4, 3)), _solid(0, shape=(4, 4, 4)), 0.5),
                         'channel-count mismatch (3 vs 4)')
-    _expect_value_error(lambda: eng.interpolate(_solid(0, shape=(4, 4)),
-                                                _solid(0, shape=(4, 4, 3)), 0.5),
+    _expect_value_error(lambda: eng.interpolate(_solid(0, shape=(4, 4)), _solid(0, shape=(4, 4, 3)), 0.5),
                         '2D vs 3D shape mismatch')
     # dtype mismatches
     _expect_value_error(lambda: eng.interpolate(_solid(0), _solid(0, dtype=np.uint16), 0.5),
@@ -119,12 +115,9 @@ def check_contract_abuse():
 
     # NaN and infinite t: every comparison with NaN is False, so the
     # chained range check must reject it; inf fails one of the two sides
-    _expect_value_error(lambda: eng.interpolate(_solid(0), _solid(200), float('nan')),
-                        't = NaN')
-    _expect_value_error(lambda: eng.interpolate(_solid(0), _solid(200), float('inf')),
-                        't = +inf')
-    _expect_value_error(lambda: eng.interpolate(_solid(0), _solid(200), float('-inf')),
-                        't = -inf')
+    _expect_value_error(lambda: eng.interpolate(_solid(0), _solid(200), float('nan')), 't = NaN')
+    _expect_value_error(lambda: eng.interpolate(_solid(0), _solid(200), float('inf')), 't = +inf')
+    _expect_value_error(lambda: eng.interpolate(_solid(0), _solid(200), float('-inf')), 't = -inf')
 
     # t=0.0 / t=1.0 must return the EXACT source pixels for uint16 and
     # float32 too - not just uint8 (fresh copies, bitwise identical)
@@ -147,8 +140,7 @@ def check_contract_abuse():
 
     # all-zero / all-255 frames: identical sources blend to themselves
     # exactly at any t (no drift away from the constant), for both depths
-    for value, dtype in ((0, np.uint8), (255, np.uint8),
-                         (0, np.uint16), (65535, np.uint16)):
+    for value, dtype in ((0, np.uint8), (255, np.uint8), (0, np.uint16), (65535, np.uint16)):
         flat = _solid(value, dtype=dtype)
         for t in (0.25, 0.5, 0.75):
             out = eng.interpolate(flat, flat.copy(), t)
@@ -167,9 +159,9 @@ def check_contract_abuse():
         f'uint8 blend wrapped out of [0, 255]: {min(up + down)}..{max(up + down)}'
     assert up == sorted(up) and down == sorted(down, reverse=True), \
         f'uint8 blend not monotonic in t: up={up} down={down}'
-    up16 = [int(eng.interpolate(_solid(0, dtype=np.uint16),
-                                _solid(65535, dtype=np.uint16), float(t))[0, 0, 0])
-            for t in ts]
+    up16 = [
+        int(eng.interpolate(_solid(0, dtype=np.uint16), _solid(65535, dtype=np.uint16), float(t))[0, 0, 0]) for t in ts
+    ]
     assert all(0 <= v <= 65535 for v in up16) and up16 == sorted(up16), \
         f'uint16 blend drifted: {min(up16)}..{max(up16)}'
     print(f'  OK   0<->255 blend sweep (21 t values, both directions, uint8 + uint16): '
@@ -217,8 +209,7 @@ def check_scene_cut_boundaries():
     # 2-channel (L+alpha-like) frames: the code raises a clean ValueError
     # naming the channel count - a controlled rejection, not a cv2.error
     two = np.zeros((144, 256, 2), dtype=np.uint8)
-    _expect_not_value_error(lambda: det.score(two, two.copy()),
-                            '2-channel frames')
+    _expect_not_value_error(lambda: det.score(two, two.copy()), '2-channel frames')
     try:
         det.score(two, two.copy())
     except ValueError as e:
@@ -402,11 +393,9 @@ def check_stream_edges():
         def interpolate(self, a, b, t):
             return np.zeros_like(a, dtype=np.uint16)
 
-    for bad, what in ((_BadShape(), 'wrong-shape engine'),
-                      (_BadDtype(), 'wrong-dtype engine')):
+    for bad, what in ((_BadShape(), 'wrong-shape engine'), (_BadDtype(), 'wrong-dtype engine')):
         try:
-            list(interpolate_stream(bad, iter([(_solid(0), None), (_solid(20), None)]),
-                                    factor=2))
+            list(interpolate_stream(bad, iter([(_solid(0), None), (_solid(20), None)]), factor=2))
         except ValueError as e:
             assert bad.name in str(e), f'error must name the engine: {e}'
             print(f'  OK   {what} -> ValueError naming {bad.name!r}')
@@ -419,8 +408,7 @@ def check_stream_edges():
     outs = list(interpolate_stream(eng, iter([(b1, None), (w1, None)]), factor=2))
     assert [int(o[0][0, 0, 0]) for o in outs] == [0, 10, 20], '1x1 stream blends'
     # and 1x1 across a hard cut (MAD 255) replicates without crashing
-    outs = list(interpolate_stream(eng, iter([(b1, None), (np.full((1, 1, 3), 255, np.uint8),
-                                                              None)]), factor=2))
+    outs = list(interpolate_stream(eng, iter([(b1, None), (np.full((1, 1, 3), 255, np.uint8), None)]), factor=2))
     assert [int(o[0][0, 0, 0]) for o in outs] == [0, 0, 255], '1x1 cut stream'
     print('  OK   pathological 1x1 frames stream through both the blend path '
           '(0/10/20) and the cut path (replication)')
@@ -430,12 +418,10 @@ def check_stream_edges():
     # in video_vfi.py so every invalid factor surfaces as the documented
     # ValueError (nan previously leaked a bare, unclear int() ValueError)
     _expect_value_error(lambda: list(interpolate_stream(eng, [], factor=0)), 'factor=0')
-    _expect_value_error(lambda: list(interpolate_stream(eng, [], factor=2.5)),
-                        'factor=2.5 (non-integral)')
+    _expect_value_error(lambda: list(interpolate_stream(eng, [], factor=2.5)), 'factor=2.5 (non-integral)')
     _expect_value_error(lambda: list(interpolate_stream(eng, [], factor=float('inf'))),
-                        "factor=inf (was OverflowError - fixed)")
-    _expect_value_error(lambda: list(interpolate_stream(eng, [], factor=float('nan'))),
-                        'factor=nan')
+                        'factor=inf (was OverflowError - fixed)')
+    _expect_value_error(lambda: list(interpolate_stream(eng, [], factor=float('nan'))), 'factor=nan')
 
 
 def check_pts_edges():
@@ -500,8 +486,7 @@ def check_determinism():
     pts = [0.0, 0.4, 0.8, 1.2]
 
     def run():
-        return [(f.tobytes(), p)
-                for f, p in interpolate_stream(eng, iter(list(zip(frames, pts))), factor=3)]
+        return [(f.tobytes(), p) for f, p in interpolate_stream(eng, iter(list(zip(frames, pts))), factor=3)]
 
     run1, run2 = run(), run()
     assert len(run1) == 10, f'4 sources x factor 3 -> 10 outputs, got {len(run1)}'
@@ -514,8 +499,8 @@ def check_determinism():
 
 def check_integration_with_validation(tmp):
     print('=== 6. Integration smoke: 16-frame clip, factor 3, VideoWriter, validate_video ===')
-    from realesrgan.video_vfi import LinearBlendVFI, interpolate_stream
     from realesrgan.video_validation import failed, validate_video
+    from realesrgan.video_vfi import LinearBlendVFI, interpolate_stream
 
     src_path = os.path.join(tmp, 'vfi_edges_src.mp4')
     writer = cv2.VideoWriter(src_path, cv2.VideoWriter_fourcc(*'mp4v'), FPS, (W, H))

@@ -365,9 +365,8 @@ class BoundedChannel:
                         reserved = True
                         break
                     if not self._wait_slice(deadline):
-                        raise queue.Full(
-                            f'byte budget not relieved within {timeout!r} s '
-                            f'(queued {self._queued_bytes} / {self._max_bytes} B, task needs {est} B).')
+                        raise queue.Full(f'byte budget not relieved within {timeout!r} s '
+                                         f'(queued {self._queued_bytes} / {self._max_bytes} B, task needs {est} B).')
             # Gate 2 - frame-count bound, enforced by queue.Queue(maxsize).
             # Polled with put_nowait so close()/cancel() stay promptly
             # observable while blocked on a full queue.
@@ -382,9 +381,8 @@ class BoundedChannel:
                         self._queue.put_nowait(task)
                     except queue.Full:
                         if not self._wait_slice(deadline):
-                            raise queue.Full(
-                                f'channel full (maxsize={self._queue.maxsize}) within {timeout!r} s - '
-                                f'backpressure not relieved.')
+                            raise queue.Full(f'channel full (maxsize={self._queue.maxsize}) within {timeout!r} s - '
+                                             f'backpressure not relieved.')
                     else:
                         break
         except BaseException:  # noqa: BLE001 - roll back the byte reservation on ANY exit path

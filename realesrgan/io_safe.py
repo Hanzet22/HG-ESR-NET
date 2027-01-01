@@ -1,10 +1,9 @@
+import cv2
 import json
 import logging
+import numpy as np
 import os
 import threading
-
-import cv2
-import numpy as np
 
 logger = logging.getLogger('realesrgan.io_safe')
 

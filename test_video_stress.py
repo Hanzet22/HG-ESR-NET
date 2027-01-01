@@ -74,29 +74,24 @@ Usage
     python test_video_stress.py
 """
 
+import cv2
 import logging
+import numpy as np
 import os
 import shutil
 import sys
 import tempfile
 import time
 
-import cv2
-import numpy as np
-
 from realesrgan.utils import RealESRGANer
-from realesrgan.video_engine import (
-    DEFAULT_MAX_INFLIGHT_FRAMES,
-    process_video,
-    process_video_pipelined,
-)
+from realesrgan.video_engine import process_video, process_video_pipelined
 from realesrgan.video_umrs import CancellationToken
 from test_video_engine import _export_tiny_onnx
 
 # --- scenario geometry -------------------------------------------------------
 
-FRAMES = 600          # long clip
-SHORT_FRAMES = 60     # cancel-stress clip
+FRAMES = 600  # long clip
+SHORT_FRAMES = 60  # cancel-stress clip
 WIDTH, HEIGHT = 64, 48
 FPS = 24.0
 
@@ -111,14 +106,13 @@ BRIGHT, DARK = 220, 40
 # retains exactly the last 32.
 SCHEDULER_ROLLING_WINDOW = 32
 
-CANCEL_AT_CALLS = (10, 30, 55)   # scenario 4, one run per call index
-OOM_EVERY_N_CALLS = 5            # scenario 3 churn period
-DROP_INDEX = 300                 # scenario 5 loss injection
-DUPLICATE_INDEX = 100            # scenario 5 duplication injection
+CANCEL_AT_CALLS = (10, 30, 55)  # scenario 4, one run per call index
+OOM_EVERY_N_CALLS = 5  # scenario 3 churn period
+DROP_INDEX = 300  # scenario 5 loss injection
+DUPLICATE_INDEX = 100  # scenario 5 duplication injection
 
-THROUGHPUT_FLOOR_FPS = 100.0     # scenario 1 gate
-TOTAL_BUDGET_SECONDS = 300.0     # whole-suite wall budget (5 minutes)
-
+THROUGHPUT_FLOOR_FPS = 100.0  # scenario 1 gate
+TOTAL_BUDGET_SECONDS = 300.0  # whole-suite wall budget (5 minutes)
 
 # --- synthetic content + content-order checker -------------------------------
 
@@ -193,14 +187,12 @@ def _first_mismatch(ref_hashes, got_hashes):
 def _assert_same_order(src_hashes, out_hashes, label):
     """The full content-order gate: same frame count AND every positional
     8x8 aHash equal to the source's."""
-    assert len(out_hashes) == len(src_hashes), (
-        f'{label}: output decodes {len(out_hashes)} frames, '
-        f'source has {len(src_hashes)} - frame count mismatch')
+    assert len(out_hashes) == len(src_hashes), (f'{label}: output decodes {len(out_hashes)} frames, '
+                                                f'source has {len(src_hashes)} - frame count mismatch')
     bad = _first_mismatch(src_hashes, out_hashes)
-    assert bad is None, (
-        f'{label}: CONTENT ORDER BROKEN at index {bad} - the output frame '
-        f'{bad} does not match source frame {bad} (8x8 aHash differs; '
-        f'recovery must not silently reorder, lose, or duplicate frames)')
+    assert bad is None, (f'{label}: CONTENT ORDER BROKEN at index {bad} - the output frame '
+                         f'{bad} does not match source frame {bad} (8x8 aHash differs; '
+                         f'recovery must not silently reorder, lose, or duplicate frames)')
 
 
 def _reencode_frames(frames, path, width, height, fps=FPS):
@@ -284,8 +276,7 @@ def scenario_1_long_clip(upsampler, src, src_hashes, tmp):
           f'pipelined max_inflight_frames=8 ===')
     t0 = time.perf_counter()
     dst = os.path.join(tmp, 's1_pipelined.mp4')
-    result = process_video_pipelined(upsampler, src, dst, outscale=2,
-                                     max_inflight_frames=8, progress_every=0)
+    result = process_video_pipelined(upsampler, src, dst, outscale=2, max_inflight_frames=8, progress_every=0)
     assert result['status'] == 'completed', f"status: {result}"
     assert result['mode'] == 'pipelined', f"mode key: {result.get('mode')}"
     assert result['frames_read'] == FRAMES == result['frames_written'], \
@@ -310,9 +301,8 @@ def scenario_1_long_clip(upsampler, src, src_hashes, tmp):
     assert abs(result['fps_in'] - FPS) < 0.1 and abs(result['fps_out'] - FPS) < 0.1, \
         f"fps fields: {result['fps_in']}/{result['fps_out']}"
     assert result['encoder'] == 'mp4v', f"encoder: {result['encoder']}"
-    assert result['throughput_fps'] > THROUGHPUT_FLOOR_FPS, (
-        f"wall throughput {result['throughput_fps']:.1f} fps <= "
-        f"{THROUGHPUT_FLOOR_FPS:g} fps floor")
+    assert result['throughput_fps'] > THROUGHPUT_FLOOR_FPS, (f"wall throughput {result['throughput_fps']:.1f} fps <= "
+                                                             f"{THROUGHPUT_FLOOR_FPS:g} fps floor")
 
     out_hashes = _hash_sequence(dst)
     _assert_same_order(src_hashes, out_hashes, 'scenario 1 (pipelined)')
@@ -320,9 +310,9 @@ def scenario_1_long_clip(upsampler, src, src_hashes, tmp):
     memory = result['memory']
     for pool in ('decode', 'inflight', 'encode'):
         assert memory['peak'].get(pool, 0) > 0, f'pool {pool} never accounted: {memory}'
-        assert memory['current'].get(pool, 0) == 0, (
-            f"pool {pool} current {memory['current'].get(pool)} != 0 after a clean "
-            f'run - unbalanced ledger accounting')
+        assert memory['current'].get(pool,
+                                     0) == 0, (f"pool {pool} current {memory['current'].get(pool)} != 0 after a clean "
+                                               f'run - unbalanced ledger accounting')
     assert all(v == 0 for v in memory['current'].values()), \
         f'nonzero currents after a clean run: {memory["current"]}'
     elapsed = time.perf_counter() - t0
@@ -330,8 +320,8 @@ def scenario_1_long_clip(upsampler, src, src_hashes, tmp):
           f"(infer reconciled via completed-gate + {SCHEDULER_ROLLING_WINDOW}-sample "
           f"rolling window), output decodes {len(out_hashes)} frames, aHash order exact")
     print(f"  OK   throughput {result['throughput_fps']:.1f} fps (> {THROUGHPUT_FLOOR_FPS:g}), "
-          f"ledger currents all 0, peaks " +
-          ', '.join(f'{p}={memory["peak"][p]} B' for p in ('decode', 'inflight', 'encode')))
+          f"ledger currents all 0, peaks " + ', '.join(f'{p}={memory["peak"][p]} B'
+                                                       for p in ('decode', 'inflight', 'encode')))
     print(f'  OK   scenario 1a elapsed {elapsed:.2f}s')
 
     print('=== 1b. Cross-mode content parity: SEQUENTIAL engine on the same clip ===')
@@ -351,11 +341,10 @@ def scenario_1_long_clip(upsampler, src, src_hashes, tmp):
 
 
 def scenario_2_constrained_memory(upsampler, src, src_hashes, tmp):
-    print(f'=== 2. CONSTRAINED MEMORY: same clip, max_inflight_frames=1 ===')
+    print('=== 2. CONSTRAINED MEMORY: same clip, max_inflight_frames=1 ===')
     t0 = time.perf_counter()
     dst = os.path.join(tmp, 's2_window1.mp4')
-    result = process_video_pipelined(upsampler, src, dst, outscale=2,
-                                     max_inflight_frames=1, progress_every=0)
+    result = process_video_pipelined(upsampler, src, dst, outscale=2, max_inflight_frames=1, progress_every=0)
     assert result['status'] == 'completed', f'status: {result}'
     assert result['frames_read'] == FRAMES == result['frames_written'], \
         f"counts: read {result['frames_read']}, written {result['frames_written']}"
@@ -383,14 +372,13 @@ def scenario_2_constrained_memory(upsampler, src, src_hashes, tmp):
     bound = 2 * (in_bytes + out_bytes)
     memory = result['memory']
     for pool in ('decode', 'inflight', 'encode'):
-        assert memory['current'].get(pool, 0) == 0, (
-            f"pool {pool} current {memory['current'].get(pool)} != 0 after a clean "
-            f'run - unbalanced ledger accounting')
+        assert memory['current'].get(pool,
+                                     0) == 0, (f"pool {pool} current {memory['current'].get(pool)} != 0 after a clean "
+                                               f'run - unbalanced ledger accounting')
         assert memory['peak'].get(pool, 0) > 0, f'pool {pool} never accounted: {memory}'
     peak_inflight = memory['peak']['inflight']
-    assert peak_inflight <= bound, (
-        f'inflight peak {peak_inflight} B exceeds the derived ledger worst case '
-        f'{bound} B = 2 * ({in_bytes} in + {out_bytes} out) at max_inflight_frames=1')
+    assert peak_inflight <= bound, (f'inflight peak {peak_inflight} B exceeds the derived ledger worst case '
+                                    f'{bound} B = 2 * ({in_bytes} in + {out_bytes} out) at max_inflight_frames=1')
     assert memory['peak']['decode'] <= 2 * in_bytes, (
         f"decode peak {memory['peak']['decode']} B exceeds 2 * {in_bytes} B")
     assert memory['peak']['encode'] <= 2 * out_bytes, (
@@ -413,8 +401,7 @@ def scenario_3_oom_churn(upsampler, src, src_hashes, tmp):
     expected_ooms = _expected_oom_frames(FRAMES)
     wrapper = _OOMChurnUpsampler(upsampler)
     dst = os.path.join(tmp, 's3_oom_churn.mp4')
-    result = process_video_pipelined(wrapper, src, dst, outscale=2,
-                                     max_inflight_frames=8, progress_every=0)
+    result = process_video_pipelined(wrapper, src, dst, outscale=2, max_inflight_frames=8, progress_every=0)
     assert result['status'] == 'completed', f'status: {result}'
     assert result['frames_written'] == FRAMES == result['frames_read'], \
         f"counts: read {result['frames_read']}, written {result['frames_written']}"
@@ -428,8 +415,7 @@ def scenario_3_oom_churn(upsampler, src, src_hashes, tmp):
     # The engine sums OOMGuard.attempts_used over every enhance call: one
     # attempt per clean frame, two per OOM'd frame (its retry at call 5k+1
     # never re-OOMs) -> attempts_used == frames + OOM'd calls exactly.
-    assert oom['retries'] == wrapper.oom_raises, (
-        f"retries {oom['retries']} != OOM'd calls {wrapper.oom_raises}")
+    assert oom['retries'] == wrapper.oom_raises, (f"retries {oom['retries']} != OOM'd calls {wrapper.oom_raises}")
     assert oom['attempts_used'] == FRAMES + wrapper.oom_raises, (
         f"attempts_used {oom['attempts_used']} != {FRAMES} + {wrapper.oom_raises} "
         f'(one extra attempt per recovered OOM)')
@@ -466,8 +452,7 @@ def scenario_4_cancel_stress(upsampler, short_src, short_hashes, tmp):
         token = CancellationToken()
         wrapper = _CancelAtCall(upsampler, token, cancel_at)
         dst = os.path.join(tmp, f's4_cancel_at_{cancel_at}.mp4')
-        result = process_video_pipelined(wrapper, short_src, dst, outscale=2,
-                                         progress_every=0, token=token)
+        result = process_video_pipelined(wrapper, short_src, dst, outscale=2, progress_every=0, token=token)
         assert wrapper.cancel_time is not None, \
             f'cancel at call {cancel_at} never fired (calls made: {wrapper.calls})'
         assert result['status'] == 'partial', f'cancel at {cancel_at}: {result}'
@@ -483,9 +468,8 @@ def scenario_4_cancel_stress(upsampler, short_src, short_hashes, tmp):
         assert result['frames_read'] >= written, \
             f'cancel at {cancel_at}: read {result["frames_read"]} < written {written}'
         join_seconds = time.perf_counter() - wrapper.cancel_time
-        assert join_seconds < 5.0, (
-            f'cancel at {cancel_at}: threads joined {join_seconds:.2f}s after the '
-            f'synchronous cancel (limit 5.0s - cooperative cancel must be prompt)')
+        assert join_seconds < 5.0, (f'cancel at {cancel_at}: threads joined {join_seconds:.2f}s after the '
+                                    f'synchronous cancel (limit 5.0s - cooperative cancel must be prompt)')
         partial_hashes = _hash_sequence(dst)
         assert len(partial_hashes) == written, (
             f'cancel at {cancel_at}: partial file holds {len(partial_hashes)} frames, '
@@ -493,9 +477,8 @@ def scenario_4_cancel_stress(upsampler, short_src, short_hashes, tmp):
         # No reorder/loss/duplication INSIDE the partial: it must equal the
         # source's FIRST n frames, position for position.
         prefix_bad = _first_mismatch(short_hashes[:written], partial_hashes)
-        assert prefix_bad is None, (
-            f'cancel at {cancel_at}: partial output diverges from the source prefix '
-            f'at index {prefix_bad}')
+        assert prefix_bad is None, (f'cancel at {cancel_at}: partial output diverges from the source prefix '
+                                    f'at index {prefix_bad}')
         print(f'  OK   cancel at call {cancel_at:>2} -> status partial, '
               f'{written:>2}/{SHORT_FRAMES} frames written, partial decodes exactly '
               f'{len(partial_hashes)} frames, prefix aHash order exact, joined '
@@ -505,8 +488,8 @@ def scenario_4_cancel_stress(upsampler, short_src, short_hashes, tmp):
 
 
 def scenario_5_negative_check(src_hashes, pipe_hashes, pipe_out_path, tmp):
-    print(f'=== 5. DUPLICATE/LOSS NEGATIVE CHECK: the checker must FLAG injected '
-          f'corruption ===')
+    print('=== 5. DUPLICATE/LOSS NEGATIVE CHECK: the checker must FLAG injected '
+          'corruption ===')
     t0 = time.perf_counter()
     # Control: the uncorrupted pipelined output is clean (scenario 1 asserted
     # it; restate as the checker's specificity baseline).
@@ -525,13 +508,11 @@ def scenario_5_negative_check(src_hashes, pipe_hashes, pipe_out_path, tmp):
     assert len(drop_hashes) == FRAMES - 1, \
         f'dropped clip holds {len(drop_hashes)} frames, expected {FRAMES - 1}'
     flagged = _first_mismatch(src_hashes, drop_hashes)
-    assert flagged == DROP_INDEX, (
-        f'checker did NOT flag the loss at index {DROP_INDEX} '
-        f'(first mismatch: {flagged}) - the harness would miss a lost frame')
+    assert flagged == DROP_INDEX, (f'checker did NOT flag the loss at index {DROP_INDEX} '
+                                   f'(first mismatch: {flagged}) - the harness would miss a lost frame')
     before = _first_mismatch(src_hashes[:DROP_INDEX], drop_hashes[:DROP_INDEX])
     assert before is None, f'unexpected mismatch at {before} before the dropped frame'
-    mismatched = sum(1 for i in range(len(drop_hashes))
-                     if src_hashes[i] != drop_hashes[i])
+    mismatched = sum(1 for i in range(len(drop_hashes)) if src_hashes[i] != drop_hashes[i])
     assert mismatched == FRAMES - 1 - DROP_INDEX, (
         f'{mismatched} positions flagged, expected {FRAMES - 1 - DROP_INDEX} '
         f'(every shifted position must mismatch because consecutive source '

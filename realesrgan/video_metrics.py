@@ -42,10 +42,9 @@ quoted away):
     provides; a temporal-warping-error or tLPIPS replacement it is not).
 """
 
+import cv2
 import logging
 import math
-
-import cv2
 import numpy as np
 
 logger = logging.getLogger('realesrgan.video_metrics')
@@ -93,10 +92,9 @@ def psnr_frames(ref, test, data_range=None):
     ref_arr = np.asarray(ref)
     test_arr = np.asarray(test)
     if ref_arr.shape != test_arr.shape:
-        raise ValueError(
-            f'psnr_frames needs aligned frames (same shape), got {ref_arr.shape} '
-            f'vs {test_arr.shape}. Resize/resample upstream and report it - '
-            'do not let a PSNR be computed across geometries.')
+        raise ValueError(f'psnr_frames needs aligned frames (same shape), got {ref_arr.shape} '
+                         f'vs {test_arr.shape}. Resize/resample upstream and report it - '
+                         'do not let a PSNR be computed across geometries.')
     if data_range is None:
         if np.issubdtype(ref_arr.dtype, np.integer):
             data_range = float(np.iinfo(ref_arr.dtype).max)
@@ -120,9 +118,8 @@ def _luma_float(frame, label):
         code = cv2.COLOR_BGR2GRAY if arr.shape[2] == 3 else cv2.COLOR_BGRA2GRAY
         img = cv2.cvtColor(arr, code)
     else:
-        raise ValueError(
-            f'{label} must be an HxWx3/HxWx4 (BGR/A) or HxW frame, got ndim='
-            f'{arr.ndim} with shape {arr.shape}.')
+        raise ValueError(f'{label} must be an HxWx3/HxWx4 (BGR/A) or HxW frame, got ndim='
+                         f'{arr.ndim} with shape {arr.shape}.')
     return img.astype(np.float32)
 
 
@@ -155,9 +152,8 @@ def ssim_frames(ref, test):
     a = _luma_float(ref, 'ref')
     b = _luma_float(test, 'test')
     if a.shape != b.shape:
-        raise ValueError(
-            f'ssim_frames needs aligned frames (same geometry), got {a.shape} '
-            f'vs {b.shape} after luminance conversion.')
+        raise ValueError(f'ssim_frames needs aligned frames (same geometry), got {a.shape} '
+                         f'vs {b.shape} after luminance conversion.')
 
     mu_a = cv2.GaussianBlur(a, SSIM_WINDOW, SSIM_SIGMA)
     mu_b = cv2.GaussianBlur(b, SSIM_WINDOW, SSIM_SIGMA)
@@ -193,9 +189,8 @@ class _ConsecutiveMad:
         arr = np.asarray(frame)
         if self.prev is not None:
             if arr.shape != self.prev.shape:
-                raise ValueError(
-                    f'consecutive frames must share one shape, got '
-                    f'{self.prev.shape} vs {arr.shape}.')
+                raise ValueError(f'consecutive frames must share one shape, got '
+                                 f'{self.prev.shape} vs {arr.shape}.')
             diff = arr.astype(np.float32) - self.prev.astype(np.float32)
             self.total += float(np.mean(np.abs(diff)))
             self.pairs += 1
@@ -359,12 +354,11 @@ def benchmark_clip(ref_frames_iter, test_frames_iter, resample_ref=False):
         cmp_ref = ref_arr
         if cmp_ref.shape != test_arr.shape:
             if not resample_ref:
-                raise ValueError(
-                    f'reference geometry {ref_arr.shape} != test geometry '
-                    f'{test_arr.shape} at compared frame {len(psnr_per_frame)}: '
-                    'PSNR/SSIM are undefined across geometries. Pass '
-                    'resample_ref=True to resize the reference (recorded in '
-                    'the result) or align the streams upstream.')
+                raise ValueError(f'reference geometry {ref_arr.shape} != test geometry '
+                                 f'{test_arr.shape} at compared frame {len(psnr_per_frame)}: '
+                                 'PSNR/SSIM are undefined across geometries. Pass '
+                                 'resample_ref=True to resize the reference (recorded in '
+                                 'the result) or align the streams upstream.')
             cmp_ref = _resize_to(cmp_ref, test_arr.shape[:2])
             ref_resampled = True
         psnr_per_frame.append(psnr_frames(cmp_ref, test_arr))

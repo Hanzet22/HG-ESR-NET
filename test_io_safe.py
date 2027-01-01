@@ -30,13 +30,12 @@ Usage
     python test_io_safe.py
 """
 
+import cv2
 import glob
+import numpy as np
 import os
 import sys
 import tempfile
-
-import cv2
-import numpy as np
 
 import realesrgan.io_safe as io_safe
 from realesrgan.io_safe import save_image_atomic

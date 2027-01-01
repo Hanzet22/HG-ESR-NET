@@ -75,7 +75,6 @@ with warnings.catch_warnings():
     warnings.simplefilter('ignore')
     from realesrgan.universal_loader import looks_like_onnx_header  # noqa: E402
 
-
 # ---------------------------------------------------------------------------
 # Manifest parsing
 # ---------------------------------------------------------------------------
@@ -306,9 +305,9 @@ def human_size(size):
         return '-'
     if size < 1024:
         return f'{size} B'
-    if size < 1024 ** 2:
+    if size < 1024**2:
         return f'{size / 1024:.1f} KB'
-    if size < 1024 ** 3:
+    if size < 1024**3:
         return f'{size / 1024 ** 2:.1f} MB'
     return f'{size / 1024 ** 3:.2f} GB'
 
@@ -326,8 +325,8 @@ def print_report(results, sniff):
             fmt_label = '(html)'
         else:
             fmt_label = entry.declared or url_ext(entry.url) or '-'
-        rows.append((result.status, '-' if result.code is None else str(result.code),
-                     human_size(result.size), fmt_label, entry.url, result.note))
+        rows.append((result.status, '-' if result.code is None else str(result.code), human_size(result.size),
+                     fmt_label, entry.url, result.note))
         all_warnings.extend((entry.name, warning) for warning in sniff_warnings(entry, predicted))
 
     status_w = max(len('STATUS'), max(len(row[0]) for row in rows))
@@ -350,28 +349,32 @@ def print_report(results, sniff):
     rate_limited = sum(1 for _, result in results if result.status == 'RATE-LIMITED')
     failed = sum(1 for _, result in results if result.status == 'FAIL')
     print()
-    print(f'[SUMMARY] {len(results)} URL(s): OK {ok}, FAIL {failed}, RATE-LIMITED {rate_limited}'
-          + (f', warnings {len(all_warnings)}' if all_warnings else ''))
+    print(f'[SUMMARY] {len(results)} URL(s): OK {ok}, FAIL {failed}, RATE-LIMITED {rate_limited}' +
+          (f', warnings {len(all_warnings)}' if all_warnings else ''))
     return 1 if failed else 0
 
 
 def main():
-    parser = argparse.ArgumentParser(
-        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     source = parser.add_mutually_exclusive_group()
     source.add_argument(
-        '--file', type=str, default=None, metavar='PATH',
+        '--file',
+        type=str,
+        default=None,
+        metavar='PATH',
         help='Text file with one URL per line, optionally "Name|URL"; blank lines '
-             'and # or // comments are ignored')
+        'and # or // comments are ignored')
     source.add_argument(
-        '--auto', action='store_true',
+        '--auto',
+        action='store_true',
         help='Scrape the pipe-table rows of docs/VERIFIED-MODEL-URLS.md: first '
-             'backticked URL per row, EXCLUDED/MANUAL rows skipped (default)')
+        'backticked URL per row, EXCLUDED/MANUAL rows skipped (default)')
     parser.add_argument(
-        '--sniff', action='store_true',
+        '--sniff',
+        action='store_true',
         help='Also fetch the first 16 bytes of each URL and predict the checkpoint '
-             'format with the loader\'s magic-byte tests; warns (never fails) when '
-             'the prediction disagrees with the URL/manifest extension')
+        'format with the loader\'s magic-byte tests; warns (never fails) when '
+        'the prediction disagrees with the URL/manifest extension')
     args = parser.parse_args()
 
     if args.file:

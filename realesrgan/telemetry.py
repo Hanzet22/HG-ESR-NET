@@ -200,7 +200,7 @@ class StageTimer:
         return dict(self.timings)
 
 
-def log_summary(logger, timings, n_images, per_image_stages=('infer',)):
+def log_summary(logger, timings, n_images, per_image_stages=('infer', )):
     """Log one final INFO line summarizing wall-clock timings, e.g.::
 
         [timing] load 1.2s | 45 images: infer 120.3s (2.67s/img), save 3.1s

@@ -294,10 +294,13 @@ class RealESRGANer():
                     # the forward call for ONNXRuntime. Sets self.model/self.scale
                     # and returns early; torch .eval()/.to()/.half() below would
                     # be wrong for a session-backed model.
-                    self._init_onnx_model(model_path, scale, gpu_id,
-                                          onnx_providers=onnx_providers,
-                                          onnx_threads=onnx_threads,
-                                          onnx_graph_opt=onnx_graph_opt)
+                    self._init_onnx_model(
+                        model_path,
+                        scale,
+                        gpu_id,
+                        onnx_providers=onnx_providers,
+                        onnx_threads=onnx_threads,
+                        onnx_graph_opt=onnx_graph_opt)
                     return
                 model, meta = load_sr_model(model_path, arch_hint=arch, device='cpu', use_extra_arches=use_extra_arches)
 
@@ -317,8 +320,7 @@ class RealESRGANer():
         if self.half:
             self.model = self.model.half()
 
-    def _init_onnx_model(self, model_path, scale, gpu_id, onnx_providers=None, onnx_threads=None,
-                         onnx_graph_opt=None):
+    def _init_onnx_model(self, model_path, scale, gpu_id, onnx_providers=None, onnx_threads=None, onnx_graph_opt=None):
         """Route a .onnx checkpoint through ONNXRuntime instead of torch.
 
         The universal loader (spandrel / archs2) only consumes PyTorch
@@ -341,25 +343,26 @@ class RealESRGANer():
             requested = [onnx_providers] if isinstance(onnx_providers, str) else list(onnx_providers)
             if 'CUDAExecutionProvider' in requested:
                 # put device_id exactly where the caller asked for it, aligned per provider
-                provider_options = [{'device_id': int(gpu_id)} if p == 'CUDAExecutionProvider' else {}
-                                    for p in requested]
+                provider_options = [{
+                    'device_id': int(gpu_id)
+                } if p == 'CUDAExecutionProvider' else {} for p in requested]
 
         try:
-            session, meta = load_onnx_model(model_path, providers=onnx_providers,
-                                            session_options=session_options or None,
-                                            provider_options=provider_options)
+            session, meta = load_onnx_model(
+                model_path,
+                providers=onnx_providers,
+                session_options=session_options or None,
+                provider_options=provider_options)
         except ImportError as e:
-            raise ValueError(
-                'ONNX models need the onnxruntime package, which is not installed. '
-                'Install it with: pip install onnxruntime (CPU) or onnxruntime-gpu (CUDA). '
-                f'Original import error: {e}') from e
+            raise ValueError('ONNX models need the onnxruntime package, which is not installed. '
+                             'Install it with: pip install onnxruntime (CPU) or onnxruntime-gpu (CUDA). '
+                             f'Original import error: {e}') from e
 
         if scale is None:
             if not meta.get('scale'):
-                raise ValueError(
-                    f'Could not infer the upscale factor from {model_path} (the ONNX graph uses '
-                    f'dynamic dimensions and the probe run failed). Pass it explicitly with '
-                    f'--scale / scale=. Note: --outscale only controls the final image size.')
+                raise ValueError(f'Could not infer the upscale factor from {model_path} (the ONNX graph uses '
+                                 f'dynamic dimensions and the probe run failed). Pass it explicitly with '
+                                 f'--scale / scale=. Note: --outscale only controls the final image size.')
             scale = meta['scale']
         self.scale = scale
         # ONNXRuntime picks its own device via providers; self.device stays a

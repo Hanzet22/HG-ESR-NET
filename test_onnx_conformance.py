@@ -27,15 +27,13 @@ Usage
 """
 
 import argparse
-import io
 import logging
+import numpy as np
 import os
 import sys
 import tempfile
-import urllib.request
-
-import numpy as np
 import torch
+import urllib.request
 
 logging.getLogger('realesrgan').setLevel(logging.ERROR)
 
@@ -69,13 +67,24 @@ def _export_tiny(path, batch=None, nhwc_wrapped=False, two_inputs=False, two_out
             example = torch.rand(1, 3, 16, 16)
             dynamic_axes = {'input': {0: 'batch', 2: 'h', 3: 'w'}}
     try:
-        torch.onnx.export(model.eval(), example, path, input_names=input_names,
-                          output_names=['output', 'aux'] if two_outputs else ['output'],
-                          dynamic_axes=dynamic_axes, opset_version=17, dynamo=False)
+        torch.onnx.export(
+            model.eval(),
+            example,
+            path,
+            input_names=input_names,
+            output_names=['output', 'aux'] if two_outputs else ['output'],
+            dynamic_axes=dynamic_axes,
+            opset_version=17,
+            dynamo=False)
     except TypeError:
-        torch.onnx.export(model.eval(), example, path, input_names=input_names,
-                          output_names=['output', 'aux'] if two_outputs else ['output'],
-                          dynamic_axes=dynamic_axes, opset_version=17)
+        torch.onnx.export(
+            model.eval(),
+            example,
+            path,
+            input_names=input_names,
+            output_names=['output', 'aux'] if two_outputs else ['output'],
+            dynamic_axes=dynamic_axes,
+            opset_version=17)
 
 
 class _Tiny(torch.nn.Module):
@@ -226,8 +235,7 @@ def check_runtime_controls(tmp):
     print(f'  OK   CPU-forced session: providers={meta["providers"]}')
 
     # session options actually applied and numerically identical here
-    session2, meta2 = load_onnx_model(plain, session_options={
-        'intra_op_num_threads': 1, 'graph_opt': 'basic'})
+    session2, meta2 = load_onnx_model(plain, session_options={'intra_op_num_threads': 1, 'graph_opt': 'basic'})
     assert meta2['scale'] == 2
     x = np.zeros((1, 3, 32, 32), dtype=np.float32)
     out_a = session.run([meta['output_name']], {meta['input_name']: x})[0]
@@ -255,6 +263,7 @@ def check_multi_output(tmp):
     records = []
 
     class _Capture(logging.Handler):
+
         def emit(self, record):
             records.append(record.getMessage())
 
@@ -280,10 +289,8 @@ def check_quantized(tmp):
     except ImportError:
         print('  SKIP onnxruntime.quantization unavailable in this build')
         return
-    from realesrgan.universal_loader import load_onnx_model
     from realesrgan.utils import RealESRGANer
     from realesrgan.video_metrics import psnr_frames, ssim_frames
-
     fp32_path = os.path.join(tmp, 'plain.onnx')
     _export_tiny(fp32_path)
     int8_path = os.path.join(tmp, 'tiny_int8.onnx')
@@ -306,7 +313,6 @@ def check_quantized(tmp):
 def check_real_model_conformance(tmp, allow_download):
     print('=== 6. real-model conformance (.pth vs its official .onnx export) ===')
     try:
-        from realesrgan.universal_loader import load_sr_model
         from realesrgan.utils import RealESRGANer
         from realesrgan.video_metrics import psnr_frames, ssim_frames
     except ImportError:
@@ -315,8 +321,10 @@ def check_real_model_conformance(tmp, allow_download):
     base = 'https://github.com/Sirosky/Upscale-Hub/releases/download/Ani4K-v2/'
     pth_path = os.path.join(tmp, 'ani4k.pth')
     onnx_path = os.path.join(tmp, 'ani4k.onnx')
-    urls = {pth_path: base + '2x_Ani4Kv2_G6i2_Compact_107500.pth',
-            onnx_path: base + '2x_Ani4Kv2_G6i2_Compact_107500_fp32.onnx'}
+    urls = {
+        pth_path: base + '2x_Ani4Kv2_G6i2_Compact_107500.pth',
+        onnx_path: base + '2x_Ani4Kv2_G6i2_Compact_107500_fp32.onnx'
+    }
     if not allow_download:
         print('  SKIP --skip-download passed')
         return
@@ -354,13 +362,13 @@ def check_cli_flags(tmp):
     inputs = os.path.join(tmp, 'inputs')
     os.makedirs(inputs, exist_ok=True)
     import cv2
-    cv2.imwrite(os.path.join(inputs, 'in.png'),
-                np.full((24, 32, 3), 128, dtype=np.uint8))
+    cv2.imwrite(os.path.join(inputs, 'in.png'), np.full((24, 32, 3), 128, dtype=np.uint8))
     out = os.path.join(tmp, 'out')
-    cmd = [sys.executable, 'inference_realesrgan.py', '-i', inputs, '-o', out,
-           '--model_path', plain, '-t', '0', '-s', '2', '--fp32', '--suffix', 'vout',
-           '--onnx_providers', 'CPUExecutionProvider', '--onnx_threads', '1',
-           '--onnx_graph_opt', 'basic']
+    cmd = [
+        sys.executable, 'inference_realesrgan.py', '-i', inputs, '-o', out, '--model_path', plain, '-t', '0', '-s', '2',
+        '--fp32', '--suffix', 'vout', '--onnx_providers', 'CPUExecutionProvider', '--onnx_threads', '1',
+        '--onnx_graph_opt', 'basic'
+    ]
     result = subprocess.run(cmd, capture_output=True, text=True, timeout=300)
     assert result.returncode == 0, f'CLI failed:\n{result.stdout[-800:]}\n{result.stderr[-800:]}'
     assert os.path.isfile(os.path.join(out, 'in_vout.png'))
@@ -369,8 +377,8 @@ def check_cli_flags(tmp):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument('--skip-download', action='store_true',
-                        help='skip the real-model conformance check (no network)')
+    parser.add_argument(
+        '--skip-download', action='store_true', help='skip the real-model conformance check (no network)')
     args = parser.parse_args()
 
     with tempfile.TemporaryDirectory() as tmp:

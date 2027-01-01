@@ -24,19 +24,18 @@ Usage
 
 import glob
 import json
+import numpy as np
 import os
 import subprocess
 import sys
 import tempfile
-
-import numpy as np
 import torch
 
 
 def _tiny_sr_torch():
     """A deterministic 2x SR model: nearest-2x then identity conv."""
-    return torch.nn.Sequential(torch.nn.Upsample(scale_factor=2, mode='nearest'),
-                               torch.nn.Conv2d(3, 3, 3, padding=1, bias=False))
+    return torch.nn.Sequential(
+        torch.nn.Upsample(scale_factor=2, mode='nearest'), torch.nn.Conv2d(3, 3, 3, padding=1, bias=False))
 
 
 def _export_tiny_onnx(path):
@@ -48,8 +47,18 @@ def _export_tiny_onnx(path):
             path,
             input_names=['input'],
             output_names=['output'],
-            dynamic_axes={'input': {0: 'batch', 2: 'height', 3: 'width'},
-                          'output': {0: 'batch', 2: 'height', 3: 'width'}},
+            dynamic_axes={
+                'input': {
+                    0: 'batch',
+                    2: 'height',
+                    3: 'width'
+                },
+                'output': {
+                    0: 'batch',
+                    2: 'height',
+                    3: 'width'
+                }
+            },
             opset_version=17,
             dynamo=False,
         )
@@ -61,8 +70,18 @@ def _export_tiny_onnx(path):
             path,
             input_names=['input'],
             output_names=['output'],
-            dynamic_axes={'input': {0: 'batch', 2: 'height', 3: 'width'},
-                          'output': {0: 'batch', 2: 'height', 3: 'width'}},
+            dynamic_axes={
+                'input': {
+                    0: 'batch',
+                    2: 'height',
+                    3: 'width'
+                },
+                'output': {
+                    0: 'batch',
+                    2: 'height',
+                    3: 'width'
+                }
+            },
             opset_version=17,
         )
 
@@ -72,7 +91,9 @@ def _run_cli(args):
     root = os.path.dirname(os.path.abspath(__file__))
     result = subprocess.run(
         [sys.executable, os.path.join(root, 'inference_realesrgan.py')] + args,
-        cwd=root, capture_output=True, text=True)
+        cwd=root,
+        capture_output=True,
+        text=True)
     if result.returncode != 0:
         sys.exit(f'FAIL - CLI exited {result.returncode}:\n{result.stderr[-3000:]}')
     return result
@@ -82,24 +103,24 @@ def check_cli_end_to_end():
     print('=== 1. --run_manifest written by a real CLI run (2 completed / 1 skipped) ===')
     import cv2
 
-    record_keys = {'input', 'status', 'reason', 'output', 'width', 'height',
-                   'channels', 'seconds', 'exif_rotated'}
+    record_keys = {'input', 'status', 'reason', 'output', 'width', 'height', 'channels', 'seconds', 'exif_rotated'}
     with tempfile.TemporaryDirectory() as tmp:
         indir, outdir = os.path.join(tmp, 'in'), os.path.join(tmp, 'out')
         os.makedirs(indir)
         # one good grayscale png, one good RGB png, one undecodable file
         cv2.imwrite(os.path.join(indir, 'good_gray.png'), np.full((8, 6), 128, np.uint8))
         rng = np.random.default_rng(0)
-        cv2.imwrite(os.path.join(indir, 'good_rgb.png'),
-                    rng.integers(0, 256, (8, 6, 3), dtype=np.uint8))
+        cv2.imwrite(os.path.join(indir, 'good_rgb.png'), rng.integers(0, 256, (8, 6, 3), dtype=np.uint8))
         with open(os.path.join(indir, 'broken.png'), 'wb') as f:
             f.write(b'not an image')
 
         onnx_path = os.path.join(tmp, 'tiny.onnx')
         _export_tiny_onnx(onnx_path)
         manifest_path = os.path.join(tmp, 'manifest.json')
-        _run_cli(['-i', indir, '-o', outdir, '--model_path', onnx_path, '-t', '16',
-                  '-s', '2', '--fp32', '--suffix', 'out', '--run_manifest', manifest_path])
+        _run_cli([
+            '-i', indir, '-o', outdir, '--model_path', onnx_path, '-t', '16', '-s', '2', '--fp32', '--suffix', 'out',
+            '--run_manifest', manifest_path
+        ])
 
         assert os.path.isfile(manifest_path), 'manifest was not written'
         with open(manifest_path, encoding='utf-8') as f:
@@ -141,8 +162,9 @@ def check_cli_end_to_end():
                   f'in {rec["seconds"]:.3f}s -> {os.path.basename(rec["output"])}')
 
         # atomic-style publication: no temp/part artifacts left behind
-        leftovers = (glob.glob(os.path.join(tmp, '**', '*json-part*'), recursive=True) +
-                     glob.glob(os.path.join(tmp, '**', '*.part-*'), recursive=True))
+        leftovers = (
+            glob.glob(os.path.join(tmp, '**', '*json-part*'), recursive=True) +
+            glob.glob(os.path.join(tmp, '**', '*.part-*'), recursive=True))
         assert not leftovers, f'temp artifacts left behind: {leftovers}'
         print('  OK   no .tmp / .part / .json-part leftovers in the manifest or output dirs')
 

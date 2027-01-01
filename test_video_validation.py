@@ -52,31 +52,19 @@ Usage
     python test_video_validation.py
 """
 
+import av
+import cv2
 import dataclasses
 import inspect
+import numpy as np
 import os
 import subprocess
 import tempfile
 import warnings
 
-import av
-import cv2
-import numpy as np
-
-from realesrgan.video_validation import (
-    DEFAULT_CHECKS,
-    CheckResult,
-    check_av_sync,
-    check_dimensions,
-    check_duration,
-    check_frame_count,
-    check_monotonic_timestamps,
-    check_opens,
-    check_pixel_format,
-    check_scene_integrity,
-    failed,
-    validate_video,
-)
+from realesrgan.video_validation import (DEFAULT_CHECKS, CheckResult, check_av_sync, check_dimensions, check_duration,
+                                         check_frame_count, check_monotonic_timestamps, check_opens,
+                                         check_scene_integrity, failed, validate_video)
 
 FFMPEG_BIN = '/usr/bin/ffmpeg'
 FPS = 24
@@ -103,8 +91,7 @@ def _write_cv2_clip(path, n_frames):
 
 
 def _run_ffmpeg(args, what):
-    result = subprocess.run([FFMPEG_BIN, '-y', '-loglevel', 'error'] + args,
-                            capture_output=True, text=True)
+    result = subprocess.run([FFMPEG_BIN, '-y', '-loglevel', 'error'] + args, capture_output=True, text=True)
     assert result.returncode == 0, f'ffmpeg failed for {what}: rc={result.returncode} {result.stderr}'
 
 
@@ -152,13 +139,11 @@ def _build_fixtures(tmp):
     _write_cv2_clip(base24, 24)
 
     healthy = os.path.join(tmp, 'healthy.mp4')
-    _run_ffmpeg(['-i', base12, '-c:v', 'libx264', '-pix_fmt', 'yuv420p', healthy],
-                'h264 healthy clip')
+    _run_ffmpeg(['-i', base12, '-c:v', 'libx264', '-pix_fmt', 'yuv420p', healthy], 'h264 healthy clip')
 
     # metadata-at-front copy, then byte-truncated: metadata reports 12, ~6 decode
     fast = os.path.join(tmp, 'fast.mp4')
-    _run_ffmpeg(['-i', base12, '-c:v', 'copy', '-movflags', '+faststart', fast],
-                'faststart copy')
+    _run_ffmpeg(['-i', base12, '-c:v', 'copy', '-movflags', '+faststart', fast], 'faststart copy')
     truncated = os.path.join(tmp, 'truncated.mp4')
     with open(fast, 'rb') as f:
         data = f.read()
@@ -168,9 +153,15 @@ def _build_fixtures(tmp):
     # VFR: alternating 1/24 and 2/24 deltas -> non-uniform beyond 20%, no gaps
     vfr = os.path.join(tmp, 'vfr.mp4')
     _run_ffmpeg([
-        '-i', base12,
-        '-vf', "setpts='if(mod(N,2),(trunc(N/2)*3+1)/24,trunc(N/2)*3/24)/TB'",
-        '-c:v', 'libx264', '-pix_fmt', 'yuv420p', vfr,
+        '-i',
+        base12,
+        '-vf',
+        "setpts='if(mod(N,2),(trunc(N/2)*3+1)/24,trunc(N/2)*3/24)/TB'",
+        '-c:v',
+        'libx264',
+        '-pix_fmt',
+        'yuv420p',
+        vfr,
     ], 'VFR clip')
 
     duplicated = os.path.join(tmp, 'duplicated.mp4')
@@ -214,10 +205,20 @@ def _build_fixtures(tmp):
     # audio 0.5s vs video 1.0s: drift 0.5s > 0.25s tolerance
     avsync_short = os.path.join(tmp, 'avsync_short.mp4')
     _run_ffmpeg([
-        '-f', 'lavfi', '-i', 'sine=frequency=440:duration=0.5',
-        '-i', base24,
-        '-map', '1:v', '-map', '0:a',
-        '-c:v', 'copy', '-c:a', 'aac',
+        '-f',
+        'lavfi',
+        '-i',
+        'sine=frequency=440:duration=0.5',
+        '-i',
+        base24,
+        '-map',
+        '1:v',
+        '-map',
+        '0:a',
+        '-c:v',
+        'copy',
+        '-c:a',
+        'aac',
         avsync_short,
     ], 'audio-shorter-than-video clip')
 
@@ -226,9 +227,16 @@ def _build_fixtures(tmp):
         f.write(b'this is not a video file at all')
 
     return {
-        'base12': base12, 'base24': base24, 'healthy': healthy, 'truncated': truncated,
-        'vfr': vfr, 'duplicated': duplicated, 'reordered': reordered, 'sr2x': sr2x,
-        'avsync_short': avsync_short, 'garbage': garbage,
+        'base12': base12,
+        'base24': base24,
+        'healthy': healthy,
+        'truncated': truncated,
+        'vfr': vfr,
+        'duplicated': duplicated,
+        'reordered': reordered,
+        'sr2x': sr2x,
+        'avsync_short': avsync_short,
+        'garbage': garbage,
     }
 
 
@@ -240,8 +248,8 @@ def check_contract():
     params = list(inspect.signature(validate_video).parameters)
     assert params == ['input_path', 'checks', 'expected'], params
     print(f'  OK   validate_video{tuple(params)} -> list[CheckResult]')
-    assert DEFAULT_CHECKS == ('opens', 'frame_count', 'monotonic_timestamps', 'duration',
-                              'dimensions', 'pixel_format', 'scene_integrity', 'av_sync')
+    assert DEFAULT_CHECKS == ('opens', 'frame_count', 'monotonic_timestamps', 'duration', 'dimensions', 'pixel_format',
+                              'scene_integrity', 'av_sync')
     print(f'  OK   default checklist order: {list(DEFAULT_CHECKS)}')
 
 
@@ -281,8 +289,13 @@ def check_healthy_clip(fx):
 
 def check_expectations(fx):
     print('=== 3. expected wiring: frame_count / duration_seconds / wh / has_audio ===')
-    results = validate_video(fx['healthy'], expected={
-        'frame_count': 12, 'duration_seconds': 0.5, 'wh': (SIZE, SIZE), 'has_audio': False})
+    results = validate_video(
+        fx['healthy'], expected={
+            'frame_count': 12,
+            'duration_seconds': 0.5,
+            'wh': (SIZE, SIZE),
+            'has_audio': False
+        })
     assert not failed(results), [r.detail for r in failed(results)]
     by_name = {r.name: r for r in results}
     assert by_name['frame_count'].passed is True
@@ -294,17 +307,17 @@ def check_expectations(fx):
     errs = failed(results)
     assert len(errs) == 1 and errs[0].name == 'frame_count'
     assert errs[0].metrics['decoded'] == 12 and errs[0].metrics['expected'] == 99
-    print("  OK   expected frame_count=99 vs decoded 12 -> error")
+    print('  OK   expected frame_count=99 vs decoded 12 -> error')
 
     results = validate_video(fx['healthy'], expected={'wh': (64, 64)})
     errs = failed(results)
     assert len(errs) == 1 and errs[0].name == 'dimensions'
-    print("  OK   expected wh=64x64 vs decoded 128x128 -> error")
+    print('  OK   expected wh=64x64 vs decoded 128x128 -> error')
 
     results = validate_video(fx['healthy'], expected={'has_audio': True})
     errs = failed(results)
     assert len(errs) == 1 and errs[0].name == 'av_sync'
-    print("  OK   expected has_audio=True on a silent clip -> error")
+    print('  OK   expected has_audio=True on a silent clip -> error')
 
     results = validate_video(fx['healthy'], checks=['frame_count'])
     assert [r.name for r in results] == ['frame_count']
@@ -349,7 +362,7 @@ def check_timestamps(fx):
     fallback = check_monotonic_timestamps(fx['healthy'], use_av=False)
     assert fallback.passed is True and fallback.severity == 'info'
     assert 'av-missing' in fallback.detail and fallback.metrics['mode'] == 'cv2-frame-indices'
-    print(f"  OK   use_av=False -> 'av-missing' info result, mode cv2-frame-indices")
+    print("  OK   use_av=False -> 'av-missing' info result, mode cv2-frame-indices")
 
 
 def check_duration_tolerance(fx):

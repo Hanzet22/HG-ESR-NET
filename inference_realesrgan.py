@@ -233,8 +233,13 @@ def _apply_exif_orientation(img, path):
     return img, False
 
 
-def _process_video_with_vfi(upsampler, input_path, output_path, outscale=None,
-                            vfi_factor=2, progress_every=30, log=None):
+def _process_video_with_vfi(upsampler,
+                            input_path,
+                            output_path,
+                            outscale=None,
+                            vfi_factor=2,
+                            progress_every=30,
+                            log=None):
     """process_video() with an interpolate_stream() stage before inference.
 
     The engine's loop is a fixed 1:1 read -> enhance -> write stream, so the
@@ -248,32 +253,28 @@ def _process_video_with_vfi(upsampler, input_path, output_path, outscale=None,
     exposes no PTS, so source frames enter the stream as (frame, None) pairs
     and synthesized timestamps are None too (the CFR baseline convention).
     """
-    from realesrgan.video_engine import (DEFAULT_ENCODER_CHAIN, SUPPORTED_CONTAINERS,
-                                         VideoEncodeError, _open_writer)
+    from realesrgan.video_engine import DEFAULT_ENCODER_CHAIN, SUPPORTED_CONTAINERS, VideoEncodeError, _open_writer
     from realesrgan.video_vfi import LinearBlendVFI, interpolate_stream
 
     log = log or logging.getLogger('realesrgan.video_engine')
     ext = os.path.splitext(output_path)[1].lower()
     if ext not in SUPPORTED_CONTAINERS:
-        raise ValueError(
-            f'Unsupported output container {ext!r} for {output_path}. '
-            f'This cv2-scoped engine writes {list(SUPPORTED_CONTAINERS)} only.')
+        raise ValueError(f'Unsupported output container {ext!r} for {output_path}. '
+                         f'This cv2-scoped engine writes {list(SUPPORTED_CONTAINERS)} only.')
     if os.path.abspath(input_path) == os.path.abspath(output_path):
         raise ValueError('input_path and output_path must differ - the source is '
                          'decoded while the output is written.')
 
     cap = cv2.VideoCapture(input_path)
     if not cap.isOpened():
-        raise ValueError(
-            f'cv2.VideoCapture could not open {input_path} - the file is missing, '
-            f'unreadable, or has no decodable video stream.')
+        raise ValueError(f'cv2.VideoCapture could not open {input_path} - the file is missing, '
+                         f'unreadable, or has no decodable video stream.')
     fps_in = float(cap.get(cv2.CAP_PROP_FPS))
     meta_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
     if not (0.0 < fps_in < float('inf')):
         cap.release()
-        raise ValueError(
-            f'Could not determine a valid frame rate for {input_path} '
-            f'(CAP_PROP_FPS={fps_in}); this CFR baseline cannot proceed.')
+        raise ValueError(f'Could not determine a valid frame rate for {input_path} '
+                         f'(CAP_PROP_FPS={fps_in}); this CFR baseline cannot proceed.')
     fps_out = fps_in * vfi_factor
     log.info(f'media inventory: {input_path} @ {fps_in:g} fps, --vfi {vfi_factor}: '
              f'writing {fps_out:g} fps, ~{meta_frames} source frames -> (N-1)*{vfi_factor}+1 '
@@ -302,29 +303,24 @@ def _process_video_with_vfi(upsampler, input_path, output_path, outscale=None,
         for frame, _pts in stream:
             out, _ = upsampler.enhance(frame, outscale=outscale)
             if writer is None:
-                if not (isinstance(out, np.ndarray) and out.ndim == 3
-                        and out.shape[2] == 3 and out.dtype == np.uint8):
-                    raise ValueError(
-                        f'The upsampler returned {type(out).__name__} with dtype '
-                        f'{getattr(out, "dtype", None)} - cv2.VideoWriter needs a '
-                        f'uint8 HxWx3 (BGR) array.')
+                if not (isinstance(out, np.ndarray) and out.ndim == 3 and out.shape[2] == 3 and out.dtype == np.uint8):
+                    raise ValueError(f'The upsampler returned {type(out).__name__} with dtype '
+                                     f'{getattr(out, "dtype", None)} - cv2.VideoWriter needs a '
+                                     f'uint8 HxWx3 (BGR) array.')
                 frame_size = (out.shape[1], out.shape[0])
-                writer, encoder = _open_writer(output_path, frame_size, fps_out,
-                                               DEFAULT_ENCODER_CHAIN)
+                writer, encoder = _open_writer(output_path, frame_size, fps_out, DEFAULT_ENCODER_CHAIN)
             elif (out.shape[1], out.shape[0]) != frame_size:
-                raise ValueError(
-                    f'upsampler output size changed mid-stream: first frame was '
-                    f'{frame_size[0]}x{frame_size[1]}, source frame {frames_read} is '
-                    f'{out.shape[1]}x{out.shape[0]}.')
+                raise ValueError(f'upsampler output size changed mid-stream: first frame was '
+                                 f'{frame_size[0]}x{frame_size[1]}, source frame {frames_read} is '
+                                 f'{out.shape[1]}x{out.shape[0]}.')
             writer.write(out)
             frames_written += 1
             if progress_every > 0 and frames_written % progress_every == 0:
                 log.info(f'progress: {frames_read} source frames decoded / '
                          f'{frames_written} written, {time.monotonic() - started:.1f}s elapsed')
         if frames_written == 0:
-            raise ValueError(
-                f'No frames could be decoded from {input_path} '
-                f'(container metadata claimed ~{meta_frames}).')
+            raise ValueError(f'No frames could be decoded from {input_path} '
+                             f'(container metadata claimed ~{meta_frames}).')
         status = 'completed'
     except KeyboardInterrupt:
         status = 'partial'
@@ -447,8 +443,7 @@ def _run_video_jobs(upsampler, args, paths, records, timer, logger):
                 logger.warning(f'Skipping {os.path.basename(path)}: an image file - '
                                '--video processes videos only (run without --video '
                                'to upscale it as an image)')
-                records.append({'input': path, 'status': 'skipped',
-                                'reason': 'image file (skipped in --video mode)'})
+                records.append({'input': path, 'status': 'skipped', 'reason': 'image file (skipped in --video mode)'})
                 continue
             probe = cv2.VideoCapture(path)
             openable = probe.isOpened()
@@ -456,8 +451,7 @@ def _run_video_jobs(upsampler, args, paths, records, timer, logger):
             if not openable:
                 logger.warning(f'Skipping {os.path.basename(path)}: not readable as a '
                                'video by cv2.VideoCapture')
-                records.append({'input': path, 'status': 'skipped',
-                                'reason': 'not readable as a video'})
+                records.append({'input': path, 'status': 'skipped', 'reason': 'not readable as a video'})
                 continue
 
         extension = os.path.splitext(path)[1].lower()
@@ -471,26 +465,31 @@ def _run_video_jobs(upsampler, args, paths, records, timer, logger):
             out_path = os.path.join(args.output, f'{imgname}_{args.suffix}{extension}')
 
         record = {
-            'input': path, 'status': None, 'reason': None, 'output': None,
-            'frames_read': None, 'frames_written': None, 'seconds': None,
-            'mode': 'sequential', 'transport': transport, 'vfi_factor': args.vfi,
-            'vfr_preserved': None, 'audio_copied': None, 'validation': [],
+            'input': path,
+            'status': None,
+            'reason': None,
+            'output': None,
+            'frames_read': None,
+            'frames_written': None,
+            'seconds': None,
+            'mode': 'sequential',
+            'transport': transport,
+            'vfi_factor': args.vfi,
+            'vfr_preserved': None,
+            'audio_copied': None,
+            'validation': [],
         }
         try:
             with timer.stage('infer'):
                 if transport == 'av' and args.vfi is None:
-                    result = process_video_av(upsampler, path, out_path,
-                                              outscale=args.outscale)
+                    result = process_video_av(upsampler, path, out_path, outscale=args.outscale)
                 elif args.vfi is not None:
-                    result = _process_video_with_vfi(upsampler, path, out_path,
-                                                     outscale=args.outscale,
-                                                     vfi_factor=args.vfi)
+                    result = _process_video_with_vfi(
+                        upsampler, path, out_path, outscale=args.outscale, vfi_factor=args.vfi)
                 elif args.video_mode == 'pipelined':
-                    result = process_video_pipelined(upsampler, path, out_path,
-                                                     outscale=args.outscale)
+                    result = process_video_pipelined(upsampler, path, out_path, outscale=args.outscale)
                 else:
-                    result = process_video(upsampler, path, out_path,
-                                           outscale=args.outscale)
+                    result = process_video(upsampler, path, out_path, outscale=args.outscale)
         except (ValueError, OSError) as error:
             # pre-flight failures raise from the engines (undecodable source, bad
             # container, codec chain exhausted); one bad job must not stop the batch
@@ -500,7 +499,8 @@ def _run_video_jobs(upsampler, args, paths, records, timer, logger):
             records.append(record)
             continue
         record.update(
-            status=result['status'], reason=result.get('error'),
+            status=result['status'],
+            reason=result.get('error'),
             output=out_path if os.path.isfile(out_path) else None,
             frames_read=result['frames_read'],
             frames_written=result['frames_written'],
@@ -521,8 +521,8 @@ def _run_video_jobs(upsampler, args, paths, records, timer, logger):
                 else:
                     logger.debug(f'{check_result.name}: {check_result.detail}')
             logger.info(f'validation of {os.path.basename(out_path)}: '
-                        f'{len(failed_names)} check(s) failed'
-                        + (f': {", ".join(failed_names)}' if failed_names else ''))
+                        f'{len(failed_names)} check(s) failed' +
+                        (f': {", ".join(failed_names)}' if failed_names else ''))
             record['validation'] = failed_names
             if failed_names and record['status'] == 'completed':
                 record['status'] = 'validated-with-errors'
@@ -832,7 +832,7 @@ def main():
             from realesrgan.universal_loader import load_onnx_model
             try:
                 session, meta = load_onnx_model(source)
-            except ImportError as e:
+            except ImportError:
                 print('onnxruntime is not installed - ONNX models cannot be inspected or run. '
                       'Install it with: pip install onnxruntime (CPU) or onnxruntime-gpu (CUDA).')
                 raise SystemExit(1)
@@ -977,9 +977,15 @@ def main():
             imgname, extension = os.path.splitext(os.path.basename(path))
             print(f'Testing {idx} {imgname}')
             record = {
-                'input': path, 'status': None, 'reason': None, 'output': None,
-                'width': None, 'height': None, 'channels': None,
-                'seconds': None, 'exif_rotated': False,
+                'input': path,
+                'status': None,
+                'reason': None,
+                'output': None,
+                'width': None,
+                'height': None,
+                'channels': None,
+                'seconds': None,
+                'exif_rotated': False,
             }
 
             img = _read_image(path)
@@ -1060,8 +1066,10 @@ def main():
                         logger.info(f'{imgname}: comparison saved to {compare_path}')
                 n_ok += 1
                 record.update(
-                    status='completed', output=save_path,
-                    width=int(output.shape[1]), height=int(output.shape[0]),
+                    status='completed',
+                    output=save_path,
+                    width=int(output.shape[1]),
+                    height=int(output.shape[0]),
                     channels=1 if output.ndim == 2 else int(output.shape[2]))
                 records.append(record)
 

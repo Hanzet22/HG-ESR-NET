@@ -74,9 +74,8 @@ and temporal smoothness alone proves nothing about reconstructed detail
 """
 
 import abc
-import logging
-
 import cv2
+import logging
 import numpy as np
 
 logger = logging.getLogger('realesrgan.video_vfi')
@@ -176,8 +175,7 @@ class LinearBlendVFI(InterpolationEngine):
         _check_pair(frame_a, frame_b)
         t = float(t)
         if not (0.0 <= t <= 1.0):  # also rejects NaN (every comparison False)
-            raise ValueError(
-                f't must be in [0, 1] (0.0 = frame_a, 1.0 = frame_b), got {t!r}.')
+            raise ValueError(f't must be in [0, 1] (0.0 = frame_a, 1.0 = frame_b), got {t!r}.')
         if t <= 0.0:
             return frame_a.copy()
         if t >= 1.0:
@@ -267,18 +265,15 @@ class SceneCutDetector:
             elif channels == 4:
                 img = cv2.cvtColor(img, cv2.COLOR_BGRA2GRAY)
             else:
-                raise ValueError(
-                    f'expected a 3- or 4-channel BGR(A) frame or a 2D grayscale '
-                    f'frame, got {channels} channels with shape {img.shape}.')
+                raise ValueError(f'expected a 3- or 4-channel BGR(A) frame or a 2D grayscale '
+                                 f'frame, got {channels} channels with shape {img.shape}.')
         elif img.ndim != 2:
-            raise ValueError(
-                f'expected an HxWx3/HxWx4 or HxW frame, got ndim={img.ndim} '
-                f'with shape {img.shape}.')
+            raise ValueError(f'expected an HxWx3/HxWx4 or HxW frame, got ndim={img.ndim} '
+                             f'with shape {img.shape}.')
         return cv2.resize(img, self.DOWNSCALE, interpolation=cv2.INTER_AREA)
 
 
-def interpolate_stream(engine, frames_iter, factor=2, scene_cut_threshold=28.0,
-                       logger=None):
+def interpolate_stream(engine, frames_iter, factor=2, scene_cut_threshold=28.0, logger=None):
     """Lazily synthesize in-between frames for a timestamped frame stream.
 
     The stream API the engine integration (B-wave --vfi option) consumes.
@@ -374,8 +369,8 @@ def interpolate_stream(engine, frames_iter, factor=2, scene_cut_threshold=28.0,
                 log.debug(
                     'scene cut detected (score %.2f >= threshold %.2f) between '
                     'sources at pts %s -> %s: replicating the source frame '
-                    'instead of blending unrelated scenes (engine %s)',
-                    score, detector.threshold, prev_pts, pts_b, engine_name)
+                    'instead of blending unrelated scenes (engine %s)', score, detector.threshold, prev_pts, pts_b,
+                    engine_name)
                 for k in range(1, factor):
                     yield prev_frame.copy(), _mid_pts(prev_pts, pts_b, k, factor)
             else:
@@ -383,13 +378,12 @@ def interpolate_stream(engine, frames_iter, factor=2, scene_cut_threshold=28.0,
                     t = k / factor
                     out = engine.interpolate(prev_frame, frame_b, t)
                     if out.shape != prev_frame.shape or out.dtype != prev_frame.dtype:
-                        raise ValueError(
-                            f'{engine_name}.interpolate() returned shape '
-                            f'{out.shape} dtype {out.dtype} for inputs of shape '
-                            f'{prev_frame.shape} dtype {prev_frame.dtype} - the '
-                            f'contract requires the same shape and dtype as the '
-                            f'inputs (section 15.12 rule 5: interpolation is '
-                            f'temporal-only, never spatial).')
+                        raise ValueError(f'{engine_name}.interpolate() returned shape '
+                                         f'{out.shape} dtype {out.dtype} for inputs of shape '
+                                         f'{prev_frame.shape} dtype {prev_frame.dtype} - the '
+                                         f'contract requires the same shape and dtype as the '
+                                         f'inputs (section 15.12 rule 5: interpolation is '
+                                         f'temporal-only, never spatial).')
                     yield out, _mid_pts(prev_pts, pts_b, k, factor)
 
         prev_frame, prev_pts = frame_b, pts_b
@@ -410,15 +404,12 @@ def _check_pair(frame_a, frame_b):
     """Shared contract validation for frame pairs."""
     for label, frame in (('frame_a', frame_a), ('frame_b', frame_b)):
         if not isinstance(frame, np.ndarray):
-            raise ValueError(
-                f'{label} must be a numpy ndarray (HxWx3 BGR or HxW grayscale), '
-                f'got {type(frame).__name__}.')
+            raise ValueError(f'{label} must be a numpy ndarray (HxWx3 BGR or HxW grayscale), '
+                             f'got {type(frame).__name__}.')
     if frame_a.shape != frame_b.shape:
-        raise ValueError(
-            f'frame_a and frame_b must share one shape - interpolation is '
-            f'temporal-only (section 15.12 rule 5), got {frame_a.shape} vs '
-            f'{frame_b.shape}.')
+        raise ValueError(f'frame_a and frame_b must share one shape - interpolation is '
+                         f'temporal-only (section 15.12 rule 5), got {frame_a.shape} vs '
+                         f'{frame_b.shape}.')
     if frame_a.dtype != frame_b.dtype:
-        raise ValueError(
-            f'frame_a and frame_b must share one dtype, got '
-            f'{frame_a.dtype} vs {frame_b.dtype}.')
+        raise ValueError(f'frame_a and frame_b must share one dtype, got '
+                         f'{frame_a.dtype} vs {frame_b.dtype}.')

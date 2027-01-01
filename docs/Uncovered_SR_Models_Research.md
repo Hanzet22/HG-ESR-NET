@@ -134,25 +134,25 @@ RRDBNet, SRVGGCompact, RealCUGAN 2x/3x/4x, CARN, MSRN, EDSR, MDSR, SRCNN, FSRCNN
 
 ## Kategori Arsitektur Utama (Ringkasan)
 
-1. **CNN Residual / Dense** (2015–2019): SRCNN → EDSR → RCAN → RDN → ESRGAN  
+1. **CNN Residual / Dense** (2015–2019): SRCNN → EDSR → RCAN → RDN → ESRGAN
    → Sebagian besar tercover.
-2. **Attention & Transformer** (2021–2024): SwinIR → HAT → DAT → OmniSR/SPAN  
+2. **Attention & Transformer** (2021–2024): SwinIR → HAT → DAT → OmniSR/SPAN
    → Spandrel sangat kuat di sini.
-3. **Lightweight / Efficient** (2018–2026): CARN → IMDN → RFDN → SAFMN → BSRN/RLFN  
+3. **Lightweight / Efficient** (2018–2026): CARN → IMDN → RFDN → SAFMN → BSRN/RLFN
    → Partial.
-4. **GAN Perceptual / Real-World** (2017–2022): SRGAN → ESRGAN → Real-ESRGAN  
+4. **GAN Perceptual / Real-World** (2017–2022): SRGAN → ESRGAN → Real-ESRGAN
    → Family utama tercover.
-5. **Normalizing Flow** (2020–2023): SRFlow, HCFlow, LINF  
+5. **Normalizing Flow** (2020–2023): SRFlow, HCFlow, LINF
    → Full gap.
-6. **Diffusion / Generative** (2022–2026): StableSR, SUPIR, one-step models, FLUX  
+6. **Diffusion / Generative** (2022–2026): StableSR, SUPIR, one-step models, FLUX
    → Full gap (butuh pipeline khusus).
-7. **Mamba / SSM** (2024–2026): MambaIR dan turunan  
+7. **Mamba / SSM** (2024–2026): MambaIR dan turunan
    → Full gap.
-8. **Arbitrary-Scale / Implicit** (2019–2026): MetaSR, LIIF, LTE, CiaoSR  
+8. **Arbitrary-Scale / Implicit** (2019–2026): MetaSR, LIIF, LTE, CiaoSR
    → Partial (MetaSR saja).
-9. **Video SR** (2017–2026): EDVR, BasicVSR++, VRT, AnimeSR  
+9. **Video SR** (2017–2026): EDVR, BasicVSR++, VRT, AnimeSR
    → Full gap (loader saat ini SISR).
-10. **Domain-Specific**: Face, Anime, Remote Sensing, Medical, Document, Stereo, Light Field, Hyperspectral, Thermal, dll.  
+10. **Domain-Specific**: Face, Anime, Remote Sensing, Medical, Document, Stereo, Light Field, Hyperspectral, Thermal, dll.
     → Mayoritas gap.
 
 ---
@@ -215,7 +215,7 @@ Face (GPEN, VQFR, OSDFace), Anime (waifu2x, Anime4K, APISR), Remote Sensing, Med
 
 ---
 
-*Last updated: December 2026*  
+*Last updated: December 2026*
 *Living document — contributions welcome.*
 
 ---
@@ -320,7 +320,7 @@ Domain 3D (bukan gambar 2D):
 - Point Cloud SR (3D)
 - Stereo / Multi-View
 - Knowledge Distillation / NAS / Quantization
-- Medical, Remote Sensing, Hyperspectral, Light Field, Underwater, Night (bisa sebagian dicover real-world SR umum)
+- Medical, Remote Sensing, Hyperspectral, Light Field, Underwater, Night (bisa sebagian discover real-world SR umum)
 
 ---
 
@@ -425,6 +425,6 @@ Domain ilmiah, sering self-supervised:
 
 ---
 
-*Addendum Part 3 digabungkan — total cakupan sekarang 40+ kategori (Part 1: arsitektur inti, Part 2: 24 kategori tambahan, Part 3: 13 kategori yang masih lolos).*  
-*Last updated: Desember 2026*  
+*Addendum Part 3 digabungkan — total cakupan sekarang 40+ kategori (Part 1: arsitektur inti, Part 2: 24 kategori tambahan, Part 3: 13 kategori yang masih lolos).*
+*Last updated: Desember 2026*
 *Living document — contributions welcome.*
