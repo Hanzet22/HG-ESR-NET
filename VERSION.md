@@ -9,6 +9,14 @@ attribution specifics.
 
 ---
 
+## V1.4.9
+
+**Phase 9 - Multi-device orchestration (ROADMAP 18.11, amended)**
+
+- Added `realesrgan/exec/devices.py`: `probe_devices()` reports the device classes actually available (torch CUDA plus ORT providers mapped to canonical names, CPU always last); `DeviceOrchestrator` is a deterministic round-robin tile planner over eligible devices, where a requested-but-unavailable device produces an explicit CPU fallback with the reason recorded per tile (SPM honesty: never a silent substitution, never a fabricated accelerator).
+- `CooperativeExecutor` accepts `orchestrator`: tiles are pre-assigned deterministically before dispatch, non-CPU assignments execute through a device-neutral handoff (`_run_device_tile`: crop moved to the device, executed, output moved back; any device-side failure is classified BACKEND_FAILURE and falls back to CPU eager - recorded, never hidden). Telemetry adds `tile_devices`, `device_reasons`, `device_fallbacks`, `eligible_devices`, `available_devices`, `multi_device_used`.
+- 7 new tests in `test_exec_devices.py` (79 exec tests total). Accelerator execution evidence requires real hardware and is documented as a limitation in `docs/QUALIFICATION.md`; this machine proves probing, planning, explicit fallback, and orchestrator-vs-plain parity.
+
 ## V1.4.8
 
 **Phase 8 - Production qualification (ROADMAP 18.11)**

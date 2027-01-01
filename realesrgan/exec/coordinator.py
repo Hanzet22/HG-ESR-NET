@@ -24,6 +24,7 @@ from pathlib import Path
 from queue import Full, Queue
 
 from .contracts import ExecutionDecision, ExecutionErrorKind, ExecutionPath
+from .devices import DeviceOrchestrator
 from .jit_path import prepare_jit_region, warm_jit_async
 from .onnx_path import DEFAULT_DRIFT_TOLERANCE, execute_aot_region, max_abs_drift, prepare_aot_region
 from .policy import PressureMonitor, RuntimeState
@@ -260,7 +261,8 @@ class CooperativeExecutor:
                  prewarm_jit=False,
                  bounded_memory=False,
                  policy=None,
-                 monitor=None):
+                 monitor=None,
+                 orchestrator=None):
         self.model = model
         self.registry = registry
         self.cache_dir = cache_dir
@@ -276,6 +278,7 @@ class CooperativeExecutor:
         self.bounded_memory = bounded_memory
         self.policy = policy
         self.monitor = monitor or PressureMonitor()
+        self.orchestrator = orchestrator or DeviceOrchestrator(requested=['cpu'])
         self._aot_session = None
         self._aot_key = None
         self._jit_models = {}
@@ -291,6 +294,33 @@ class CooperativeExecutor:
         """Native eager reference output for one crop."""
         with torch.no_grad():
             return self.model(crop)
+
+    def _run_device_tile(self, assignment, crop):
+        """Execute one tile on an assigned accelerator with device-neutral handoff (Phase 9).
+
+        The crop is moved to the assigned torch device, executed, and the
+        output moved back to CPU. Any device-side failure is classified as
+        BACKEND_FAILURE and the tile falls back to CPU eager - recorded, never
+        hidden.
+        """
+        started = time.perf_counter()
+        try:
+            device = torch.device(assignment.device)
+            moved = crop.to(device)
+            with torch.no_grad():
+                output = self.model(moved)
+            output = output.cpu()
+            return output, None, None, time.perf_counter() - started, ExecutionDecision(
+                region_id=f'{self.graph_id}:tile-{assignment.tile_index}',
+                path=ExecutionPath.NATIVE,
+                reason=f'{assignment.reason}; device execution on {assignment.device}')
+        except Exception as error:
+            with torch.no_grad():
+                output = self.model(crop)
+            return output, ExecutionErrorKind.BACKEND_FAILURE, None, time.perf_counter() - started, ExecutionDecision(
+                region_id=f'{self.graph_id}:tile-{assignment.tile_index}',
+                path=ExecutionPath.FALLBACK,
+                reason=f'{assignment.reason}; device execution failed ({error}), CPU eager fallback')
 
     def _run_tile(self, session, crop):
         """Execute one tile through AOT with parity and classified fallback."""
@@ -364,6 +394,8 @@ class CooperativeExecutor:
         if tensor.dim() == 3:
             tensor = tensor.unsqueeze(0)
         crops = list(self._crops(tensor))
+        self.orchestrator.reset()
+        device_plan = [self.orchestrator.assign(index) for index in range(len(crops))]
         if self.policy is not None:
             state = RuntimeState(
                 shape_signature=f'{tensor.shape[-2]}x{tensor.shape[-1]}',
@@ -389,9 +421,11 @@ class CooperativeExecutor:
             total_cost = sum(c.numel() * c.element_size() for _, _, c in crops) + 1
             coordinator = build_coordinator(queue_capacity=max(len(crops), 1), budget_bytes=total_cost * 2)
         try:
-            output, telemetry = self._run_with_coordinator(coordinator, tensor, crops, stitch, dtype_key, device_class)
+            output, telemetry = self._run_with_coordinator(coordinator, tensor, crops, stitch, dtype_key, device_class,
+                                                           device_plan)
         finally:
             coordinator.free()
+        telemetry.update(self.orchestrator.telemetry())
         if self.policy is not None:
             self.monitor.observe(telemetry)
         return output, telemetry
@@ -484,7 +518,7 @@ class CooperativeExecutor:
             holder=jit_context)
         return jit_context, warm_thread
 
-    def _run_with_coordinator(self, coordinator, tensor, crops, stitch, dtype_key, device_class):
+    def _run_with_coordinator(self, coordinator, tensor, crops, stitch, dtype_key, device_class, device_plan=None):
         telemetry = {
             'coordinator_backend': coordinator.backend,
             'decisions': [],
@@ -567,11 +601,15 @@ class CooperativeExecutor:
                     telemetry['max_concurrent'] = max(telemetry['max_concurrent'], state['concurrent'])
                 try:
                     match = next(item for item in task_ids if item[0] == task_id)
-                    _, top, left, crop = match
+                    _, tile_index, top, left, crop = match
+                    assignment = device_plan[tile_index] if device_plan is not None else None
                     use_jit = (
-                        jit_context['model'] is not None and jit_context['event'].is_set()
-                        and tuple(crop.shape) == jit_context['shape'])
-                    if use_jit:
+                        assignment is not None and assignment.device == 'cpu' and jit_context['model'] is not None
+                        and jit_context['event'].is_set() and tuple(crop.shape) == jit_context['shape'])
+                    if assignment is not None and assignment.device != 'cpu':
+                        output, error_kind, drift, latency, tile_decision = self._run_device_tile(assignment, crop)
+                        tile_path = 'device' if error_kind is None else 'eager'
+                    elif use_jit:
                         output, error_kind, drift, latency, tile_decision = self._run_jit_tile(
                             jit_context['model'], crop)
                         tile_path = 'jit' if error_kind is None else 'eager'
@@ -613,7 +651,7 @@ class CooperativeExecutor:
                 task_id = coordinator.add_task(f'tile-{index}-y{top}-x{left}', [],
                                                crop.numel() * crop.element_size() + 1)
                 with state['lock']:
-                    task_ids.append((task_id, top, left, crop))
+                    task_ids.append((task_id, index, top, left, crop))
                 while coordinator.submit(task_id) != SUBMIT_OK:
                     with state['lock']:
                         state['backpressure_hits'] += 1

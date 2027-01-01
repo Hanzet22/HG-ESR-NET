@@ -87,3 +87,8 @@ mixed-path executor exploits that for interior tiles while edges stay AOT.
 6. **Qualification covers the tiny RRDBNet workload.** Real models ( larger
    RRDBNet, DAT, SPAN, RealPLKSR) change absolute timings but not the gating
    semantics; re-run the script on target hardware for per-model numbers.
+7. **Accelerator execution (Phase 9) is unmeasured here.** The device
+   orchestrator is proven on this machine for probing, deterministic
+   planning, explicit unsupported-device fallback, and orchestrator-vs-plain
+   parity; actual cross-device dispatch evidence requires a machine with a
+   real accelerator and is documented as pending hardware.

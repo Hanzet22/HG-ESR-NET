@@ -21,13 +21,17 @@ fallback to the native path under pressure. Phase 8 (V1.4.8) production
 qualification: the hardware/backend matrix and regression suite in
 `scripts/qualify_exec.py` (parity, bounded memory, tamper quarantine and
 recovery, policy fallback, cold/warm timings) with measured results and
-documented limitations in `docs/QUALIFICATION.md`.
+documented limitations in `docs/QUALIFICATION.md`. Phase 9 (V1.4.9)
+multi-device orchestration: a deterministic device planner assigns tiles
+cross eligible devices with device-neutral handoff and explicit recorded
+fallback when a requested device is unavailable.
 """
 from .analysis import build_graph_contract, infer_supported_paths
 from .artifacts import ArtifactKey, ArtifactRecord, ArtifactRegistry, sha256_of_file
 from .contracts import (POLICY_VERSION, DependencyEdge, ExecutionDecision, ExecutionErrorKind, ExecutionPath,
                         GraphContract, RegionSpec, ShapeDynamism, TensorSpec)
 from .coordinator import CooperativeExecutor, PythonTaskQueue, RustBridge, build_coordinator
+from .devices import DeviceAssignment, DeviceOrchestrator, probe_devices
 from .jit_path import JIT_COMPILER_NAME, prepare_jit_region, warm_jit_async
 from .policy import AdaptiveExecutionPolicy, PressureMonitor, RuntimeState
 
@@ -39,6 +43,8 @@ __all__ = [
     'ArtifactRegistry',
     'CooperativeExecutor',
     'DependencyEdge',
+    'DeviceAssignment',
+    'DeviceOrchestrator',
     'ExecutionDecision',
     'ExecutionErrorKind',
     'ExecutionPath',
@@ -54,6 +60,7 @@ __all__ = [
     'build_coordinator',
     'build_graph_contract',
     'infer_supported_paths',
+    'probe_devices',
     'prepare_jit_region',
     'sha256_of_file',
     'warm_jit_async',
