@@ -9,6 +9,31 @@ attribution specifics.
 
 ---
 
+## V1.4.0
+
+**Added** - the measured bottleneck analysis that seeds the V1.4.x JIT/AOT line (ROADMAP 18):
+- `docs/BOTTLENECK-ANALYSIS.md`: an evidence-first analysis of where inference
+  time actually goes, measured on a reproducible CPU workload (tiny RRDBNet,
+  256x256, tile=128, torch 2.16.0+cpu, ONNX Runtime 1.32.0). Findings: the
+  model forward is 98% of end-to-end time (torch.conv2d alone 83% of profiled
+  time); the AOT path (ONNX Runtime, dynamic-shape) is the fastest warm path
+  (1.44x vs eager) with a cheap cold start (0.44 s); the JIT path
+  (torch.compile) gains 1.11x warm but pays a 44x cold-start penalty; a
+  static-shape AOT artifact rejects edge tiles (148 vs 138), making
+  dynamic-shape artifacts mandatory; intra-op threads already saturate the
+  CPU, so coordinator parallelism must target multi-backend cooperation; and
+  granularity has a real optimum (tile=128 beats tile=64 and whole-image).
+  Each finding maps to a ROADMAP 18 design decision, and section 8 lays out
+  the V1.4.1-V1.4.5+ increment plan aligned to the 18.11 acceptance-gate
+  phases. No speedup is claimed beyond what was measured on this workload
+  and hardware (ROADMAP 18.10/18.12).
+- `test_bottleneck_analysis.py`: acceptance gates - sections present, the
+  three measured paths recorded, the dynamic-shape failure documented, the
+  honesty disclaimer enforced, and the B1-B6 mapping plus the phase plan
+  complete.
+
+---
+
 ## V1.3.36
 
 **Added** - the reproducible Google Colab demo (ROADMAP 17):
