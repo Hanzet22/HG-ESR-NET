@@ -340,9 +340,10 @@ def discover_capabilities():
     try:
         import jax
         caps['jax'] = jax.__version__
-        constraints.append('jax is importable but no JAX neural inference path exists in this '
-                           'repo - jax_math.py is a numpy/cv2-backed validation-grade library '
-                           '(ROADMAP 8.1 implementation status)')
+        constraints.append('jax neural inference: realesrgan/jax_backend.py loads Flax '
+                           'checkpoints behind the adapter surface (module code is the trust '
+                           'boundary); jax_math.py remains the numpy/cv2-backed validation-grade '
+                           'numeric library (ROADMAP 8.1 implementation status)')
     except Exception:
         caps['jax'] = None
         constraints.append('jax is not importable in this process - no jax version is claimed')

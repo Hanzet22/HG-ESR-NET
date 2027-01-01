@@ -17,8 +17,9 @@ behind the same two-value surface RealESRGANer.enhance() exposes:
     output, img_mode = upsampler.enhance(img, outscale=4)
 
 so a caller can swap a RealESRGANer for a DiffusionUpsampler without
-changing its plumbing. It is deliberately NOT wired into the CLI yet
-(that is a later wave).
+changing its plumbing. CLI-wired via ``--diffusion`` with
+``--diffusion_model/--diffusion_prompt/--diffusion_steps/
+--diffusion_guidance`` (mutually exclusive with --video and -n).
 
 Honest limitations (all of them)
 --------------------------------
