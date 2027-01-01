@@ -10,6 +10,8 @@ from __future__ import annotations
 
 from .capability import DTYPES_PROBED, DeviceCapability, StackCapability, discover
 from .formats import REGISTRY, FormatSpec, get_format, list_formats, registry_problems
+from .hardware import CATALOG as HARDWARE_CATALOG
+from .hardware import Paradigm, backend_honesty, get_paradigm, list_paradigms, paradigm_problems
 from .methods import CATALOG, QuantMethod, catalog_problems, get_method, list_methods, recommend_methods
 from .resolver import ACCUMULATION_DEFAULTS, FALLBACK_CHAINS, Resolution, resolve
 from .validation import TORCH_DTYPE_TO_KEY, audit_and_validate, audit_checkpoint, validate_conversion
@@ -21,6 +23,8 @@ __all__ = [
     'DeviceCapability',
     'FALLBACK_CHAINS',
     'FormatSpec',
+    'HARDWARE_CATALOG',
+    'Paradigm',
     'QuantMethod',
     'REGISTRY',
     'Resolution',
@@ -30,10 +34,14 @@ __all__ = [
     'audit_checkpoint',
     'discover',
     'get_format',
+    'backend_honesty',
     'catalog_problems',
     'get_method',
+    'get_paradigm',
     'list_formats',
     'list_methods',
+    'list_paradigms',
+    'paradigm_problems',
     'recommend_methods',
     'registry_problems',
     'resolve',
