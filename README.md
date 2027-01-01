@@ -270,6 +270,22 @@ instead, add `--av_transport av` (requires `pip install av`; see
 [docs/VIDEO-ENGINE.md](docs/VIDEO-ENGINE.md) for the full honest-gap list,
 validation checks, and benchmarks).
 
+### Diffusion SR (--diffusion, optional)
+
+```bash
+pip install .[diffusion]    # other backends: .[tf] / .[jax] / .[all-backends]
+python inference_realesrgan.py -i inputs/ --diffusion --diffusion_prompt "sharp photo" -o results/
+```
+
+Routes images through diffusers' `StableDiffusionUpscalePipeline`; weights come from
+`--diffusion_model` (default `stabilityai/stable-diffusion-x4-upscaler`, ~5+ GB, downloaded
+on first use). Honest limits: a 64x64 low-res contract - anything larger is resized down
+to 64x64 first; minutes per image on CPU; detail is regenerated, not reconstructed (no
+quality claims); alpha channels are dropped; `--fp32/--tile/--face_enhance` are ignored;
+incompatible with `--video`/`--model_name`. Other backends: Keras `.h5`/SavedModel via
+`--model_path` (`--scale` required, `pip install .[tf]`); Flax checkpoints need the model's
+own code - the trust boundary (`pip install .[jax]`; `.[all-backends]` installs all three).
+
 ---
 
 ## 🏰 Supported architectures

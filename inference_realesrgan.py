@@ -821,6 +821,39 @@ def main():
               'advisories: WARNING, info: DEBUG). Validation errors flip the video record '
               'status to "validated-with-errors" in the summary and manifest, but the file is '
               'KEPT - section 15.8 reports, it does not destroy. Requires --video.'))
+    parser.add_argument(
+        '--diffusion',
+        action='store_true',
+        help=('Route IMAGE inputs through the optional diffusion SR adapter '
+              '(realesrgan.diffusion.DiffusionUpsampler) instead of RealESRGANer. Mutually exclusive '
+              'with --video and --model_name. The torch-path flags --fp32/--tile/--face_enhance are '
+              'ignored here (the pipeline owns its steps/dtype/device contract; a note is logged when '
+              'they are set). Requires the diffusers stack: pip install .[diffusion].'))
+    parser.add_argument(
+        '--diffusion_model',
+        type=str,
+        default='stabilityai/stable-diffusion-x4-upscaler',
+        metavar='ID_OR_PATH',
+        help=('Diffusion checkpoint for --diffusion: a HuggingFace model id or a local directory holding '
+              'a StableDiffusionUpscalePipeline checkpoint. Default: stabilityai/stable-diffusion-x4-upscaler '
+              '(~5+ GB of weights, downloaded to the HF cache on first use).'))
+    parser.add_argument(
+        '--diffusion_prompt',
+        type=str,
+        default='',
+        help=('Text prompt steering the regenerated texture (only used with --diffusion). '
+              'Default: \'\' - the model then conditions on the low-res image only.'))
+    parser.add_argument(
+        '--diffusion_steps',
+        type=int,
+        default=20,
+        help=('Denoising steps per image (only used with --diffusion). More steps = slower. Default: 20.'))
+    parser.add_argument(
+        '--diffusion_guidance',
+        type=float,
+        default=None,
+        help=('Classifier-free guidance strength (only used with --diffusion). Default: the pipeline\'s '
+              'own default (9.0 for the x4-upscale checkpoint).'))
 
     args = parser.parse_args()
 
@@ -836,6 +869,15 @@ def main():
                          'export with the x0/x1/time NHWC signature).')
         parser.error('--vfi_engine rife requires --vfi_model PATH_OR_URL (a RIFE ONNX export '
                      'with the img0/img1/timestep signature).')
+
+    if args.diffusion and args.video:
+        parser.error('--diffusion and --video are mutually exclusive - the diffusion backend runs the '
+                     'image loop only (one pipeline call per image; video is out of its scope).')
+    if args.diffusion and args.model_name:
+        parser.error(f'--diffusion and --model_name are mutually exclusive - "-n {args.model_name}" names '
+                     'a torch checkpoint from the official registry. Pass a diffusers checkpoint id or '
+                     'directory with --diffusion_model instead (default: '
+                     'stabilityai/stable-diffusion-x4-upscaler).')
 
     if args.list_archs:
         from realesrgan.universal_loader import spandrel_arch_names
@@ -917,9 +959,41 @@ def main():
         return
 
     dni_weight = None
+    upsampler = None
+    diffusion_upsampler = None
 
     # --- Determine model_path + scale ---
-    if args.model_url is not None:
+    if args.diffusion:
+        # diffusion SR backend: the image loop runs unchanged, but instead of
+        # a RealESRGANer every enhance() goes through DiffusionUpsampler.
+        from realesrgan.diffusion import DiffusionUpsampler
+
+        ignored = [name for name, given in (('--fp32', args.fp32), ('--tile', bool(args.tile)),
+                                            ('--face_enhance', args.face_enhance),
+                                            ('--model_path', args.model_path is not None),
+                                            ('--model_url', args.model_url is not None)) if given]
+        if ignored:
+            logger.info(f'--diffusion ignores {", ".join(ignored)} for this run - the diffusion '
+                        'pipeline owns its own model/step/dtype/device contract '
+                        '(realesrgan/diffusion.py).')
+        # stage telemetry accumulates across the whole batch (ROADMAP 16.2)
+        run_started = time.strftime('%Y-%m-%dT%H:%M:%S')
+        timer = StageTimer(logger)
+        with timer.stage('load'):
+            # construction validates the diffusers stack but never touches the
+            # network - weights load (and download, ~5+ GB for the default hub
+            # id) at the first enhance() call
+            diffusion_upsampler = DiffusionUpsampler(
+                args.diffusion_model,
+                prompt=args.diffusion_prompt,
+                num_inference_steps=args.diffusion_steps,
+                guidance_scale=args.diffusion_guidance)
+        logger.info(f'diffusion backend ready: {diffusion_upsampler.pipeline_id_or_path} '
+                    f'({diffusion_upsampler.pipeline_type}), steps={diffusion_upsampler.num_inference_steps}, '
+                    f'guidance={diffusion_upsampler.guidance_scale}, device={diffusion_upsampler.device}, '
+                    f'dtype={diffusion_upsampler.torch_dtype} - no weights loaded yet; the pipeline '
+                    'loads/downloads at the first enhance() call')
+    elif args.model_url is not None:
         # URL path (--model_url or its short alias --dfl): download (or reuse a
         # cached download of) any model checkpoint from a link, then hand off to
         # the same universal-loader flow as --model_path.
@@ -966,54 +1040,55 @@ def main():
         # (model=None), so we don't need to hand-construct RRDBNet/SRVGGNetCompact here.
         model = None
 
-    # restorer
-    logger.debug(f'Building RealESRGANer: model_path={model_path}, scale={netscale}, arch={args.arch}, '
-                 f'tile={args.tile}, tile_pad={args.tile_pad}, pre_pad={args.pre_pad}, fp32={args.fp32}')
-    # stage telemetry accumulates across the whole batch (ROADMAP 16.2)
-    run_started = time.strftime('%Y-%m-%dT%H:%M:%S')
-    timer = StageTimer(logger)
-    with timer.stage('load'):
-        upsampler = RealESRGANer(
-            scale=netscale,
-            model_path=model_path,
-            dni_weight=dni_weight,
-            model=model,
-            arch=args.arch,
-            tile=args.tile,
-            tile_pad=args.tile_pad,
-            pre_pad=args.pre_pad,
-            half=not args.fp32,
-            gpu_id=args.gpu_id,
-            show_tile_progress=(args.log_level != 'debug' and not args.verbose),
-            use_extra_arches=False if args.no_extra_arches else None,
-            onnx_providers=args.onnx_providers,
-            onnx_threads=args.onnx_threads,
-            onnx_graph_opt=args.onnx_graph_opt,
-            resize_filter=args.resize_filter)
+    # restorer (torch/ONNX path - skipped entirely for --diffusion)
+    if not args.diffusion:
+        logger.debug(f'Building RealESRGANer: model_path={model_path}, scale={netscale}, arch={args.arch}, '
+                     f'tile={args.tile}, tile_pad={args.tile_pad}, pre_pad={args.pre_pad}, fp32={args.fp32}')
+        # stage telemetry accumulates across the whole batch (ROADMAP 16.2)
+        run_started = time.strftime('%Y-%m-%dT%H:%M:%S')
+        timer = StageTimer(logger)
+        with timer.stage('load'):
+            upsampler = RealESRGANer(
+                scale=netscale,
+                model_path=model_path,
+                dni_weight=dni_weight,
+                model=model,
+                arch=args.arch,
+                tile=args.tile,
+                tile_pad=args.tile_pad,
+                pre_pad=args.pre_pad,
+                half=not args.fp32,
+                gpu_id=args.gpu_id,
+                show_tile_progress=(args.log_level != 'debug' and not args.verbose),
+                use_extra_arches=False if args.no_extra_arches else None,
+                onnx_providers=args.onnx_providers,
+                onnx_threads=args.onnx_threads,
+                onnx_graph_opt=args.onnx_graph_opt,
+                resize_filter=args.resize_filter)
 
-    if hasattr(upsampler, '_load_meta'):
-        m = upsampler._load_meta
-        m_backend = m['backend']
-        m_arch = m['arch']
-        precision = 'fp32' if args.fp32 else 'fp16'
-        logger.info(f'Loaded model - backend: {m_backend}, arch: {m_arch}, scale: {upsampler.scale}, '
-                    f'precision: {precision}')
+        if hasattr(upsampler, '_load_meta'):
+            m = upsampler._load_meta
+            m_backend = m['backend']
+            m_arch = m['arch']
+            precision = 'fp32' if args.fp32 else 'fp16'
+            logger.info(f'Loaded model - backend: {m_backend}, arch: {m_arch}, scale: {upsampler.scale}, '
+                        f'precision: {precision}')
 
-    if args.face_enhance:  # Use GFPGAN for face enhancement
-        try:
-            from gfpgan import GFPGANer
-        except ImportError:
-            logger.error('--face_enhance requires the gfpgan package, which is not installed. '
-                         'Install it with: pip install gfpgan facexlib (both were removed from '
-                         'requirements.txt because only the face-enhance demo path needs them).')
-            raise SystemExit(1)
-        logger.info('Loading GFPGAN for --face_enhance...')
-        face_enhancer = GFPGANer(
-            model_path='https://github.com/TencentARC/GFPGAN/releases/download/v1.3.0/GFPGANv1.3.pth',
-            upscale=args.outscale,
-            arch='clean',
-            channel_multiplier=2,
-            bg_upsampler=upsampler)
+        if args.face_enhance:  # Use GFPGAN for face enhancement
+            try:
+                from gfpgan import GFPGANer
+            except ImportError:
+                logger.error('--face_enhance requires the gfpgan package, which is not installed. '
+                             'Install it with: pip install gfpgan facexlib (both were removed from '
+                             'requirements.txt because only the face-enhance demo path needs them).')
+                raise SystemExit(1)
+            logger.info('Loading GFPGAN for --face_enhance...')
+            face_enhancer = GFPGANer(
+                model_path='https://github.com/TencentARC/GFPGAN/releases/download/v1.3.0/GFPGANv1.3.pth',
+                upscale=args.outscale,
+                arch='clean',
+                channel_multiplier=2,
+                bg_upsampler=upsampler)
     os.makedirs(args.output, exist_ok=True)
 
     if os.path.isfile(args.input):
@@ -1060,7 +1135,12 @@ def main():
             if idx == 0:
                 # advisory workload estimate once per run (ROADMAP 16.1); per-image
                 # stage timings stay at DEBUG level and roll up in the final summary
-                log_preflight(img, upsampler.scale, args.tile, logger)
+                if diffusion_upsampler is not None:
+                    logger.info(f'[preflight] diffusion backend: the tile/workload estimate does not apply - '
+                                f'{diffusion_upsampler.num_inference_steps} sampling steps per image, '
+                                'seconds-to-minutes each (64x64 precondition, realesrgan/diffusion.py)')
+                else:
+                    log_preflight(img, upsampler.scale, args.tile, logger)
             if len(img.shape) == 3 and img.shape[2] == 4:
                 img_mode = 'RGBA'
             else:
@@ -1068,11 +1148,18 @@ def main():
             if np is not None and img.dtype == np.uint16:
                 logger.debug(f'{imgname}: 16-bit input image')
 
-            if args.face_enhance and (img.dtype != np.uint8 or img.ndim != 3 or img.shape[2] != 3):
+            if (args.face_enhance and not args.diffusion
+                    and (img.dtype != np.uint8 or img.ndim != 3 or img.shape[2] != 3)):
                 logger.info(f'{imgname}: GFPGAN expects 8-bit BGR - converting from '
                             f'{img.dtype}{img.shape} (alpha composited over white if present)')
             try:
-                if args.face_enhance:
+                if diffusion_upsampler is not None:
+                    infer_start = time.perf_counter()
+                    with timer.stage('infer'):
+                        output, _ = diffusion_upsampler.enhance(img, outscale=args.outscale,
+                                                               prompt=args.diffusion_prompt)
+                    record['seconds'] = time.perf_counter() - infer_start
+                elif args.face_enhance:
                     infer_start = time.perf_counter()
                     _, _, output = face_enhancer.enhance(
                         _to_uint8_bgr(img), has_aligned=False, only_center_face=False, paste_back=True)
@@ -1139,12 +1226,20 @@ def main():
     if args.run_manifest:
         # run manifest (ROADMAP 16.5): reconcile every discovered input;
         # backend/arch come from the loader's metadata when it kept one
-        load_meta = getattr(upsampler, '_load_meta', None) or {}
-        backend, arch = load_meta.get('backend'), load_meta.get('arch')
-        if backend == 'onnxruntime' and not arch:
-            arch = 'ONNX'
-        model_source = args.model_url if args.model_url is not None else (
-            args.model_path if args.model_path is not None else (args.model_name or 'RealESRGAN_x4plus'))
+        if diffusion_upsampler is not None:
+            backend, arch = 'diffusion', diffusion_upsampler.pipeline_type
+            scale = None  # native 512x512 pipeline contract; the final size is outscale-driven
+            model_source = args.diffusion_model
+            precision = 'fp16' if str(diffusion_upsampler.torch_dtype).endswith('float16') else 'fp32'
+        else:
+            load_meta = getattr(upsampler, '_load_meta', None) or {}
+            backend, arch = load_meta.get('backend'), load_meta.get('arch')
+            if backend == 'onnxruntime' and not arch:
+                arch = 'ONNX'
+            model_source = args.model_url if args.model_url is not None else (
+                args.model_path if args.model_path is not None else (args.model_name or 'RealESRGAN_x4plus'))
+            scale = upsampler.scale
+            precision = 'fp32' if args.fp32 else 'fp16'
         manifest = {
             'version': __version__,
             'started': run_started,
@@ -1152,11 +1247,11 @@ def main():
             'model_source': model_source,
             'backend': backend,
             'arch': arch,
-            'scale': upsampler.scale,
+            'scale': scale,
             'outscale': args.outscale,
-            'tile': args.tile,
-            'tile_pad': args.tile_pad,
-            'precision': 'fp32' if args.fp32 else 'fp16',
+            'tile': None if diffusion_upsampler is not None else args.tile,
+            'tile_pad': None if diffusion_upsampler is not None else args.tile_pad,
+            'precision': precision,
             'inputs_discovered': len(paths),
             'completed': n_ok,
             'skipped': n_skipped,
@@ -1164,6 +1259,13 @@ def main():
             'unresolved': n_skipped + n_failed,
             'records': records,
         }
+        if diffusion_upsampler is not None:
+            manifest['diffusion'] = {
+                'model': args.diffusion_model,
+                'prompt': args.diffusion_prompt,
+                'num_inference_steps': args.diffusion_steps,
+                'guidance_scale': args.diffusion_guidance,
+            }
         if write_json_atomic(args.run_manifest, manifest):
             logger.info(f'Run manifest written to {args.run_manifest} '
                         f'({n_ok} completed, {n_skipped + n_failed} unresolved)')
