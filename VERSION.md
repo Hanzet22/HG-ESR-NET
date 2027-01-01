@@ -9,39 +9,6 @@ attribution specifics.
 
 ---
 
-## V1.3.28
-
-**Added** - the SPM core (Supporting Precision Mechanism, ROADMAP 3.1/3.2/3.4/3.5):
-- `realesrgan/spm/formats.py`: a 25-entry precision-format registry with exact
-  encoding metadata (bits, exponent/mantissa widths, bias, signedness,
-  finite-only flags, scale formats, standards, dialect lineage). IEEE
-  binaries, NVIDIA TF32 (19-bit encoding in a 32-bit container), OCP FP8
-  (E4M3/E5M2), the FNUZ dialects, FP6/FP4/FP3 minifloats, and the block-scaled
-  MXFP4 vs NVFP4 identities kept distinct (block 32 vs 16, e8m0 vs fp8e4m3
-  scale), plus the integer family. Import-light: no torch required.
-- `realesrgan/spm/capability.py`: honest hardware/software stack discovery.
-  Every dtype flag comes from a real `torch.zeros` probe on a real device
-  handle (CPU/CUDA/ROCm/MPS/XPU); an unavailable accelerator is reported as
-  absent, never assumed. torch/onnxruntime/jax are all optional and
-  injectable, so the module imports cleanly in bare tooling and CI.
-- `realesrgan/spm/resolver.py`: the precision resolver. It keeps requested,
-  effective, and accumulation precision distinguishable, walks deterministic
-  fallback chains (every non-terminal format has one), labels conversion-only
-  formats honestly (never claimed native), records a reason for every
-  decision and a warning for every silent-would-be conversion (checkpoint
-  dtype mismatch, fp16-on-cpu kernel gaps, no-torch = NOT applied).
-- `python -m realesrgan.spm`: a JSON capability/resolution report for the
-  running stack (stack versions, devices, per-format resolutions for a sample
-  request set) for manifests, CI, and debugging.
-- 26 new tests (registry coherence and bit-layout sums, MXFP4 != NVFP4,
-  FNUZ dialect identity, capability probing with fake torch stacks, resolver
-  fallback/conversion/unavailable paths, chain coverage, JSON round-trip).
-
-SPM decides, never executes (ROADMAP 11.8): it reports what the stack can
-honor and why; execution wiring comes in the following increments.
-
----
-
 ## V1.3.27
 
 **Added** - the PyAV transport is wired into the CLI (ROADMAP 15.3):
