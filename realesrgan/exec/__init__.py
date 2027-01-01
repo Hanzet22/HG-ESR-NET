@@ -2,28 +2,40 @@
 
 Phase 1 (V1.4.1) shipped the execution contract; Phase 2 (V1.4.2) the graph
 analysis and partitioning; Phase 3 (V1.4.3) the artifact registry and the
-ONNX Runtime AOT path with full-key cache safety. The Rust coordinator
-(Phase 4) and cooperative mixed-path execution (Phase 5) are future work.
+ONNX Runtime AOT path with full-key cache safety; Phase 4 (V1.4.4) the Rust
+coordination core prototype with its C ABI bridge, the torch.compile JIT path
+with async warm-up, and the CooperativeExecutor that runs AOT tiles on a
+bounded worker pool while JIT compiles beside it - both paths active in the
+same wall-clock window, every decision and error kind reported in telemetry.
 """
 from .analysis import build_graph_contract, infer_supported_paths
 from .artifacts import ArtifactKey, ArtifactRecord, ArtifactRegistry, sha256_of_file
 from .contracts import (POLICY_VERSION, DependencyEdge, ExecutionDecision, ExecutionErrorKind, ExecutionPath,
                         GraphContract, RegionSpec, ShapeDynamism, TensorSpec)
+from .coordinator import CooperativeExecutor, PythonTaskQueue, RustBridge, build_coordinator
+from .jit_path import JIT_COMPILER_NAME, prepare_jit_region, warm_jit_async
 
 __all__ = [
     'POLICY_VERSION',
     'ArtifactKey',
     'ArtifactRecord',
     'ArtifactRegistry',
+    'CooperativeExecutor',
     'DependencyEdge',
     'ExecutionDecision',
     'ExecutionErrorKind',
     'ExecutionPath',
     'GraphContract',
+    'JIT_COMPILER_NAME',
+    'PythonTaskQueue',
     'RegionSpec',
+    'RustBridge',
     'ShapeDynamism',
     'TensorSpec',
+    'build_coordinator',
     'build_graph_contract',
     'infer_supported_paths',
+    'prepare_jit_region',
     'sha256_of_file',
+    'warm_jit_async',
 ]

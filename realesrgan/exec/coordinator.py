@@ -1,0 +1,411 @@
+"""Cooperative execution coordinator: Rust core bridge + tile parallelism (18.4, 18.7).
+
+Honesty contract for this module:
+- The Rust crate (``rust/coordinator``) is a coordination prototype (dependency
+  DAG, bounded queue with backpressure, budget admission, cancellation). It
+  never touches tensor data; telemetry always reports which backend actually
+  scheduled the run (``rust-prototype`` or ``python-fallback``) - no silent
+  substitution between coordinators.
+- When the shared library is absent (fresh clone, CI runner), the bridge
+  reports unavailable and the pure-Python scheduler with the identical
+  protocol takes over; tests skip Rust-specific cases instead of failing.
+- Cooperative means measurable overlap: AOT tiles execute on a bounded worker
+  pool while torch.compile JIT warm-up runs in a background thread, and the
+  telemetry proves the intervals intersect rather than asserting it.
+"""
+from __future__ import annotations
+
+import ctypes
+import os
+import threading
+import time
+import torch
+from pathlib import Path
+from queue import Full, Queue
+
+from .contracts import ExecutionDecision, ExecutionErrorKind, ExecutionPath
+from .jit_path import warm_jit_async
+from .onnx_path import DEFAULT_DRIFT_TOLERANCE, execute_aot_region, prepare_aot_region
+
+COORDINATOR_LIB_ENV = 'HG_COORDINATOR_LIB'
+DEFAULT_COORDINATOR_LIB = (
+    Path(__file__).resolve().parents[2] / 'rust' / 'coordinator' / 'target' / 'release' / 'libhg_coordinator.so')
+
+SUBMIT_OK = 0
+SUBMIT_QUEUE_FULL = 1
+SUBMIT_OVER_BUDGET = 2
+SUBMIT_UNKNOWN = 3
+
+
+class RustBridge:
+    """ctypes bridge to the Rust coordinator's coarse-grained C ABI (18.7)."""
+
+    def __init__(self, queue_capacity, budget_bytes, lib_path=None):
+        path = Path(lib_path or os.environ.get(COORDINATOR_LIB_ENV) or DEFAULT_COORDINATOR_LIB)
+        self.backend = 'rust-prototype'
+        self._lib = None
+        self._handle = None
+        if not path.is_file():
+            return
+        try:
+            lib = ctypes.CDLL(str(path))
+            lib.hg_coord_new.argtypes = [ctypes.c_size_t, ctypes.c_ulonglong]
+            lib.hg_coord_new.restype = ctypes.c_void_p
+            lib.hg_coord_add_task.argtypes = [
+                ctypes.c_void_p, ctypes.c_char_p,
+                ctypes.POINTER(ctypes.c_ulonglong), ctypes.c_size_t, ctypes.c_ulonglong
+            ]
+            lib.hg_coord_add_task.restype = ctypes.c_ulonglong
+            lib.hg_coord_submit.argtypes = [ctypes.c_void_p, ctypes.c_ulonglong]
+            lib.hg_coord_submit.restype = ctypes.c_int
+            lib.hg_coord_dispatch.argtypes = [ctypes.c_void_p]
+            lib.hg_coord_dispatch.restype = ctypes.c_ulonglong
+            lib.hg_coord_complete.argtypes = [ctypes.c_void_p, ctypes.c_ulonglong]
+            lib.hg_coord_complete.restype = ctypes.c_int
+            lib.hg_coord_wait_completed.argtypes = [ctypes.c_void_p, ctypes.c_size_t, ctypes.c_ulonglong]
+            lib.hg_coord_wait_completed.restype = ctypes.c_size_t
+            lib.hg_coord_cancel_all.argtypes = [ctypes.c_void_p]
+            lib.hg_coord_cancel_all.restype = ctypes.c_size_t
+            lib.hg_coord_free.argtypes = [ctypes.c_void_p]
+            lib.hg_coord_free.restype = None
+        except OSError:
+            return
+        self._lib = lib
+        self._handle = lib.hg_coord_new(queue_capacity, budget_bytes)
+
+    @property
+    def available(self):
+        """True when the shared library loaded and the handle is live."""
+        return self._lib is not None and self._handle is not None
+
+    def add_task(self, region_id, deps, cost_bytes):
+        """Register a task and its dependencies; returns the assigned id."""
+        deps_array = (ctypes.c_ulonglong * len(deps))(*deps)
+        return self._lib.hg_coord_add_task(self._handle, region_id.encode('utf-8'), deps_array, len(deps), cost_bytes)
+
+    def submit(self, task_id):
+        """Submit for scheduling: returns the C ABI status code."""
+        return self._lib.hg_coord_submit(self._handle, task_id)
+
+    def dispatch(self):
+        """Take the next ready task, or None when nothing is dispatchable."""
+        task_id = self._lib.hg_coord_dispatch(self._handle)
+        return None if task_id == 0 else task_id
+
+    def complete(self, task_id):
+        """Mark a running task completed and release its budget cost."""
+        return self._lib.hg_coord_complete(self._handle, task_id) == SUBMIT_OK
+
+    def wait_completed(self, expected, timeout_seconds):
+        """Block until ``expected`` completions or the timeout elapses."""
+        return self._lib.hg_coord_wait_completed(self._handle, expected, int(timeout_seconds * 1000))
+
+    def cancel_all(self):
+        """Cancel all blocked/queued tasks and release their costs."""
+        return self._lib.hg_coord_cancel_all(self._handle)
+
+    def free(self):
+        """Release the Rust coordinator handle exactly once."""
+        if self._lib is not None and self._handle is not None:
+            self._lib.hg_coord_free(self._handle)
+            self._handle = None
+
+
+class PythonTaskQueue:
+    """Pure-Python coordinator fallback with the identical task protocol.
+
+    Used when the Rust shared library is unavailable. Same semantics: bounded
+    queue with explicit backpressure, dependency-ready dispatch, budget
+    admission, completion events, cancellation.
+    """
+
+    def __init__(self, queue_capacity, budget_bytes):
+        self.backend = 'python-fallback'
+        self._capacity = max(1, queue_capacity)
+        self._budget_bytes = budget_bytes
+        self._committed = 0
+        self._tasks = {}
+        self._queue = Queue(maxsize=self._capacity)
+        self._completed = []
+        self._cancelled = set()
+        self._lock = threading.Lock()
+        self._signal = threading.Condition(self._lock)
+
+    @property
+    def available(self):
+        """The fallback is always available."""
+        return True
+
+    def add_task(self, region_id, deps, cost_bytes):
+        """Register a task and its dependencies; returns the assigned id."""
+        with self._lock:
+            task_id = max(self._tasks, default=0) + 1
+            self._tasks[task_id] = {'region_id': region_id, 'deps': list(deps), 'cost_bytes': cost_bytes}
+            return task_id
+
+    def submit(self, task_id):
+        """Admission control then bounded enqueue; returns a status code."""
+        with self._signal:
+            task = self._tasks.get(task_id)
+            if task is None or task_id in self._cancelled:
+                return SUBMIT_UNKNOWN
+            if self._committed + task['cost_bytes'] > self._budget_bytes:
+                return SUBMIT_OVER_BUDGET
+            try:
+                self._queue.put_nowait(task_id)
+            except Full:
+                return SUBMIT_QUEUE_FULL
+            self._committed += task['cost_bytes']
+            self._signal.notify_all()
+            return SUBMIT_OK
+
+    def dispatch(self):
+        """Take the next queued task whose dependencies are all completed."""
+        with self._lock:
+            for _ in range(self._queue.qsize()):
+                task_id = self._queue.get_nowait()
+                task = self._tasks[task_id]
+                if all(dep in self._completed for dep in task['deps']):
+                    return task_id
+                self._queue.put_nowait(task_id)
+            return None
+
+    def complete(self, task_id):
+        """Record a completion, release its cost, and wake waiters."""
+        with self._signal:
+            if task_id not in self._tasks:
+                return False
+            self._completed.append(task_id)
+            self._committed = max(0, self._committed - self._tasks[task_id]['cost_bytes'])
+            self._signal.notify_all()
+            return True
+
+    def wait_completed(self, expected, timeout_seconds):
+        """Block until ``expected`` completions or the timeout elapses."""
+        deadline = time.monotonic() + timeout_seconds
+        with self._signal:
+            while len(self._completed) < expected:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    break
+                self._signal.wait(remaining)
+            return len(self._completed)
+
+    def cancel_all(self):
+        """Cancel all not-yet-completed tasks and release their costs."""
+        with self._lock:
+            count = 0
+            for task_id, task in self._tasks.items():
+                if task_id not in self._completed and task_id not in self._cancelled:
+                    self._cancelled.add(task_id)
+                    count += 1
+            while not self._queue.empty():
+                self._queue.get_nowait()
+            running = [
+                task_id for task_id in self._tasks if task_id in self._cancelled and task_id not in self._completed
+            ]
+            self._committed = sum(self._tasks[task_id]['cost_bytes'] for task_id in running)
+            return count
+
+    def free(self):
+        """No resource to release in the pure-Python fallback."""
+
+
+def build_coordinator(queue_capacity, budget_bytes, lib_path=None):
+    """Return a RustBridge when the shared library loads, else the fallback.
+
+    The chosen backend is visible on ``coordinator.backend`` so telemetry can
+    report it - this function never silently pretends one is the other.
+    """
+    bridge = RustBridge(queue_capacity, budget_bytes, lib_path=lib_path)
+    if bridge.available:
+        return bridge
+    return PythonTaskQueue(queue_capacity, budget_bytes)
+
+
+def _tile_bounds(size, tile):
+    """Exact non-overlapping tile bounds covering ``size`` (edge tiles allowed)."""
+    return list(range(0, size, tile))
+
+
+class CooperativeExecutor:
+    """Runs AOT tiles on a bounded worker pool while JIT warms up beside it.
+
+    Per the measured analysis: tiles are independent (18.4.2), so they are
+    dispatched through the coordinator to a bounded pool (backpressure via the
+    coordinator's queue and budget); the torch.compile JIT warm-up (B3 cold
+    cost) is kicked asynchronously at the first tile so both compilation paths
+    are active in the same wall-clock window. Parity is checked per tile
+    against the native eager path on the identical crop, and any drift or
+    backend failure is classified and recorded - the affected tile falls back
+    to eager with its error kind kept in telemetry, never swallowed.
+    """
+
+    def __init__(self,
+                 model,
+                 registry,
+                 cache_dir,
+                 graph_id='image',
+                 arch_name=None,
+                 tile=128,
+                 max_workers=2,
+                 parity=True,
+                 drift_tolerance=DEFAULT_DRIFT_TOLERANCE,
+                 intra_op_threads=None):
+        self.model = model
+        self.registry = registry
+        self.cache_dir = cache_dir
+        self.graph_id = graph_id
+        self.arch_name = arch_name or model.__class__.__name__
+        self.tile = tile
+        self.max_workers = max(1, max_workers)
+        self.parity = parity
+        self.drift_tolerance = drift_tolerance
+        self.intra_op_threads = intra_op_threads
+
+    def _crops(self, tensor):
+        """Yield ``(top, left, crop)`` for every exact tile of the image."""
+        _, _, height, width = tensor.shape
+        for top in _tile_bounds(height, self.tile):
+            for left in _tile_bounds(width, self.tile):
+                yield top, left, tensor[..., top:top + self.tile, left:left + self.tile]
+
+    def _eager(self, crop):
+        """Native eager reference output for one crop."""
+        with torch.no_grad():
+            return self.model(crop)
+
+    def _run_tile(self, session, crop):
+        """Execute one tile through AOT with parity and classified fallback."""
+        started = time.perf_counter()
+        native = self._eager(crop) if self.parity or session is None else None
+        error_kind = None
+        drift = None
+        output = native
+        if session is not None:
+            output, error_kind, drift = execute_aot_region(
+                session, crop, native_output=native, drift_tolerance=self.drift_tolerance)
+            if error_kind is not None:
+                output = native
+        return output, error_kind, drift, time.perf_counter() - started
+
+    def run(self, tensor, dtype_key='fp32', device_class='cpu'):
+        """Execute the whole image cooperatively; returns ``(output, telemetry)``.
+
+        The output is stitched from per-tile results (AOT where valid, eager
+        where a classified error forced fallback). Telemetry reports the
+        coordinator backend, every execution decision, per-tile latencies,
+        the observed max concurrency, error kinds, maximum drift, and whether
+        the JIT warm-up provably overlapped the AOT tile execution.
+        """
+        if tensor.dim() == 3:
+            tensor = tensor.unsqueeze(0)
+        crops = list(self._crops(tensor))
+        probe = self._eager(crops[0][2])
+        scale = max(1, probe.shape[-1] // max(1, crops[0][2].shape[-1]))
+        stitch = torch.zeros((1, probe.shape[1], tensor.shape[-2] * scale, tensor.shape[-1] * scale), dtype=probe.dtype)
+        total_cost = sum(c.numel() * c.element_size() for _, _, c in crops) + 1
+        coordinator = build_coordinator(queue_capacity=max(len(crops), 1), budget_bytes=total_cost * 2)
+        try:
+            return self._run_with_coordinator(coordinator, tensor, crops, stitch, dtype_key, device_class)
+        finally:
+            coordinator.free()
+
+    def _run_with_coordinator(self, coordinator, tensor, crops, stitch, dtype_key, device_class):
+        telemetry = {
+            'coordinator_backend': coordinator.backend,
+            'decisions': [],
+            'tile_latencies': [],
+            'max_concurrent': 0,
+            'error_kinds': [],
+            'drift_max': 0.0,
+            'tiles_completed': 0,
+            'jit_overlap': False,
+            'jit_ready_during_run': False,
+        }
+        run_started = time.perf_counter()
+        first_crop = crops[0][2]
+        try:
+            session, record, decision = prepare_aot_region(
+                self.model,
+                first_crop,
+                self.graph_id,
+                self.arch_name,
+                self.registry,
+                self.cache_dir,
+                dtype_key=dtype_key,
+                device_class=device_class,
+                intra_op_threads=self.intra_op_threads)
+        except Exception as error:
+            session = None
+            decision = ExecutionDecision(
+                region_id=self.graph_id,
+                path=ExecutionPath.FALLBACK,
+                reason=f'{ExecutionErrorKind.BACKEND_FAILURE.value}: AOT preparation raised: {error}')
+        telemetry['decisions'].append(decision)
+        warm_thread = warm_jit_async(
+            self.model,
+            first_crop,
+            telemetry,
+            self.graph_id,
+            self.arch_name,
+            self.registry,
+            dtype_key=dtype_key,
+            device_class=device_class)
+        task_ids = []
+        for index, (top, left, crop) in enumerate(crops):
+            task_id = coordinator.add_task(f'tile-{index}-y{top}-x{left}', [], crop.numel() * crop.element_size() + 1)
+            coordinator.submit(task_id)
+            task_ids.append((task_id, top, left, crop))
+        state = {'concurrent': 0, 'lock': threading.Lock()}
+
+        def _worker():
+            while True:
+                task_id = coordinator.dispatch()
+                if task_id is None:
+                    return
+                with state['lock']:
+                    state['concurrent'] += 1
+                    telemetry['max_concurrent'] = max(telemetry['max_concurrent'], state['concurrent'])
+                try:
+                    match = next(item for item in task_ids if item[0] == task_id)
+                    _, top, left, crop = match
+                    output, error_kind, drift, latency = self._run_tile(session, crop)
+                    with state['lock']:
+                        telemetry['tile_latencies'].append(latency)
+                        telemetry['tiles_completed'] += 1
+                        if drift is not None:
+                            telemetry['drift_max'] = max(telemetry['drift_max'], drift)
+                        if error_kind is not None:
+                            telemetry['error_kinds'].append(error_kind.value)
+                    if output.dim() == 3:
+                        output = output.unsqueeze(0)
+                    tile_scale = max(1, output.shape[-1] // max(1, crop.shape[-1]))
+                    out_height = min(output.shape[-2], stitch.shape[-2] - top * tile_scale)
+                    out_width = min(output.shape[-1], stitch.shape[-1] - left * tile_scale)
+                    stitch[..., top * tile_scale:top * tile_scale + out_height,
+                           left * tile_scale:left * tile_scale + out_width] = (
+                               output[..., :out_height, :out_width])
+                finally:
+                    with state['lock']:
+                        state['concurrent'] -= 1
+                    coordinator.complete(task_id)
+
+        workers = [
+            threading.Thread(target=_worker, name=f'hg-tile-{index}', daemon=True)
+            for index in range(min(self.max_workers, len(task_ids)))
+        ]
+        for worker in workers:
+            worker.start()
+        for worker in workers:
+            worker.join()
+        warm_thread.join(timeout=120.0)
+        run_finished = time.perf_counter()
+        slot = telemetry.get('jit_warmup', {})
+        warm_started = slot.get('started_at')
+        warm_finished = slot.get('finished_at')
+        if warm_started is not None and warm_finished is not None:
+            telemetry['jit_overlap'] = (warm_started <= run_finished and warm_finished >= run_started)
+            telemetry['jit_ready_during_run'] = warm_finished <= run_finished
+        telemetry['wall_seconds'] = run_finished - run_started
+        return stitch, telemetry

@@ -39,6 +39,7 @@ class ArtifactKey:
     dtype_key: str
     shape_mode: str
     device_class: str
+    shape_signature: str = ''
 
     def problems(self):
         """Return key problems; empty means the key is lookup-safe."""
@@ -68,6 +69,7 @@ class ArtifactRecord:
     key: ArtifactKey
     artifact_path: str
     integrity_hash: str
+    artifact_kind: str = 'binary'
     status: str = 'valid'
     quarantine_reason: str = ''
     policy_version: str = POLICY_VERSION
@@ -76,10 +78,13 @@ class ArtifactRecord:
     def problems(self):
         """Return record problems; empty means the record is registrable."""
         issues = list(self.key.problems())
-        if not self.artifact_path:
-            issues.append('artifact_path must be set')
-        if not self.integrity_hash:
-            issues.append('integrity_hash must be set')
+        if self.artifact_kind not in ('binary', 'metadata'):
+            issues.append(f'artifact_kind must be binary or metadata, got {self.artifact_kind!r}')
+        if self.artifact_kind == 'binary':
+            if not self.artifact_path:
+                issues.append('binary artifacts must record artifact_path')
+            if not self.integrity_hash:
+                issues.append('binary artifacts must record integrity_hash')
         if self.status not in ('valid', 'quarantined'):
             issues.append(f'status must be valid or quarantined, got {self.status!r}')
         return issues
@@ -103,7 +108,8 @@ class ArtifactRegistry:
             return issues
         if record.key in self._records:
             return [f'artifact already registered for key {record.key}']
-        if self.cache_dir is not None and not Path(record.artifact_path).is_file():
+        if (record.artifact_kind == 'binary' and self.cache_dir is not None
+                and not Path(record.artifact_path).is_file()):
             return [f'artifact file missing: {record.artifact_path}']
         self._records[record.key] = record
         return []
@@ -118,6 +124,8 @@ class ArtifactRegistry:
         record = self._records.get(key)
         if record is None or record.status != 'valid':
             return None
+        if record.artifact_kind == 'metadata':
+            return record
         path = Path(record.artifact_path)
         if not path.is_file():
             self.quarantine(key, 'artifact file disappeared')

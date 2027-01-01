@@ -9,6 +9,41 @@ attribution specifics.
 
 ---
 
+## V1.4.4
+
+**Added** - Phase 4: the Rust coordination core, the JIT path, and cooperative execution where AOT and JIT are active in the same wall-clock window (ROADMAP 18.4, 18.5, 18.7, 18.11 gate 4):
+- `rust/coordinator/`: a zero-dependency Rust crate implementing the
+  coarse-grained coordination core - dependency DAG with Kahn cycle
+  detection, a bounded work queue with explicit backpressure, memory-budget
+  admission control, completion events, and cancellation that releases
+  queued costs. It never touches tensor data. A coarse C ABI
+  (`hg_coord_*`) exposes it across the FFI boundary, and `cargo test`
+  covers dependency order, backpressure, budget rejection, cycles,
+  cancellation, threaded waiting, and the C ABI round trip.
+- `realesrgan/exec/jit_path.py`: the torch.compile JIT path with full
+  compatibility keys that include the input shape signature (static
+  specialization means every new shape is a new artifact - finding B3),
+  metadata-kind registry records, honest cold-start cost reporting, a
+  classified COMPILATION_FAILURE fallback, and `warm_jit_async` background
+  warm-up so compilation overlaps tile execution (18.5 async preparation).
+- `realesrgan/exec/coordinator.py`: the ctypes bridge to the Rust
+  coordinator with a pure-Python fallback that speaks the identical task
+  protocol (the active backend is always reported in telemetry - no silent
+  substitution), plus the `CooperativeExecutor`: exact non-overlapping
+  tiles dispatched through the coordinator to a bounded worker pool, AOT
+  execution with per-tile parity against the native eager path on the
+  identical crop, classified per-tile fallback (drift or backend failure
+  never swallowed), async JIT warm-up beside the workers, and telemetry
+  that proves the overlap (backend, decisions, tile latencies, observed
+  max concurrency, error kinds, max drift, JIT overlap flag).
+- `realesrgan/exec/artifacts.py`: `ArtifactKey` gained an optional
+  `shape_signature` field and `ArtifactRecord`/registry gained the
+  `artifact_kind` distinction (binary artifacts keep full integrity
+  verification; metadata records carry the key only).
+- Rust build helper `scripts/build_coordinator.sh`; the compiled shared
+  library stays out of the repository (gitignored), and every Rust-specific
+  test skips cleanly when the library has not been built.
+
 ## V1.4.3
 
 **Added** - Phase 3 separate execution paths: the AOT path with a hardened ONNX Runtime backend and the compilation artifact registry (ROADMAP 18.5, 18.8, 18.11 gate 3):
