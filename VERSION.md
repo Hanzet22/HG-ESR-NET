@@ -9,6 +9,16 @@ attribution specifics.
 
 ---
 
+## V1.5.1
+
+**SPM-driven precision selection in the execution engine (ROADMAP 3.4, 3.5)**
+
+- Added `realesrgan/exec/precision.py`: the SPM-resolver-to-engine bridge. `resolve_execution_precision` resolves a requested precision against real stack capabilities (SPM 3.4) and returns a `PrecisionPlan` where requested, effective, and accumulation precision stay distinguishable with every fallback reason recorded. An fp16 ONNX artifact on a CPU stack is labeled CONVERTED execution (ORT computes with fp32 accumulation internally) - never presented as native fp16 (3.5, 11.6).
+- `prepare_aot_region` now supports `dtype_key='fp16'`: fp32 dynamic-axes export converted to a verified fp16 graph (`convert_aot_fp16`, proven converters tried in order, each candidate accepted only after loading in ORT and answering a zero-input probe); a failed conversion registers nothing and records the decision instead of faking a pass. The 8-field artifact key already distinguishes dtype, so fp32 and fp16 artifacts coexist as separate cache entries.
+- `invoke` casts the feed to the session's declared input type and returns fp32 tensors, so stitching and drift math keep fp32 accumulation for every artifact precision. `CooperativeExecutor.run(dtype_key='fp16')` runs end-to-end; JIT dispatch is honestly skipped for non-fp32 artifacts with a recorded reason (torch.compile has no validated half path).
+- Measured on the reference harness: fp16-vs-native max abs drift 8.6e-05 across 64/120/250 inputs (fp32 accumulation inside ORT); `FP16_DRIFT_TOLERANCE` set to 0.01 (>100x headroom).
+- 11 new tests in `test_exec_precision.py` (95 exec tests total). EXEC_API_VERSION stays 1 - additive-only extension of the frozen surface.
+
 ## V1.5.0
 
 **Phase 10 - Stable public execution API (ROADMAP 18.11, amended)**

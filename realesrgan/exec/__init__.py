@@ -24,7 +24,10 @@ recovery, policy fallback, cold/warm timings) with measured results and
 documented limitations in `docs/QUALIFICATION.md`. Phase 9 (V1.4.9)
 multi-device orchestration: a deterministic device planner assigns tiles
 cross eligible devices with device-neutral handoff and explicit recorded
-fallback when a requested device is unavailable.
+fallback when a requested device is unavailable. V1.5.1 adds SPM-driven
+precision selection: requested/effective/accumulation precision stay
+distinguishable, fp16 AOT artifacts are verified-converted with recorded
+reasons, and converted execution is never presented as native.
 """
 from .analysis import build_graph_contract, infer_supported_paths
 from .artifacts import ArtifactKey, ArtifactRecord, ArtifactRegistry, sha256_of_file
@@ -34,6 +37,8 @@ from .coordinator import CooperativeExecutor, PythonTaskQueue, RustBridge, build
 from .devices import DeviceAssignment, DeviceOrchestrator, probe_devices
 from .jit_path import JIT_COMPILER_NAME, prepare_jit_region, warm_jit_async
 from .policy import AdaptiveExecutionPolicy, PressureMonitor, RuntimeState
+from .precision import (FP16_DRIFT_TOLERANCE, SUPPORTED_AOT_DTYPE_KEYS, PrecisionPlan, convert_aot_fp16,
+                        resolve_execution_precision)
 
 __all__ = [
     'POLICY_VERSION',
@@ -48,19 +53,24 @@ __all__ = [
     'ExecutionDecision',
     'ExecutionErrorKind',
     'ExecutionPath',
+    'FP16_DRIFT_TOLERANCE',
     'GraphContract',
     'JIT_COMPILER_NAME',
     'PressureMonitor',
+    'PrecisionPlan',
     'PythonTaskQueue',
     'RegionSpec',
+    'SUPPORTED_AOT_DTYPE_KEYS',
     'RuntimeState',
     'RustBridge',
     'ShapeDynamism',
     'TensorSpec',
     'build_coordinator',
     'build_graph_contract',
+    'convert_aot_fp16',
     'infer_supported_paths',
     'probe_devices',
+    'resolve_execution_precision',
     'prepare_jit_region',
     'sha256_of_file',
     'warm_jit_async',

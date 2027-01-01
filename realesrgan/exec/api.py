@@ -18,6 +18,8 @@ from .jit_path import JIT_COMPILER_NAME, prepare_jit_region, warm_jit_async
 from .onnx_path import (DEFAULT_DRIFT_TOLERANCE, ONNX_OPSET, execute_aot_region, export_dynamic_onnx, open_session,
                         prepare_aot_region)
 from .policy import AdaptiveExecutionPolicy, PressureMonitor, RuntimeState
+from .precision import (FP16_DRIFT_TOLERANCE, SUPPORTED_AOT_DTYPE_KEYS, PrecisionPlan, convert_aot_fp16,
+                        resolve_execution_precision)
 
 EXEC_API_VERSION = 1
 
@@ -38,16 +40,20 @@ __all__ = [
     'ExecutionDecision',
     'ExecutionErrorKind',
     'ExecutionPath',
+    'FP16_DRIFT_TOLERANCE',
     'GraphContract',
     'PressureMonitor',
+    'PrecisionPlan',
     'PythonTaskQueue',
     'RegionSpec',
+    'SUPPORTED_AOT_DTYPE_KEYS',
     'RuntimeState',
     'RustBridge',
     'ShapeDynamism',
     'TensorSpec',
     'build_coordinator',
     'build_graph_contract',
+    'convert_aot_fp16',
     'execute_aot_region',
     'export_dynamic_onnx',
     'infer_supported_paths',
@@ -55,6 +61,7 @@ __all__ = [
     'prepare_aot_region',
     'prepare_jit_region',
     'probe_devices',
+    'resolve_execution_precision',
     'sha256_of_file',
     'warm_jit_async',
 ]

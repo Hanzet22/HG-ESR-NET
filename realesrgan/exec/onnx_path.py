@@ -71,11 +71,20 @@ def open_session(onnx_path, intra_op_threads=None):
 
 
 def invoke(session, input_tensor):
-    """Run one input through an ORT session, returning a torch tensor."""
+    """Run one input through an ORT session, returning a torch tensor.
+
+    The feed is cast to the session's declared input type (fp32 for
+    'tensor(float)', fp16 for 'tensor(float16)') and the output is returned
+    as a float32 torch tensor so stitching and drift math stay in fp32
+    accumulation regardless of the artifact's storage precision.
+    """
     input_name = session.get_inputs()[0].name
+    input_type = getattr(session.get_inputs()[0], 'type', None) or 'tensor(float)'
     feed = input_tensor.detach().cpu().numpy()
+    if input_type == 'tensor(float16)':
+        feed = feed.astype(np.float16)
     results = session.run(None, {input_name: feed})
-    return torch.from_numpy(np.asarray(results[0]))
+    return torch.from_numpy(np.asarray(results[0])).float()
 
 
 def max_abs_drift(native_output, aot_output):
@@ -124,6 +133,21 @@ def prepare_aot_region(model,
     cache_dir_path.mkdir(parents=True, exist_ok=True)
     artifact_path = cache_dir_path / f'{graph_id}_{key.weights_hash[:16]}.onnx'
     metadata = export_dynamic_onnx(model, example_input, artifact_path)
+    conversion_note = ''
+    if dtype_key == 'fp16':
+        from .precision import convert_aot_fp16
+
+        fp16_path = cache_dir_path / f'{graph_id}_{key.weights_hash[:16]}.fp16.onnx'
+        ok, approach, detail = convert_aot_fp16(artifact_path, fp16_path)
+        if not ok:
+            decision = ExecutionDecision(
+                region_id=graph_id,
+                path=ExecutionPath.FALLBACK,
+                reason=f'fp16 conversion failed ({detail}); no artifact registered for fp16')
+            return None, None, decision
+        artifact_path = fp16_path
+        metadata = dict(metadata, artifact_path=str(fp16_path), fp16_converter=approach)
+        conversion_note = f'; fp16 graph converted via {approach} (converted execution, fp32 accumulation)'
     record = ArtifactRecord(
         key=key, artifact_path=metadata['artifact_path'], integrity_hash=sha256_of_file(artifact_path))
     issues = registry.register(record)
@@ -133,7 +157,7 @@ def prepare_aot_region(model,
     decision = ExecutionDecision(
         region_id=graph_id,
         path=ExecutionPath.AOT,
-        reason='no compatible artifact; exported with dynamic axes and registered (cold)')
+        reason='no compatible artifact; exported with dynamic axes and registered (cold)' + conversion_note)
     return session, record, decision
 
 

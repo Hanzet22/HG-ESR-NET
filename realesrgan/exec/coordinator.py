@@ -568,7 +568,12 @@ class CooperativeExecutor:
         telemetry['tile_paths'] = []
         telemetry['jit_tiles'] = 0
         telemetry['aot_tiles'] = 0
-        if self.mixed_jit:
+        telemetry['aot_dtype_key'] = dtype_key
+        if self.mixed_jit and dtype_key != 'fp32':
+            telemetry['jit_skipped_reason'] = (
+                f'JIT dispatch is fp32-only: torch.compile has no validated {dtype_key} path; '
+                'every tile runs AOT with the requested artifact precision')
+        if self.mixed_jit and dtype_key == 'fp32':
             jit_context, warm_thread = self._prepare_jit_context(first_crop, telemetry, dtype_key, device_class)
         else:
             jit_context = {'model': None, 'shape': None, 'event': threading.Event()}
