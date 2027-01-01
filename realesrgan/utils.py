@@ -241,6 +241,18 @@ class RealESRGANer():
         else:
             model_path = _resolve(model_path)
 
+        if model is not None and not isinstance(model, torch.nn.Module):
+            # A flax.linen Module (JAX) or a flax backend adapter - neither is a
+            # torch nn.Module, so torch.load/load_state_dict below would be wrong
+            # for it; route through the JAX inference path instead. Sets
+            # self.model/self.scale and returns early, like the ONNX path.
+            from .jax_backend import is_flax_backend_model
+            if is_flax_backend_model(model):
+                self._init_flax_model(model_path, scale, module=model)
+                return
+            # not torch and not flax - fall through so the explicit path below
+            # fails with its own diagnosis for whatever this model type is
+
         if model is not None:
             # --- Explicit-arch path (backward compatible with pre-existing callers) ---
             if scale is None:
@@ -288,6 +300,17 @@ class RealESRGANer():
                 model.load_state_dict(interpolated, strict=True)
                 meta = meta_a
             else:
+                from .tf_backend import is_tensorflow_model
+                if is_tensorflow_model(model_path):
+                    # Keras/TF checkpoints (.h5 files / SavedModel directories)
+                    # run through TensorFlow, not torch - same idea as the ONNX
+                    # routing below: keep this class's whole pipeline (padding,
+                    # tiling, OOM retry, alpha handling, finalize) and swap only
+                    # the forward call. Sets self.model/self.scale and returns
+                    # early; torch .eval()/.to()/.half() below would be wrong
+                    # for a TF-backed model.
+                    self._init_tf_model(model_path, scale, gpu_id)
+                    return
                 from .universal_loader import detect_checkpoint_format
                 if detect_checkpoint_format(model_path) == 'onnx':
                     # ONNX is a different runtime (graph + weights, not a torch
@@ -300,6 +323,21 @@ class RealESRGANer():
                                           onnx_providers=onnx_providers,
                                           onnx_threads=onnx_threads,
                                           onnx_graph_opt=onnx_graph_opt)
+                    return
+                from .jax_backend import is_flax_checkpoint
+                if is_flax_checkpoint(model_path):
+                    # Flax/JAX checkpoints (.msgpack/.flax files or flax checkpoint
+                    # directories) are parameter TREES for a third runtime - keep
+                    # this class's whole pipeline (padding, tiling, OOM retry,
+                    # alpha handling, finalize) and swap only the forward call,
+                    # same idea as the ONNX/TF routing above. Unlike those, there
+                    # is NO executable graph inside a Flax checkpoint: a bare
+                    # .msgpack/.flax file cannot run without the model's Python
+                    # code, so _init_flax_model without a caller-provided module
+                    # (model=) fails with a diagnosis pointing at the two load
+                    # options instead of importing code from disk on its own
+                    # (importing model code = weights_only=False, opt-in only).
+                    self._init_flax_model(model_path, scale)
                     return
                 model, meta = load_sr_model(model_path, arch_hint=arch, device='cpu', use_extra_arches=use_extra_arches)
 
@@ -376,6 +414,110 @@ class RealESRGANer():
                            'GPU inference of ONNX models.')
         logger.info(f'[RealESRGANer] ONNX model loaded via ONNXRuntime: scale={self.scale}, '
                     f'providers={meta.get("providers")}')
+
+    def _init_tf_model(self, model_path, scale, gpu_id):
+        """Route a Keras/TF checkpoint (.h5 file or SavedModel directory)
+        through TensorFlow instead of torch.
+
+        Mirrors _init_onnx_model: the TFSRModelAdapter replaces only the
+        forward call, so tiling/padding/alpha/finalize behave exactly as for
+        torch models. gpu_id is accepted for signature parity but unused -
+        the TF runtime owns device placement (tensorflow-cpu runs on CPU;
+        full tensorflow picks its own device), and self.device stays a torch
+        CPU device only for dtype/canvas bookkeeping inside this class.
+        """
+        from .tf_backend import load_tf_sr_model
+
+        try:
+            wrapper = load_tf_sr_model(model_path)
+        except ImportError as e:
+            raise ValueError(
+                'Keras/TF models need the tensorflow package, which is not installed. '
+                'Install it with: pip install tensorflow-cpu (CPU) or tensorflow (GPU). '
+                f'Original import error: {e}') from e
+
+        meta = wrapper.meta
+        if scale is None:
+            if not meta.get('scale'):
+                raise ValueError(
+                    f'Could not infer the upscale factor from {model_path} (a Keras/TF graph does '
+                    f'not expose a trustworthy input/output size pair - the declared shape is the '
+                    f'author\'s sample spec, not a size contract). Pass it explicitly with '
+                    f'--scale / scale=. Note: --outscale only controls the final image size.')
+            scale = meta['scale']
+        self.scale = scale
+        self.device = torch.device('cpu')
+        self.half = False  # precision is TF's business; half is a torch flag
+        self.model = wrapper
+        self._load_meta = dict(meta, backend='tensorflow', scale=scale)
+        logger.info(f'[RealESRGANer] TF model loaded via TensorFlow ({meta.get("format")}): '
+                    f'scale={self.scale}, input_shape={meta.get("input_shape")}')
+
+    def _init_flax_model(self, model_path, scale, module=None):
+        """Route a Flax/JAX checkpoint (.msgpack/.flax file or flax checkpoint
+        directory) through flax.linen + jax instead of torch.
+
+        Mirrors _init_onnx_model/_init_tf_model: the FlaxSRModelAdapter
+        replaces only the forward call, so tiling/padding/alpha/finalize
+        behave exactly as for torch models. Two trust-boundary differences
+        from those paths, both documented in realesrgan/jax_backend.py:
+
+          - a Flax checkpoint stores parameter trees only, no executable
+            graph - so `module=` (a pre-built flax.linen Module instance,
+            the safe path) is REQUIRED here; with module=None this method
+            refuses with a diagnosis instead of importing model code from
+            disk (that would be weights_only=False, opt-in via
+            load_flax_sr_model(module_path=..., class_name=...))
+          - scale is REQUIRED: a parameter tree encodes no input/output
+            sizes to infer or probe
+
+        JAX owns device selection (default backend), so self.device stays a
+        torch CPU device only for dtype/canvas bookkeeping inside this
+        class, and self.half is pinned False - the model's precision is
+        whatever dtypes its parameters carry, not a torch flag.
+        """
+        from .jax_backend import load_flax_sr_model, FlaxSRModelAdapter
+
+        if isinstance(model_path, list):
+            raise ValueError('dni (a list model_path) is not supported for Flax checkpoints - '
+                             'a parameter tree has no shared architecture to interpolate against '
+                             'without the model code, and dni cannot verify it here.')
+
+        if scale is None:
+            raise ValueError(
+                f'Could not infer the upscale factor from {model_path} (a Flax checkpoint stores '
+                f'parameter trees only - there is no graph to probe and no static shape to read). '
+                f'Pass it explicitly with --scale / scale=. Note: --outscale only controls the '
+                f'final image size.')
+
+        if isinstance(module, FlaxSRModelAdapter):
+            # pre-built via load_flax_sr_model (option (a) already imported its
+            # code by the caller's explicit request) - params are already loaded
+            adapter = module
+        elif module is not None:
+            # option (b): caller-provided flax.linen Module instance - the safe
+            # path; this backend imports no model code from disk
+            adapter = load_flax_sr_model(module=module, params_path=model_path)
+        else:
+            raise ValueError(
+                f'{model_path} is a Flax checkpoint (parameter tree only - no executable graph, '
+                f'unlike ONNX or Keras files). It cannot run without the model\'s Python code; '
+                f'pass EITHER model=<a pre-built flax.linen Module instance> (the safe path) OR '
+                f'load it explicitly with realesrgan.jax_backend.load_flax_sr_model('
+                f'module_path=<.py file defining the Module>, class_name=..., params_path=...) '
+                f'- the latter executes that file\'s code, equivalent to '
+                f'torch.load(..., weights_only=False), and is opt-in by design.')
+
+        adapter.scale = scale
+        self.scale = scale
+        self.device = torch.device('cpu')
+        self.half = False  # precision is fixed by the params' dtypes; half is a torch flag
+        self.model = adapter
+        self._load_meta = dict(backend='flax', scale=scale,
+                               arch=type(adapter.module).__name__,
+                               module_source=adapter.module_source)
+        logger.info(f'[RealESRGANer] Flax model loaded via JAX: scale={self.scale}, '
+                    f'module={self._load_meta["arch"]}, source={adapter.module_source}')
 
     def dni(self, net_a, net_b, dni_weight, key='params', loc='cpu'):
         """Deep network interpolation.
