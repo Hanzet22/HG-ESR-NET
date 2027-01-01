@@ -1,0 +1,60 @@
+"""Stable public execution API (ROADMAP 18.11 Phase 10, EXEC_API_VERSION 1).
+
+This module is the versioned contract of the execution engine. The symbol
+set is frozen by `test_exec_api.py`: adding a symbol is allowed between
+minor versions, removing or renaming one requires bumping EXEC_API_VERSION
+to 2 (documented deprecation policy in docs/EXECUTION-API.md). Everything
+not exported here is internal and may change without notice.
+"""
+from __future__ import annotations
+
+from .analysis import build_graph_contract, infer_supported_paths
+from .artifacts import ArtifactKey, ArtifactRecord, ArtifactRegistry, sha256_of_file
+from .contracts import (POLICY_VERSION, DependencyEdge, ExecutionDecision, ExecutionErrorKind, ExecutionPath,
+                        GraphContract, RegionSpec, ShapeDynamism, TensorSpec)
+from .coordinator import CooperativeExecutor, PythonTaskQueue, RustBridge, build_coordinator
+from .devices import DeviceAssignment, DeviceOrchestrator, probe_devices
+from .jit_path import JIT_COMPILER_NAME, prepare_jit_region, warm_jit_async
+from .onnx_path import (DEFAULT_DRIFT_TOLERANCE, ONNX_OPSET, execute_aot_region, export_dynamic_onnx, open_session,
+                        prepare_aot_region)
+from .policy import AdaptiveExecutionPolicy, PressureMonitor, RuntimeState
+
+EXEC_API_VERSION = 1
+
+__all__ = [
+    'EXEC_API_VERSION',
+    'POLICY_VERSION',
+    'JIT_COMPILER_NAME',
+    'DEFAULT_DRIFT_TOLERANCE',
+    'ONNX_OPSET',
+    'AdaptiveExecutionPolicy',
+    'ArtifactKey',
+    'ArtifactRecord',
+    'ArtifactRegistry',
+    'CooperativeExecutor',
+    'DependencyEdge',
+    'DeviceAssignment',
+    'DeviceOrchestrator',
+    'ExecutionDecision',
+    'ExecutionErrorKind',
+    'ExecutionPath',
+    'GraphContract',
+    'PressureMonitor',
+    'PythonTaskQueue',
+    'RegionSpec',
+    'RuntimeState',
+    'RustBridge',
+    'ShapeDynamism',
+    'TensorSpec',
+    'build_coordinator',
+    'build_graph_contract',
+    'execute_aot_region',
+    'export_dynamic_onnx',
+    'infer_supported_paths',
+    'open_session',
+    'prepare_aot_region',
+    'prepare_jit_region',
+    'probe_devices',
+    'sha256_of_file',
+    'warm_jit_async',
+]

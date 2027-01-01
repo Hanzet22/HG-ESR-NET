@@ -9,6 +9,15 @@ attribution specifics.
 
 ---
 
+## V1.5.0
+
+**Phase 10 - Stable public execution API (ROADMAP 18.11, amended)**
+
+- Added `realesrgan/exec/api.py`: the versioned public contract of the execution engine (EXEC_API_VERSION = 1) - 35 frozen symbols covering contracts, execution, AOT, JIT, adaptation, devices, and analysis, re-exported from the package.
+- Added `test_exec_api.py`: the frozen-symbol-set test (exact `__all__` equality, version constant, per-symbol importability, package re-export identity, missing-symbol AttributeError). Any change to the public surface now fails CI, so the API cannot drift silently.
+- Added `docs/EXECUTION-API.md`: quick start, compatibility guarantees (additive-only within API v1; removals/renames/behavior changes require EXEC_API_VERSION 2), deprecation policy, and the symbol inventory.
+- 5 new tests (84 exec tests total). First minor-bump since V1.4.0: the execution engine now has a stable public API.
+
 ## V1.4.9
 
 **Phase 9 - Multi-device orchestration (ROADMAP 18.11, amended)**
