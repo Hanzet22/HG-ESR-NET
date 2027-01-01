@@ -205,7 +205,10 @@ class RealESRGANer():
                  device=None,
                  gpu_id=None,
                  show_tile_progress=True,
-                 use_extra_arches=None):
+                 use_extra_arches=None,
+                 onnx_providers=None,
+                 onnx_threads=None,
+                 onnx_graph_opt=None):
         if model_path is None:
             raise ValueError('model_path is required.')
         self.tile_size = tile
@@ -283,6 +286,22 @@ class RealESRGANer():
                 model.load_state_dict(interpolated, strict=True)
                 meta = meta_a
             else:
+                from .universal_loader import detect_checkpoint_format
+                if detect_checkpoint_format(model_path) == 'onnx':
+                    # ONNX is a different runtime (graph + weights, not a torch
+                    # state_dict) - keep this whole class's pipeline (padding,
+                    # tiling, OOM retry, alpha handling, finalize) and swap only
+                    # the forward call for ONNXRuntime. Sets self.model/self.scale
+                    # and returns early; torch .eval()/.to()/.half() below would
+                    # be wrong for a session-backed model.
+                    self._init_onnx_model(
+                        model_path,
+                        scale,
+                        gpu_id,
+                        onnx_providers=onnx_providers,
+                        onnx_threads=onnx_threads,
+                        onnx_graph_opt=onnx_graph_opt)
+                    return
                 model, meta = load_sr_model(model_path, arch_hint=arch, device='cpu', use_extra_arches=use_extra_arches)
 
             if scale is None:
@@ -300,6 +319,64 @@ class RealESRGANer():
         self.model = model.to(self.device)
         if self.half:
             self.model = self.model.half()
+
+    def _init_onnx_model(self, model_path, scale, gpu_id, onnx_providers=None, onnx_threads=None, onnx_graph_opt=None):
+        """Route a .onnx checkpoint through ONNXRuntime instead of torch.
+
+        The universal loader (spandrel / archs2) only consumes PyTorch
+        state_dicts; .onnx files are graph+weights for a different runtime.
+        This path exists precisely so a user-facing ONNX URL no longer
+        crashes torch.load with "invalid load key, '\\x08'": the session is
+        wrapped in ONNXSRModelAdapter, so the whole RealESRGANer pipeline
+        (tile, tile_pad, pre_pad, alpha, finalize) works unchanged, while
+        ONNXRuntime owns provider/device selection and the input dtype.
+        """
+        from .universal_loader import ONNXSRModelAdapter, load_onnx_model
+
+        session_options = {}
+        if onnx_threads:
+            session_options['intra_op_num_threads'] = int(onnx_threads)
+        if onnx_graph_opt:
+            session_options['graph_opt'] = onnx_graph_opt
+        provider_options = None
+        if onnx_providers is not None and gpu_id is not None:
+            requested = [onnx_providers] if isinstance(onnx_providers, str) else list(onnx_providers)
+            if 'CUDAExecutionProvider' in requested:
+                # put device_id exactly where the caller asked for it, aligned per provider
+                provider_options = [{
+                    'device_id': int(gpu_id)
+                } if p == 'CUDAExecutionProvider' else {} for p in requested]
+
+        try:
+            session, meta = load_onnx_model(
+                model_path,
+                providers=onnx_providers,
+                session_options=session_options or None,
+                provider_options=provider_options)
+        except ImportError as e:
+            raise ValueError('ONNX models need the onnxruntime package, which is not installed. '
+                             'Install it with: pip install onnxruntime (CPU) or onnxruntime-gpu (CUDA). '
+                             f'Original import error: {e}') from e
+
+        if scale is None:
+            if not meta.get('scale'):
+                raise ValueError(f'Could not infer the upscale factor from {model_path} (the ONNX graph uses '
+                                 f'dynamic dimensions and the probe run failed). Pass it explicitly with '
+                                 f'--scale / scale=. Note: --outscale only controls the final image size.')
+            scale = meta['scale']
+        self.scale = scale
+        # ONNXRuntime picks its own device via providers; self.device stays a
+        # torch device only for dtype/canvas bookkeeping inside this class.
+        self.device = torch.device('cpu')
+        self.half = False  # precision is dictated by the session's declared input type
+        self.model = ONNXSRModelAdapter(session, meta)
+        self._load_meta = dict(meta, backend='onnxruntime', scale=scale)
+        if 'CUDAExecutionProvider' not in meta.get('providers', []) and torch.cuda.is_available():
+            logger.warning('[RealESRGANer] torch sees a CUDA device but onnxruntime will run this model '
+                           f'on CPU (providers: {meta.get("providers")}). Install onnxruntime-gpu for '
+                           'GPU inference of ONNX models.')
+        logger.info(f'[RealESRGANer] ONNX model loaded via ONNXRuntime: scale={self.scale}, '
+                    f'providers={meta.get("providers")}')
 
     def dni(self, net_a, net_b, dni_weight, key='params', loc='cpu'):
         """Deep network interpolation.

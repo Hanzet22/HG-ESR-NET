@@ -35,19 +35,177 @@ would be unreliable and dishonest.
 """
 
 import logging
-import os
+import numpy as np
 import torch
+
+logger = logging.getLogger('realesrgan.universal_loader')
 
 # Module-level guard so spandrel_extra_arches.install() (which errors if
 # called twice) only ever runs once per process, across every load_sr_model() call.
 _EXTRA_ARCHES_INSTALLED = False
 
-logger = logging.getLogger('realesrgan.universal_loader')
-
 
 class UniversalLoadError(Exception):
     """Raised when no backend (spandrel, archs2 fallback) can load the checkpoint."""
     pass
+
+
+# ---------------------------------------------------------------------------
+# Checkpoint format sniffing (content-based, not extension-based)
+# ---------------------------------------------------------------------------
+
+
+def looks_like_onnx_header(header: bytes) -> bool:
+    """True if `header` (the first bytes of a file) looks like an ONNX protobuf.
+
+    A serialized ONNX ModelProto always starts with field 1 (ir_version, a
+    varint): tag byte 0x08 followed by a small value. The other formats this
+    loader handles all start differently - torch zip archives with
+    b'PK\\x03\\x04', legacy torch pickles with the \\x80 protocol marker,
+    safetensors with an 8-byte header length followed by '{'. (Verified
+    against real pytorch 2.x exports: the string 'ONNX' does NOT appear at a
+    fixed offset, so it can't be used as a magic value.)
+    """
+    return len(header) >= 2 and header[0] == 0x08 and header[1] < 0x10
+
+
+def detect_checkpoint_format(path: str) -> str:
+    """Identify the checkpoint format from the file's magic bytes, not its name.
+
+    Returns 'onnx', 'safetensors', or 'torch' (torch zip archives and legacy
+    pickle checkpoints are both handled by torch.load, so they share one
+    verdict).
+
+    Downloaded files often carry a wrong or meaningless extension (URL caches,
+    Google Drive serving everything as 'download', .onnx models saved as
+    .pth), so dispatching on the extension alone silently feeds ONNX bytes
+    into torch.load - which crashes with an unreadable "invalid load key,
+    '\\x08'" pickle error instead of a real diagnosis.
+    """
+    with open(path, 'rb') as f:
+        header = f.read(16)
+    if looks_like_onnx_header(header):
+        return 'onnx'
+    if len(header) >= 9 and header[8:9] == b'{':
+        # safetensors: 8-byte little-endian header length, then a JSON '{'
+        return 'safetensors'
+    return 'torch'
+
+
+def _onnx_unsupported_message(model_path: str) -> str:
+    return (f'{model_path} is an ONNX model (detected from its bytes, not its name) - spandrel '
+            f'and the archs2/ registry only load PyTorch state_dicts. RealESRGANer routes .onnx '
+            f'files to an ONNXRuntime inference path automatically (requires the onnxruntime '
+            f'package); alternatively use the .pth release asset of the same model, which loads '
+            f'through the standard torch/spandrel pipeline.')
+
+
+# Declared ONNX input element type -> numpy dtype the adapter feeds the session.
+# Float64 is accepted (numerically harmless, the pipeline casts); anything outside
+# this map - most importantly integer I/O exports (int8/uint8 quantized I/O) - is
+# rejected up front because the 0-1 vs 0-255 sample convention cannot be verified
+# from the graph alone.
+_ONNX_DTYPE_MAP = {
+    'tensor(float)': np.float32,
+    'tensor(float16)': np.float16,
+    'tensor(double)': np.float64,
+}
+
+
+def _onnx_input_np_dtype(type_str):
+    """Map a declared ONNX input element type to the numpy dtype to feed it.
+
+    Returns None for types outside the map (the caller rejects with a real
+    diagnosis instead of letting ORT fail with a shape/dtype error).
+    """
+    return _ONNX_DTYPE_MAP.get(type_str)
+
+
+def describe_onnx_layout(input_shape):
+    """Classify a 4-D ONNX input shape as 'nchw', 'nhwc', 'nchw-ambiguous', or 'unknown'.
+
+    Channel-count heuristics only: a static channel-sized dim at position 1
+    (and not at position 3) reads NCHW; the reverse reads NHWC. Both static
+    and channel-sized ('nchw-ambiguous', e.g. a 3x3 model) resolves to NCHW -
+    the SR export convention - and a wrong guess fails loudly at session.run
+    rather than silently.
+    """
+    if len(input_shape) != 4:
+        return 'unknown'
+    c1, c3 = input_shape[1], input_shape[3]
+    _CHANNEL_SIZES = (1, 3, 4)
+    c1_is_c = isinstance(c1, int) and c1 in _CHANNEL_SIZES
+    c3_is_c = isinstance(c3, int) and c3 in _CHANNEL_SIZES
+    if c1_is_c and not c3_is_c:
+        return 'nchw'
+    if c3_is_c and not c1_is_c:
+        return 'nhwc'
+    if c1_is_c and c3_is_c:
+        return 'nchw-ambiguous'
+    return 'unknown'
+
+
+def _resolve_onnx_providers(providers):
+    """Normalize/validate the requested execution providers against this build.
+
+    None (default) auto-selects CUDA when available, else CPU. A string is
+    split on commas; unknown names are rejected with the available list instead
+    of letting ORT silently demote them at session creation. CPUExecutionProvider
+    is always appended as a last-resort fallback (never removed).
+    Returns (providers, available).
+    """
+    import onnxruntime as ort
+
+    available = ort.get_available_providers()
+    if providers is None:
+        auto = ['CUDAExecutionProvider', 'CPUExecutionProvider'] if 'CUDAExecutionProvider' in available \
+            else ['CPUExecutionProvider']
+        return auto, available
+    if isinstance(providers, str):
+        providers = [p.strip() for p in providers.split(',') if p.strip()]
+    providers = list(providers)
+    if not providers:
+        raise ValueError('the ONNX provider list is empty - pass at least one provider '
+                         f'or leave it unset (available: {available})')
+    unknown = [p for p in providers if p not in available]
+    if unknown:
+        raise ValueError(f'requested ONNX execution provider(s) {unknown} are not available '
+                         f'in this build - available: {available}. (A listed provider can still '
+                         f'fail at runtime - CUDA needs onnxruntime-gpu plus a working driver; '
+                         f'watch for the CPU-fallback warning.)')
+    if 'CPUExecutionProvider' not in providers:
+        providers.append('CPUExecutionProvider')
+    return providers, available
+
+
+def _build_onnx_session_options(session_options):
+    """Build an ort.SessionOptions from a plain dict (None -> ORT defaults).
+
+    Recognized keys: intra_op_num_threads / inter_op_num_threads (ints) and
+    graph_opt ('disable' | 'basic' | 'extended' | 'all'). Anything falsy keeps
+    ORT's own defaults; unknown graph_opt values are rejected by name.
+    """
+    if not session_options:
+        return None
+    import onnxruntime as ort
+
+    so = ort.SessionOptions()
+    if session_options.get('intra_op_num_threads'):
+        so.intra_op_num_threads = int(session_options['intra_op_num_threads'])
+    if session_options.get('inter_op_num_threads'):
+        so.inter_op_num_threads = int(session_options['inter_op_num_threads'])
+    graph_opt = session_options.get('graph_opt')
+    if graph_opt:
+        levels = {
+            'disable': ort.GraphOptimizationLevel.ORT_DISABLE_ALL,
+            'basic': ort.GraphOptimizationLevel.ORT_ENABLE_BASIC,
+            'extended': ort.GraphOptimizationLevel.ORT_ENABLE_EXTENDED,
+            'all': ort.GraphOptimizationLevel.ORT_ENABLE_ALL,
+        }
+        if graph_opt not in levels:
+            raise ValueError(f'graph_opt must be one of {sorted(levels)}, got {graph_opt!r}')
+        so.graph_optimization_level = levels[graph_opt]
+    return so
 
 
 # ---------------------------------------------------------------------------
@@ -59,31 +217,35 @@ def _read_checkpoint(model_path: str, device='cpu'):
     """Read a .pth/.ckpt/.pt/.safetensors file into a raw state_dict (dict[str, Tensor]).
     Does NOT normalize wrapping (params_ema/params/etc) - callers normalize
     via BaseSRArch.strip_prefix() or let spandrel handle its own unwrapping.
-    """
-    ext = os.path.splitext(model_path)[1].lower()
 
-    if ext == '.safetensors':
+    Dispatches on the file's actual bytes (detect_checkpoint_format), not the
+    extension: downloaded checkpoints frequently carry a wrong extension, and
+    feeding ONNX bytes to torch.load crashes with an unreadable pickle error
+    instead of an actionable message.
+    """
+    fmt = detect_checkpoint_format(model_path)
+
+    if fmt == 'onnx':
+        raise UniversalLoadError(_onnx_unsupported_message(model_path))
+
+    if fmt == 'safetensors':
         from safetensors.torch import load_file
         return load_file(model_path, device=device)
 
-    if ext in ('.pth', '.ckpt', '.pt'):
-        # weights_only=True where possible: community checkpoints are
-        # frequently untrusted pickle files, and full unpickling can execute
-        # arbitrary code. Fall back to weights_only=False only if that fails
-        # (some older checkpoints pickle non-tensor metadata alongside
-        # weights), and warn loudly when doing so.
-        try:
-            return torch.load(model_path, map_location=device, weights_only=True)
-        except Exception as e:
-            logger.warning(f'[universal_loader] weights_only=True load failed for {model_path} '
-                           f'({e}); retrying with weights_only=False. Only do this for '
-                           f'checkpoints from a source you trust - full unpickling can '
-                           f'execute arbitrary code.')
-            return torch.load(model_path, map_location=device, weights_only=False)  # nosec B614 - legacy ckpt fallback
-
-    raise UniversalLoadError(f'Unsupported checkpoint extension "{ext}" for state_dict loading. '
-                             f'Supported: .pth, .ckpt, .pt, .safetensors. Use load_onnx_model() '
-                             f'for .onnx files instead.')
+    # torch zip archive or legacy pickle checkpoint, regardless of extension.
+    # weights_only=True where possible: community checkpoints are
+    # frequently untrusted pickle files, and full unpickling can execute
+    # arbitrary code. Fall back to weights_only=False only if that fails
+    # (some older checkpoints pickle non-tensor metadata alongside
+    # weights), and warn loudly when doing so.
+    try:
+        return torch.load(model_path, map_location=device, weights_only=True)
+    except Exception as e:
+        logger.warning(f'[universal_loader] weights_only=True load failed for {model_path} '
+                       f'({e}); retrying with weights_only=False. Only do this for '
+                       f'checkpoints from a source you trust - full unpickling can '
+                       f'execute arbitrary code.')
+        return torch.load(model_path, map_location=device, weights_only=False)  # nosec B614 - legacy ckpt fallback
 
 
 def _ensure_spandrel_extras(enabled=None):
@@ -201,6 +363,12 @@ def load_sr_model(model_path: str, arch_hint: str = None, device='cpu', use_extr
         expose it directly on the descriptor (caller should read model.scale
         if needed, RRDBNet/SRVGGCompact both set self.upscale or self.scale).
     """
+    # ONNX files are graph+weights for a different runtime, not a state_dict -
+    # reject them here with an actionable message rather than letting spandrel
+    # fail on them with a cryptic pickle error first.
+    if detect_checkpoint_format(model_path) == 'onnx':
+        raise UniversalLoadError(_onnx_unsupported_message(model_path))
+
     # --- Try spandrel first ---
     try:
         from spandrel import ImageModelDescriptor, ModelLoader
@@ -287,28 +455,293 @@ def load_sr_model(model_path: str, arch_hint: str = None, device='cpu', use_extr
 # ---------------------------------------------------------------------------
 
 
-def load_onnx_model(model_path: str, providers=None):
+def load_onnx_model(model_path: str, providers=None, session_options=None, provider_options=None):
     """Load a .onnx super-resolution model as an ONNXRuntime InferenceSession.
 
-    Returns (session, meta). This is NOT a torch.nn.Module - the caller
-    (inference_realesrgan.py) needs a separate code path for ONNX inference
-    (session.run(...) instead of model(tensor)), since mixing this behind
-    the same call signature as load_sr_model() would hide a real
-    behavioral difference (no autograd, no .to(device), numpy in/out).
+    Returns (session, meta). This is NOT a torch.nn.Module - RealESRGANer
+    wraps the session in ONNXSRModelAdapter so the rest of the pipeline
+    (tiling, padding, alpha handling) runs unchanged, while the underlying
+    difference (no autograd, no .to(device), numpy in/out) stays explicit.
+
+    meta contains: backend, arch, input_name, output_name, input_shape (rank
+    and dimensions), input_dtype (the numpy dtype the session must be fed),
+    providers (the ACTUAL providers ORT gave the session - a requested CUDA
+    provider can be silently demoted), and 'scale' - inferred statically when
+    the graph exposes integer input/output sizes, otherwise by running a small
+    probe through the session (needed because most exports use fully dynamic
+    dimensions). 'scale' is None when the probe fails; callers should then
+    require an explicit scale.
+
+    Parameters
+    ----------
+    providers : None | str | list[str]
+        Execution providers (comma string or list). None auto-selects CUDA
+        when available, else CPU; unknown names are REJECTED with the
+        available list (ORT would otherwise silently demote them);
+        CPUExecutionProvider is always appended as a last-resort fallback.
+    session_options : dict | None
+        {'intra_op_num_threads': int, 'inter_op_num_threads': int,
+         'graph_opt': 'disable'|'basic'|'extended'|'all'} - anything falsy
+        keeps ORT's own defaults.
+    provider_options : list[dict] | None
+        Forwarded to ORT (e.g. [{'device_id': 0}] for a specific CUDA device).
+
+    Raises ValueError with an actionable message for ONNX models this image
+    pipeline genuinely cannot run - frame-stacked video models (5-D input,
+    or a 4-D input with a multiple-of-3 channel count above 3, e.g. TSCUNet's
+    15-channel = 5-frame input), channels-LAST (NHWC) exports, fixed batch
+    sizes other than 1, multi-input models, integer/quantized I/O exports,
+    and unknown requested providers.
     """
     import onnxruntime as ort
 
-    if providers is None:
-        available = ort.get_available_providers()
-        providers = ['CUDAExecutionProvider', 'CPUExecutionProvider'] if 'CUDAExecutionProvider' in available \
-            else ['CPUExecutionProvider']
+    providers, _available = _resolve_onnx_providers(providers)
+    so = _build_onnx_session_options(session_options)
 
-    session = ort.InferenceSession(model_path, providers=providers)
-    input_meta = session.get_inputs()[0]
+    session = ort.InferenceSession(model_path, providers=providers, provider_options=provider_options, sess_options=so)
+    session_inputs = session.get_inputs()
+    input_meta = session_inputs[0]
+    input_shape = list(input_meta.shape)
+    rank = len(input_shape)
+
+    if len(session_inputs) > 1:
+        extra = [i.name for i in session_inputs[1:]]
+        raise ValueError(f'{model_path} declares {len(session_inputs)} inputs (beyond the first: {extra}) - '
+                         f'this pipeline feeds a single NCHW image tensor. Merge the inputs or re-export '
+                         f'a single-input model.')
+    if rank == 5:
+        channels = input_shape[1]
+        frames = None
+        if isinstance(channels, int) and channels % 3 == 0:
+            frames = channels // 3
+        hint = f' (channels={channels}, i.e. {frames} stacked frames x RGB)' \
+            if frames else f' (channels={channels})'
+        raise ValueError(f'{model_path} is a video ONNX model: its input is a 5-D frame sequence{hint}, '
+                         f'not a single image. This image pipeline cannot run it as-is - use the model\'s '
+                         f'dedicated video tool (e.g. Kim2091\'s SCUNet for TSCUNet/SCUNet-video releases), '
+                         f'a video backend, or a single-frame (4-D input) export of the same model.')
+    if rank != 4:
+        raise ValueError(f'{model_path} has an unsupported ONNX input rank {rank} '
+                         f'(shape={input_shape}); expected a 4-D image input [batch, channels, height, width].')
+
+    layout = describe_onnx_layout(input_shape)
+    if layout == 'nhwc':
+        raise ValueError(f'{model_path} declares a channels-LAST (NHWC) input {input_shape} - this pipeline '
+                         f'feeds NCHW. Re-export with NCHW axes (pytorch exports are NCHW by default) or '
+                         f'wrap the model with input/output transposes before running it here.')
+    batch = input_shape[0]
+    if isinstance(batch, int) and batch != 1:
+        raise ValueError(f'{model_path} fixes the batch dimension at {batch} - this pipeline runs one image '
+                         f'per session.run(). Re-export with a dynamic batch axis (symbolic dim) or batch 1.')
+
+    # 4-D but non-image channel counts: frame-stacked video models ship as
+    # [batch, 5*3, H, W] (e.g. TSCUNet's 15-channel input), and grayscale or
+    # other channel layouts would fail later with an unreadable ORT error
+    # - reject them here where the diagnosis is still possible.
+    channels = input_shape[1]
+    if isinstance(channels, int) and channels != 3:
+        if channels % 3 == 0 and channels > 3:
+            frames = channels // 3
+            raise ValueError(f'{model_path} is a frame-stacked video ONNX model: its input expects {channels} '
+                             f'channels ({frames} stacked frames x RGB), not a single 3-channel image. This '
+                             f'image pipeline cannot run it as-is - use the model\'s dedicated video tool '
+                             f'(e.g. Kim2091\'s SCUNet for TSCUNet/SCUNet-video releases), a video backend, or '
+                             f'a single-frame (3-channel) export of the same model.')
+        raise ValueError(f'{model_path} expects {channels} input channels, but this pipeline feeds 3-channel '
+                         f'(RGB/BGR) images. A matching single-image export is needed.')
+
+    input_dtype = _onnx_input_np_dtype(input_meta.type)
+    if input_dtype is None:
+        raise ValueError(f'{model_path} declares input element type "{input_meta.type}" - unsupported here. '
+                         f'Float exports (float32/float16/float64) run as-is; integer-I/O quantized exports '
+                         f'(int8/uint8 input) are rejected because the 0-1 vs 0-255 sample convention cannot '
+                         f'be verified from the graph - use a quantized model whose I/O stays float '
+                         f'(QDQ/dynamic-quantization exports do).')
+    if np.dtype(input_dtype).itemsize == 8 and input_dtype != np.float64:
+        # defensive - the map currently holds no 8-byte integer types
+        raise ValueError(f'{model_path} declares input dtype {input_dtype} - unsupported.')
+
+    session_outputs = session.get_outputs()
+    if len(session_outputs) > 1:
+        ignored = [o.name for o in session_outputs[1:]]
+        logger.warning(f'[universal_loader] {model_path} declares {len(session_outputs)} outputs - '
+                       f'using the first ({session_outputs[0].name}); ignored: {ignored}.')
+    output_name = session_outputs[0].name
     meta = {
         'backend': 'onnxruntime',
+        # callers log meta['arch'] for every backend; ONNX has no arch detector,
+        # so the runtime itself is the identifying name here
+        'arch': 'ONNX',
         'input_name': input_meta.name,
-        'input_shape': input_meta.shape,
+        'output_name': output_name,
+        'input_shape': input_shape,
+        'input_dtype': input_dtype,
         'providers': session.get_providers(),
+        'scale': None,
     }
+
+    # Infer the upscale factor. Static integer dims first (cheap), then a
+    # probe run for fully dynamic graphs - most pytorch exports declare
+    # every spatial dimension dynamic, so the probe is the common case.
+    in_h, in_w = input_shape[2], input_shape[3]
+    out_h, out_w = (None, None)
+    try:
+        output_shape = list(session_outputs[0].shape)
+        if len(output_shape) == 4:
+            out_h, out_w = output_shape[2], output_shape[3]
+    except Exception:  # nosec B110 - shape metadata is optional; dims stay unset and are checked below
+        pass
+    if all(isinstance(d, int) for d in (in_h, in_w, out_h, out_w)) and in_h and in_w:
+        if out_h % in_h == 0 and out_w % in_w == 0 and out_h // in_h == out_w // in_w:
+            meta['scale'] = out_h // in_h
+    if meta['scale'] is None:
+        meta['scale'] = _probe_onnx_scale(session, meta)
     return session, meta
+
+    if rank == 5:
+        channels = input_shape[1]
+        frames = None
+        if isinstance(channels, int) and channels % 3 == 0:
+            frames = channels // 3
+        hint = f' (channels={channels}, i.e. {frames} stacked frames x RGB)' \
+            if frames else f' (channels={channels})'
+        raise ValueError(f'{model_path} is a video ONNX model: its input is a 5-D frame sequence{hint}, '
+                         f'not a single image. This image pipeline cannot run it as-is - use the model\'s '
+                         f'dedicated video tool (e.g. Kim2091\'s SCUNet for TSCUNet/SCUNet-video releases), '
+                         f'a video backend, or a single-frame (4-D input) export of the same model.')
+    if rank != 4:
+        raise ValueError(f'{model_path} has an unsupported ONNX input rank {rank} '
+                         f'(shape={input_shape}); expected a 4-D image input [batch, channels, height, width].')
+
+    # 4-D but non-image channel counts: frame-stacked video models ship as
+    # [batch, 5*3, H, W] (e.g. TSCUNet's 15-channel input), and grayscale or
+    # other channel layouts would fail later with an unreadable ORT error
+    # - reject them here where the diagnosis is still possible.
+    channels = input_shape[1]
+    if isinstance(channels, int) and channels != 3:
+        if channels % 3 == 0 and channels > 3:
+            frames = channels // 3
+            raise ValueError(f'{model_path} is a frame-stacked video ONNX model: its input expects {channels} '
+                             f'channels ({frames} stacked frames x RGB), not a single 3-channel image. This '
+                             f'image pipeline cannot run it as-is - use the model\'s dedicated video tool '
+                             f'(e.g. Kim2091\'s SCUNet for TSCUNet/SCUNet-video releases), a video backend, or '
+                             f'a single-frame (3-channel) export of the same model.')
+        raise ValueError(f'{model_path} expects {channels} input channels, but this pipeline feeds 3-channel '
+                         f'(RGB/BGR) images. A matching single-image export is needed.')
+
+    output_name = session.get_outputs()[0].name
+    meta = {
+        'backend': 'onnxruntime',
+        # callers log meta['arch'] for every backend; ONNX has no arch detector,
+        # so the runtime itself is the identifying name here
+        'arch': 'ONNX',
+        'input_name': input_meta.name,
+        'output_name': output_name,
+        'input_shape': input_shape,
+        'providers': session.get_providers(),
+        'scale': None,
+    }
+
+    # Infer the upscale factor. Static integer dims first (cheap), then a
+    # probe run for fully dynamic graphs - most pytorch exports declare
+    # every spatial dimension dynamic, so the probe is the common case.
+    in_h, in_w = input_shape[2], input_shape[3]
+    out_h, out_w = (None, None)
+    try:
+        output_shape = list(session.get_outputs()[0].shape)
+        if len(output_shape) == 4:
+            out_h, out_w = output_shape[2], output_shape[3]
+    except Exception:  # nosec B110 - shape metadata is optional; dims stay unset and are checked below
+        pass
+    if all(isinstance(d, int) for d in (in_h, in_w, out_h, out_w)) and in_h and in_w:
+        if out_h % in_h == 0 and out_w % in_w == 0 and out_h // in_h == out_w // in_w:
+            meta['scale'] = out_h // in_h
+    if meta['scale'] is None:
+        meta['scale'] = _probe_onnx_scale(session, meta)
+    return session, meta
+
+
+_ONNX_PROBE_SIZES = (64, 128, 256)
+
+
+def _probe_onnx_scale(session, meta):
+    """Determine an ONNX model's upscale factor by running tiny zero inputs.
+
+    Only used when the graph's dimensions are dynamic. Returns None when
+    every probe size fails (some fixed-size models accept only specific
+    input shapes) - callers then require an explicit scale from the user.
+    """
+    probe_logger = logging.getLogger('realesrgan.universal_loader')
+    channels = meta['input_shape'][1]
+    if not isinstance(channels, int):
+        channels = 3
+    dtype = meta.get('input_dtype')
+    if dtype is None:
+        dtype = np.float16 if 'float16' in session.get_inputs()[0].type else np.float32
+    for size in _ONNX_PROBE_SIZES:
+        try:
+            x = np.zeros((1, channels, size, size), dtype=dtype)
+            out = session.run([meta['output_name']], {meta['input_name']: x})[0]
+        except Exception:  # nosec B112 - probe size unsupported for this model; try the next size
+            continue
+        if out.ndim == 4 and out.shape[2] % size == 0 and out.shape[2] // size == out.shape[3] // size:
+            scale = out.shape[2] // size
+            probe_logger.info(f'[universal_loader] ONNX scale inferred by probe: {scale} '
+                              f'(probe {size}x{size} -> {out.shape[2]}x{out.shape[3]})')
+            return scale
+    probe_logger.warning(f'[universal_loader] could not infer the ONNX upscale factor by probing '
+                         f'sizes {_ONNX_PROBE_SIZES} - callers must provide an explicit scale.')
+    return None
+
+
+class ONNXSRModelAdapter:
+    """Adapt an ONXRuntime InferenceSession to the nn.Module call surface that
+    RealESRGANer uses (``model(tensor) -> tensor``).
+
+    RealESRGANer keeps its entire pipeline - pre-pad/mod-pad, tiling with OOM
+    retry, alpha-channel handling, finalize/denormalize - and only the single
+    forward call is swapped for ``session.run(...)``: torch tensor in is
+    converted to the session's declared input dtype, and the numpy output is
+    converted back to the caller's torch dtype/device. ``eval``/``to``/
+    ``half`` are no-ops returning self so the standard post-load calls
+    (``model.eval()``, ``model.to(device)``) work unchanged; ONNXRuntime owns
+    device selection through its providers and the input dtype is dictated by
+    the session, not by ``half``.
+    """
+
+    def __init__(self, session, meta):
+        self.session = session
+        self.scale = meta.get('scale')
+        self._input_name = meta['input_name']
+        self._output_name = meta['output_name']
+        declared = meta.get('input_dtype')
+        self._np_dtype = declared if declared is not None \
+            else (np.float16 if 'float16' in session.get_inputs()[0].type else np.float32)
+        # Static channel count, when the graph declares one - used to fail
+        # fast with a real diagnosis instead of an unreadable ORT shape error.
+        channels = meta['input_shape'][1] if len(meta.get('input_shape', [])) == 4 else None
+        self._input_channels = channels if isinstance(channels, int) else None
+
+    def eval(self):
+        return self
+
+    def to(self, *args, **kwargs):
+        return self
+
+    def half(self):
+        return self
+
+    def __call__(self, img_tensor):
+        x = img_tensor.detach().cpu().numpy()
+        if self._input_channels is not None and x.shape[1] != self._input_channels:
+            expected = self._input_channels
+            video_hint = ''
+            if expected % 3 == 0 and expected > 3:
+                video_hint = f' ({expected // 3} stacked frames x RGB - a frame-stacked video model)'
+            raise ValueError(f'this ONNX model expects {expected} input channels{video_hint}, '
+                             f'got {x.shape[1]} - single-image inference is not possible.')
+        if x.dtype != self._np_dtype:
+            x = x.astype(self._np_dtype, copy=False)
+        (out, ) = self.session.run([self._output_name], {self._input_name: np.ascontiguousarray(x)})
+        out = torch.from_numpy(np.ascontiguousarray(out))
+        return out.to(dtype=img_tensor.dtype, device=img_tensor.device)

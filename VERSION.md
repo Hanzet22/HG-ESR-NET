@@ -9,6 +9,173 @@ attribution specifics.
 
 ---
 
+## V1.3.27
+
+**Added** - the PyAV transport is wired into the CLI (ROADMAP 15.3):
+- `--av_transport {cv2,av,auto}` for --video. `av` preserves per-frame PTS
+  (VFR sources keep their timing - the mux no longer invents constant
+  timing), stream-copies audio and carries rotation; `cv2` stays the
+  default CFR baseline; `auto` picks PyAV when importable. Missing PyAV
+  with `av` explicitly requested fails fast with the install command;
+  `--vfi` and `--video_mode pipelined` still run on the cv2 transport with
+  honest warnings, and records always name the transport actually used.
+- Video manifest records gain `transport`, `vfr_preserved` and
+  `audio_copied`.
+- test_video_cli_av.py: audio stream-copied through the real CLI, auto
+  selection logging, the cv2 baseline's documented video-only output,
+  the --vfi combination fallback, and a genuinely VFR clip proving
+  per-frame PTS preservation end-to-end (12 checks).
+
+**Changed** - docs/VIDEO-ENGINE.md, README, and the ROADMAP 15.11 status
+no longer list CLI transport wiring as an open gap.
+
+---
+
+## V1.3.26
+
+**Added** - ONNXRuntime hardening:
+- Strict model contract: multi-input models, channels-LAST (NHWC) inputs,
+  fixed batch != 1, and integer-I/O quantized exports are rejected with real
+  diagnoses before any session is created; multi-output models load with a
+  warning naming the ignored outputs; declared input dtypes are mapped
+  explicitly (float32/float16/float64).
+- Runtime control: --onnx_providers (unknown providers rejected with the
+  available list instead of silent ORT demotion; CPU always kept as a
+  fallback), --onnx_threads (intra_op_num_threads), --onnx_graph_opt
+  (disable/basic/extended/all), and gpu_id -> provider device_id mapping.
+- test_onnx_conformance.py: real-export contract rejection tests, provider/
+  session-option checks, a dynamic INT8-quantized model running end-to-end
+  through RealESRGANer, and real-model conformance - the official Ani4K v2
+  .onnx export matches its own .pth checkpoint at PSNR 96.8 dB / SSIM 1.0000.
+- docs/ONNX-SUPPORT.md gains the strict-model-contract and runtime-control
+  sections; ROADMAP 17.3 status updated to match.
+
+---
+
+## V1.3.25
+
+**Added** - full development slice of ROADMAP section 15 (native video):
+- `realesrgan/video_av_transport.py` (15.3): optional PyAV transport -
+  per-frame PTS carried through decode -> inference -> encode on a
+  1/90000 time base, VFR delta patterns preserved (the mux no longer
+  invents constant timing), packet-level audio stream copy with an aac
+  re-encode fallback, rotation + color fields carried; honest dropped
+  list reported per run. Library API; the CLI default stays the cv2 CFR
+  path and --av-transport is not wired yet.
+- `realesrgan/video_umrs.py` (15.7): stdlib-only UMRS core - byte-bounded
+  channels with blocking put (backpressure), adaptive scheduler with
+  rolling stage throughput and clamped prefetch sizing, cooperative
+  cancellation with prompt wake, per-pool memory ledger with monotonic
+  peaks, and a classified OOM retry guard whose adjustments are always
+  logged.
+- `realesrgan/video_vfi.py` (15.4): InterpolationEngine contract (V3
+  start) with the deterministic LinearBlendVFI baseline, SceneCutDetector,
+  and a lazy (frame, pts) stream with scene-cut midpoint replication;
+  neural adapters (RIFE/FILM/AMT) remain future work behind the same
+  interface - interpolation quality is unproven.
+- `realesrgan/video_validation.py` (15.8): eight structured validators
+  (container, frame count, timestamps incl. VFR-as-info and duplicate-PTS
+  errors, duration tolerance, dimensions, chroma warning, aHash content
+  ordering, A/V sync) behind validate_video(); wired into the CLI via
+  --check-output (report, do not destroy).
+- `realesrgan/video_metrics.py` + `scripts/video_benchmark.py` (15.9):
+  PSNR with a finite cap, from-scratch global SSIM, and the
+  temporal_stability / motion_intensity MAD pair; a selftest comparing
+  three clearly-differentiated pipelines (baseline, VFI-then-SR,
+  SR-then-VFI) with explicit no-LPIPS/VMAF/GT scope notes.
+- CLI video mode: --video, --video_mode sequential|pipelined, --vfi
+  FACTOR ((N-1)*FACTOR+1 semantics), --check-output; per-video records in
+  --run_manifest and a separate video summary line. --video_mode
+  pipelined dispatches to the real V2 engine.
+- `process_video_pipelined()` (15.11 V2): the sequential stages on
+  dedicated threads over bounded UMRS channels - adaptive window, memory
+  ledger, OOM shrink-and-retry (never silent), cooperative cancellation,
+  decode==infer==write reconciliation, pixel-identical to the sequential
+  reference; stress-tested on 600 frames, window=1, 149 deterministic OOM
+  recoveries, three cancel points, and negative checks proving the
+  corruption checker flags injected loss/duplication.
+- Notebook video section (upload/synthetic sample, CLI run, validation +
+  preview, troubleshooting), `docs/VIDEO-ENGINE.md`, README video
+  subsection, and a CI video-stack smoke step.
+
+**Verified**
+- Full-stack integration suite (validate_video + scene-integrity hash
+  compare, the cv2-vs-av VFR contrast on the same clip, audio copy vs the
+  documented no-audio info path); stress suite green x3 (no lost/
+  duplicated/reordered frames in any run); every video suite green across
+  repeated runs including a de-flaked cancellation test (synchronous
+  in-wrapper cancel, not a wall-clock watchdog).
+
+---
+
+## V1.3.24
+
+**Added**
+- Native video engine V0/V1 baseline (`realesrgan/video_engine.py`, ROADMAP
+  15.11): cv2 decode -> framewise image SR -> encode streamed on in-memory
+  frames - bounded in-flight window, no per-frame image files, fps preserved,
+  written-vs-read frame-count validation, and completed/partial/failed
+  statuses with clean writer release on Ctrl+C. Honest gaps documented
+  in-module: CFR-only (no timestamp side channel for VFR yet), container
+  side data (audio/subtitles/rotation) dropped, no temporal consistency
+  (V4+). `test_video_engine.py` covers an mp4v end-to-end run through the
+  ONNX path, ffmpeg-generated h264 decode breadth, the no-codec failure
+  path, an injected mid-stream interrupt, and a mid-stream model failure.
+- `--run_manifest PATH` in `inference_realesrgan.py` (ROADMAP 16.5): a JSON
+  run record written atomically after the batch - run-level reconciliation
+  counts plus one record per input (status, classified reason, output path
+  and dimensions, per-image seconds, EXIF flag); failures classified per
+  16.4 (CUDA OOM / runtime error / not readable / save-validation failure).
+  `test_run_manifest.py` drives the real CLI end-to-end. ROADMAP 15.11 and
+  16.5 carry matching implementation-status notes.
+
+---
+
+## V1.3.23
+
+**Added**
+- ONNXRuntime inference path: checkpoints are detected by content (magic
+  bytes), never by file name - a real `.onnx` file arriving under a `.pth`
+  name no longer crashes `torch.load` with `invalid load key, '\x08'`.
+  `RealESRGANer` routes `.onnx` models through an ONNXRuntime adapter that
+  keeps the existing tiling, OOM retry and alpha handling; scale is inferred
+  from the graph (or a probe run); frame-stacked video ONNX models (e.g.
+  TSCUNet 15-ch = 5 stacked frames) are rejected with clear guidance;
+  `--model_info` inspects ONNX sessions (needs the optional `onnxruntime`
+  package).
+- Transactional output writing (`realesrgan/io_safe.py`): every output and
+  comparison image is written to a temp file, re-open-validated (decodes,
+  geometry) and published with an atomic replace - a failed save never
+  leaves a partial file under the final name.
+- Workload preflight and stage telemetry (`realesrgan/telemetry.py`): an
+  advisory `[preflight]` estimate per run (canvas and per-tile memory,
+  warning above the 1 GiB CPU threshold) plus a final `[timing]` roll-up
+  (load / infer / save wall-clock).
+- New docs, tests and artifacts: `docs/VERIFIED-MODEL-URLS.md` (15-model
+  verified URL manifest for batch `--dfl` runs; the one frame-stacked video
+  model is documented as excluded), the `notebooks/HG-ESR-NET-Full-Demo.ipynb`
+  Colab demo (all inference runs through the repo CLI), `test_onnx_path.py` /
+  `test_io_safe.py` / `test_telemetry.py` / `tests/test_formats.py` (19-test
+  pytest suite) / `test_onnx_fp16.py` (fp16 ONNX end-to-end: the probe picks
+  the session's float16 dtype, the adapter serves fp32 and fp16 callers, and
+  `half=True` is correctly ignored on the ONNX path; the ONNX smoke step
+  joined the CI matrix), README + FAQ documentation of the ONNX path, and
+  ROADMAP 17.3 / 17.7 status notes.
+
+**Changed**
+- `--model_url` / `--dfl` hardening: cache extensions are sniffed from the
+  file's magic bytes, stale cache entries written under a wrong name are
+  renamed on reuse, `.part` partial downloads are never served, and an HTTP
+  404 fails with a `ModelURLError` carrying the release page link.
+
+**Verified**
+- The ONNX path end-to-end against a real 2x image ONNX export through the
+  CLI (`--dfl` -> download -> ONNXRuntime -> saved output), plus
+  `test_onnx_path.py` (synthetic export, format detection, video-model
+  rejection).
+
+---
+
 ## V1.3.22
 
 **Added**

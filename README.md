@@ -13,7 +13,7 @@
 
 [![License](https://img.shields.io/github/license/Hanzet22/HG-ESR-NET.svg)](LICENSE)
 [![Python](https://img.shields.io/badge/python-3.10%20%7C%203.11%20%7C%203.12%20%7C%203.13%20%7C%203.14-blue.svg)](#-dependencies-and-installation)
-[![Version](https://img.shields.io/badge/version-1.3.22-orange.svg)](VERSION.md)
+[![Version](https://img.shields.io/badge/version-1.3.27-orange.svg)](VERSION.md)
 [![Open issue](https://img.shields.io/github/issues/Hanzet22/HG-ESR-NET)](https://github.com/Hanzet22/HG-ESR-NET/issues)
 [![Closed issue](https://img.shields.io/github/issues-closed/Hanzet22/HG-ESR-NET)](https://github.com/Hanzet22/HG-ESR-NET/issues)
 
@@ -93,7 +93,7 @@ run the cells to generate upscaled results.
 | **Universal model loader** | Hybrid detection: [Spandrel](https://github.com/chaiNNer-org/spandrel) first (42 architectures, 52 with `spandrel_extra_arches`, hyperparameters inferred from the raw state_dict), then a hand-written `archs2/` registry (RRDBNet, SRVGGCompact, RealCUGAN 2x/3x/4x, CARN, MSRN, EDSR, MDSR, SRCNN, FSRCNN, ESPCN, VDSR, DRRN, LapSRN, RDN, DDBPN, ECBSR, SRFBN, MetaSR, RFDN, IMDN, WDSR, DRLN) for anything Spandrel doesn't recognize |
 | **Any checkpoint, directly** | `--model_path` + optional `--arch` hint - no more hand-editing the inference script to add a new `nn.Module` per model |
 | **Model from a link** | `--model_url` / `--dfl` - Google Drive, HuggingFace, CivitAI, GitHub/GitLab, OneDrive/SharePoint, and MediaFire share links auto-converted to direct downloads, cached under `weights/from_url/` |
-| **4 checkpoint formats** | `.pth` / `.safetensors` / `.onnx` / `.ckpt` out of the box; ONNX runs through a separate, honest ONNXRuntime path (`load_onnx_model()`) instead of being forced through the PyTorch detector |
+| **4 checkpoint formats** | `.pth` / `.safetensors` / `.onnx` / `.ckpt` out of the box; the format is detected from the file's bytes, not its extension, and ONNX runs through a separate, honest ONNXRuntime path (`load_onnx_model()`) instead of being forced through the PyTorch detector |
 | **Automatic OOM recovery** | A tile that runs out of VRAM is retried at a reduced sub-tile size instead of crashing the run; memory is proactively freed between images in a batch |
 | **Structured logging** | `--log_level` / `--verbose` - from errors-only to every detection score, cache hit, and retry attempt |
 | **Python 3.10 - 3.14** | `requirements.txt` + `setup.py` updated; `basicsr` is no longer required for inference (optional `pip install .[train]` extra - see [Training](docs/Training.md)) |
@@ -148,6 +148,30 @@ python inference_realesrgan.py -i inputs/ --model_path weights/model.pth --arch 
 python inference_realesrgan.py --list_archs   # list fallback-registry archs
 ```
 
+### ONNX models
+
+`.onnx` checkpoints run through a dedicated [ONNXRuntime](https://onnxruntime.ai)
+path with the same tiling, pre-padding, and alpha handling as the PyTorch
+pipeline. The checkpoint format is detected from the file's bytes, not its
+extension - an ONNX file saved as `.pth` is diagnosed instead of crashing
+with a pickle error.
+
+```bash
+python inference_realesrgan.py -i inputs/ --model_path weights/your_model.onnx -o results/
+python inference_realesrgan.py --model_info weights/your_model.onnx   # backend / input shape / scale / providers
+```
+
+- Requires the `onnxruntime` package (CPU) or `onnxruntime-gpu` (CUDA);
+  `onnxruntime-gpu` is already in `requirements.txt` on non-macOS platforms.
+- The upsampling scale is inferred from the graph, or from a tiny probe run
+  when the export uses fully dynamic dimensions - pass `--scale` if the probe
+  can't tell.
+- For ONNX models the fp16 toggle doesn't apply - the input dtype follows
+  what the session declares.
+- Frame-stacked video ONNX models (e.g. TSCUNet's 15-channel 5-frame input)
+  are rejected up front - single-image inference cannot feed them. See
+  [docs/FAQ.md](docs/FAQ.md).
+
 ### A model from a link (auto-download)
 
 ```bash
@@ -187,7 +211,7 @@ Usage: python inference_realesrgan.py -n MODEL_NAME -i infile -o outfile [option
   -i --input           Input image or folder. Default: inputs
   -o --output          Output folder. Default: results
   -n --model_name      Official model name (auto-downloaded). Ignored if --model_path/--model_url is set.
-  --model_path         Path to any local .pth/.ckpt/.pt/.safetensors checkpoint.
+  --model_path         Path to any local .pth/.ckpt/.pt/.safetensors/.onnx checkpoint.
   --model_url --dfl     Download a model from a link (Google Drive, HuggingFace, CivitAI, GitHub/GitLab, OneDrive/SharePoint, MediaFire share links auto-converted). Overrides --model_path/-n.
   --arch               Optional architecture hint for the archs2/ fallback.
   --scale              Upsampling scale. Usually auto-detected from the checkpoint.
@@ -204,9 +228,18 @@ Usage: python inference_realesrgan.py -n MODEL_NAME -i infile -o outfile [option
 
 </details>
 
-Results are written to the `results/` folder. A tile that runs out of VRAM
-is automatically retried at a reduced size rather than failing the whole
-image - see [VERSION.md](VERSION.md) for details.
+Results are written to the `results/` folder. Notes and troubleshooting:
+
+- A tile that runs out of VRAM is automatically retried at a reduced size
+  rather than failing the whole image - see [VERSION.md](VERSION.md) for
+  details.
+- A `--model_url` / `--dfl` download that fails with `HTTP 404 Not Found`
+  raises `ModelURLError` with a link to the release page - the asset was
+  likely renamed (hyphens vs underscores) or moved to a different tag.
+- Each run logs one `[preflight]` line (workload/memory estimate for the
+  batch) before inference and a final `[timing]` summary after it - both are
+  informational only.
+- More gotchas in [docs/FAQ.md](docs/FAQ.md).
 
 ### Replicate / cog
 
@@ -215,6 +248,25 @@ image - see [VERSION.md](VERSION.md) for details.
 3.11, spandrel, no basicsr/gfpgan). Point the `model` input at any direct
 checkpoint URL - architecture and scale are auto-detected. Push your own copy
 with `cog push r8.im/<your-user>/hg-esr-net`.
+
+### Video files
+
+`--video` runs the native video engine (cv2 decode → framewise SR on
+in-memory frames → cv2 encode) instead of the image loop:
+
+```bash
+python inference_realesrgan.py -i clip.mp4 --model_path weights/model.pth -o results/ --video
+python inference_realesrgan.py -i clip.mp4 --model_path weights/model.pth -o results/ --video --vfi 2           # frame-rate doubling: (N-1)*2+1 output frames
+python inference_realesrgan.py -i clip.mp4 --model_path weights/model.pth -o results/ --video --check-output   # validate the output; report, never destroy
+```
+
+Honest limitation: the CLI path is a constant-frame-rate baseline via cv2 -
+audio, subtitles, and container metadata are dropped, and framewise
+enhancement provides no temporal consistency (expect flicker on fine
+detail). To preserve PTS/VFR timing, stream-copy audio, and carry rotation
+instead, add `--av_transport av` (requires `pip install av`; see
+[docs/VIDEO-ENGINE.md](docs/VIDEO-ENGINE.md) for the full honest-gap list,
+validation checks, and benchmarks).
 
 ---
 
