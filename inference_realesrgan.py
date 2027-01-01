@@ -36,6 +36,51 @@ _OFFICIAL_MODELS = {
 }
 
 
+def resolve_precision(requested=None, fp32_flag=False, capability=None):
+    """Resolve the CLI precision request through SPM into engine settings.
+
+    SPM decides, the adapter executes (ROADMAP 11.8): the returned dict
+    carries the full SPM resolution (or None when no explicit request was
+    made and the legacy --fp32 switch rules), the ``half`` flag the PyTorch
+    adapter can honor, and the precision the engine will actually execute.
+    A request whose SPM effective precision is not fp16/fp32 still runs -
+    as fp32 - with an explicit warning; nothing is ever silently promoted
+    or downgraded.
+    """
+    result = {
+        'requested': 'fp32' if fp32_flag else 'fp16',
+        'engine_executed': 'fp32' if fp32_flag else 'fp16',
+        'half': not fp32_flag,
+        'spm': None,
+        'warnings': [],
+    }
+    if requested is None:
+        return result
+    try:
+        from realesrgan.spm.resolver import resolve as spm_resolve
+    except ImportError:
+        legacy = requested if requested in ('fp16', 'fp32') else ('fp32' if fp32_flag else 'fp16')
+        result['warnings'].append('realesrgan.spm is unavailable; the precision request falls back to the '
+                                  f'legacy fp16/fp32 switch and runs as {legacy}')
+        result['requested'] = result['engine_executed'] = legacy
+        result['half'] = legacy == 'fp16'
+        return result
+    resolution = spm_resolve(requested, capability)
+    result['spm'] = resolution.to_dict()
+    result['warnings'].extend(resolution.warnings)
+    engine = resolution.effective if resolution.effective in ('fp16', 'fp32') else 'fp32'
+    if resolution.effective not in ('fp16', 'fp32'):
+        result['warnings'].append(f'the PyTorch adapter executes fp16/fp32 only; SPM effective precision '
+                                  f'{resolution.effective} executes as fp32 here and both are recorded')
+    if resolution.execution_path == 'unavailable':
+        result['warnings'].append('SPM found no execution path for this request on this stack; the run '
+                                  'continues on the legacy fp16/fp32 switch only if the loader allows it')
+        engine = 'fp32'
+    result['engine_executed'] = engine
+    result['half'] = engine == 'fp16'
+    return result
+
+
 def _read_image(path):
     """Read an image with cv2, correcting color modes cv2 mishandles.
 
@@ -658,6 +703,19 @@ def main():
               'gfpgan and facexlib packages.'))
     parser.add_argument(
         '--fp32', action='store_true', help='Use fp32 precision during inference. Default: fp16 (half precision).')
+    try:
+        from realesrgan.spm.formats import list_formats as _spm_list_formats
+        _precision_choices = _spm_list_formats()
+    except ImportError:
+        _precision_choices = None
+    parser.add_argument(
+        '--precision',
+        type=str,
+        default=None,
+        choices=_precision_choices,
+        help=('SPM precision request by registry key (fp32, fp16, bf16, fp8e4m3, nvfp4, ...). Resolved '
+              'against this machine before load; the full resolution is recorded in the run manifest. '
+              'Overrides --fp32 when both are given.'))
     parser.add_argument(
         '--alpha_upsampler',
         type=str,
@@ -776,6 +834,18 @@ def main():
 
     if args.vfi is not None and args.vfi < 1:
         parser.error(f'--vfi must be >= 1 (1 = passthrough), got {args.vfi}.')
+
+    precision_info = resolve_precision(args.precision, args.fp32)
+    for warning in precision_info['warnings']:
+        logger.warning(f'SPM precision: {warning}')
+    if args.precision and args.fp32:
+        logger.warning('SPM precision: both --precision and --fp32 were given; --precision wins '
+                       'and --fp32 is ignored')
+    if precision_info['spm'] is not None:
+        spm = precision_info['spm']
+        logger.info(f'SPM precision resolved - requested: {spm["requested"]}, effective: {spm["effective"]}, '
+                    f'accumulation: {spm["accumulation"]}, path: {spm["execution_path"]}, '
+                    f'engine executes: {precision_info["engine_executed"]}')
 
     if args.list_archs:
         from realesrgan.universal_loader import spandrel_arch_names
@@ -908,7 +978,8 @@ def main():
 
     # restorer
     logger.debug(f'Building RealESRGANer: model_path={model_path}, scale={netscale}, arch={args.arch}, '
-                 f'tile={args.tile}, tile_pad={args.tile_pad}, pre_pad={args.pre_pad}, fp32={args.fp32}')
+                 f'tile={args.tile}, tile_pad={args.tile_pad}, pre_pad={args.pre_pad}, '
+                 f'precision={precision_info["engine_executed"]}')
     # stage telemetry accumulates across the whole batch (ROADMAP 16.2)
     run_started = time.strftime('%Y-%m-%dT%H:%M:%S')
     timer = StageTimer(logger)
@@ -922,7 +993,7 @@ def main():
             tile=args.tile,
             tile_pad=args.tile_pad,
             pre_pad=args.pre_pad,
-            half=not args.fp32,
+            half=precision_info['half'],
             gpu_id=args.gpu_id,
             show_tile_progress=(args.log_level != 'debug' and not args.verbose),
             use_extra_arches=False if args.no_extra_arches else None,
@@ -934,7 +1005,7 @@ def main():
         m = upsampler._load_meta
         m_backend = m['backend']
         m_arch = m['arch']
-        precision = 'fp32' if args.fp32 else 'fp16'
+        precision = precision_info['engine_executed']
         logger.info(f'Loaded model - backend: {m_backend}, arch: {m_arch}, scale: {upsampler.scale}, '
                     f'precision: {precision}')
 
@@ -1103,7 +1174,19 @@ def main():
             'outscale': args.outscale,
             'tile': args.tile,
             'tile_pad': args.tile_pad,
-            'precision': 'fp32' if args.fp32 else 'fp16',
+            'precision': precision_info['engine_executed'],
+            'spm_precision': {
+                'requested':
+                precision_info['requested'],
+                'effective':
+                precision_info['spm']['effective'] if precision_info['spm'] else precision_info['engine_executed'],
+                'accumulation':
+                precision_info['spm']['accumulation'] if precision_info['spm'] else None,
+                'execution_path':
+                precision_info['spm']['execution_path'] if precision_info['spm'] else 'legacy',
+                'warnings':
+                precision_info['warnings'],
+            },
             'inputs_discovered': len(paths),
             'completed': n_ok,
             'skipped': n_skipped,
