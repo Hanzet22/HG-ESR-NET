@@ -437,7 +437,7 @@ def _run_video_jobs(upsampler, args, paths, records, timer, logger):
                        'the sequential engine for this run; records name the mode used.')
     vfi_engine = None
     if args.vfi is not None:
-        from realesrgan.video_vfi import LinearBlendVFI, RifeOnnxVFI
+        from realesrgan.video_vfi import FilmOnnxVFI, LinearBlendVFI, RifeOnnxVFI
 
         if args.vfi_engine == 'linear-blend':
             vfi_engine = LinearBlendVFI()
@@ -445,10 +445,17 @@ def _run_video_jobs(upsampler, args, paths, records, timer, logger):
                         'before inference (deterministic cross-fade baseline, no motion estimation)')
         else:
             if not args.vfi_model:
+                if args.vfi_engine == 'film':
+                    raise ValueError('--vfi_engine film requires --vfi_model PATH_OR_URL - the FILM '
+                                     'ONNX export (x0/x1/time NHWC signature); URLs download+cache '
+                                     'like --model_url. Weights are NOT shipped with this repo.')
                 raise ValueError('--vfi_engine rife requires --vfi_model PATH_OR_URL - the RIFE '
                                  'ONNX export (img0/img1/timestep signature); URLs download+cache '
                                  'like --model_url. Weights are NOT shipped with this repo.')
-            vfi_engine = RifeOnnxVFI(args.vfi_model, providers=None)
+            if args.vfi_engine == 'film':
+                vfi_engine = FilmOnnxVFI(args.vfi_model, providers=None)
+            else:
+                vfi_engine = RifeOnnxVFI(args.vfi_model, providers=None)
             logger.info(f'--vfi {args.vfi}: interpolating with {vfi_engine.name} '
                         f'({args.vfi_model} - neural synthesis, quality is the model\'s own)')
 
@@ -780,19 +787,22 @@ def main():
         '--vfi_engine',
         type=str,
         default='linear-blend',
-        choices=['linear-blend', 'rife'],
+        choices=['linear-blend', 'rife', 'film'],
         help=('VFI backend used with --vfi. linear-blend (default): the deterministic '
               'cross-fade baseline. rife: a neural RIFE ONNX export via --vfi_model '
-              '(img0/img1/timestep signature; quality is the model\'s own, measured '
-              'through the benchmark, not claimed here).'))
+              '(img0/img1/timestep signature). film: Google FILM (Frame Interpolation '
+              'for Large Motion) as a TF-style NHWC ONNX export via --vfi_model '
+              '(x0/x1/time signature). Both are neural synthesis - quality is the '
+              'model\'s own, measured through the benchmark, not claimed here.'))
     parser.add_argument(
         '--vfi_model',
         type=str,
         default=None,
         metavar='PATH_OR_URL',
-        help=('RIFE ONNX model for --vfi_engine rife. Accepts a local path or a URL '
-              '(downloaded+cached like --model_url; direct GitHub/HuggingFace release '
-              'links, Drive, MediaFire and other share links are auto-resolved).'))
+        help=('ONNX model for the neural --vfi_engine backends (rife, film). Accepts '
+              'a local path or a URL (downloaded+cached like --model_url; direct '
+              'GitHub/HuggingFace release links, Drive, MediaFire and other share '
+              'links are auto-resolved).'))
     parser.add_argument(
         '--resize_filter',
         type=str,
@@ -820,7 +830,10 @@ def main():
 
     if args.vfi is not None and args.vfi < 1:
         parser.error(f'--vfi must be >= 1 (1 = passthrough), got {args.vfi}.')
-    if args.vfi_engine == 'rife' and not args.vfi_model:
+    if args.vfi_engine in ('rife', 'film') and not args.vfi_model:
+        if args.vfi_engine == 'film':
+            parser.error('--vfi_engine film requires --vfi_model PATH_OR_URL (a FILM ONNX '
+                         'export with the x0/x1/time NHWC signature).')
         parser.error('--vfi_engine rife requires --vfi_model PATH_OR_URL (a RIFE ONNX export '
                      'with the img0/img1/timestep signature).')
 
