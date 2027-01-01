@@ -14,6 +14,8 @@ import json
 
 from .capability import discover
 from .formats import list_formats, registry_problems
+from .hardware import CATALOG as HARDWARE_CATALOG
+from .hardware import backend_honesty, paradigm_problems
 from .methods import CATALOG, catalog_problems, list_methods
 from .resolver import resolve
 from .validation import audit_and_validate
@@ -109,9 +111,19 @@ def main() -> None:
     parser = argparse.ArgumentParser(description='SPM capability report and checkpoint audit')
     parser.add_argument('model', nargs='?', default=None, help='optional checkpoint path (.pth) to audit')
     parser.add_argument('--methods', action='store_true', help='print the quantization method catalog as JSON')
+    parser.add_argument('--hardware', action='store_true', help='print the hardware paradigm registry as JSON')
     args = parser.parse_args()
     if args.methods:
         report = {'methods': {key: vars(method) for key, method in CATALOG.items()}, 'problems': catalog_problems()}
+    elif args.hardware:
+        report = {
+            'hardware': {
+                key: vars(paradigm)
+                for key, paradigm in HARDWARE_CATALOG.items()
+            },
+            'problems': paradigm_problems(),
+            'backend_honesty': backend_honesty()
+        }
     elif args.model:
         report = build_audit_report(args.model)
     else:
