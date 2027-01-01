@@ -42,6 +42,10 @@ def main():
     parser.add_argument('--num-block', type=int, default=1)
     parser.add_argument('--repeats', type=int, default=3, help='warm repetitions per config')
     parser.add_argument('--json-out', type=str, default=None, help='optional JSON output path')
+    parser.add_argument(
+        '--scaling',
+        action='store_true',
+        help='also measure worker-count scaling for the parallel AOT config (Phase 6)')
     args = parser.parse_args()
 
     torch.manual_seed(0)
@@ -142,6 +146,33 @@ def main():
     telemetry = _coop_async()
     _record('6_cooperative_async_compilation',
             time.perf_counter() - cold, _median_wall(_coop_async, args.repeats), telemetry)
+
+    if args.scaling:
+        scaling = {}
+        for workers in (1, 2, 3, 4):
+
+            def _parallel(workers=workers):
+                executor = CooperativeExecutor(
+                    model,
+                    registry,
+                    tempfile.mkdtemp(),
+                    graph_id=f'bench-scale-{workers}',
+                    arch_name='rrdbnet',
+                    tile=args.tile,
+                    max_workers=workers,
+                    mixed_jit=False)
+                executor.run(image)
+
+            _parallel()
+            scaling[str(workers)] = round(_median_wall(_parallel, args.repeats), 4)
+        base = scaling['1']
+        results['7_worker_scaling_parallel_aot'] = {
+            'warm_median_seconds_by_workers': scaling,
+            'speedup_vs_1_worker': {
+                k: round(base / v, 3)
+                for k, v in scaling.items()
+            },
+        }
 
     report = {
         'config': {

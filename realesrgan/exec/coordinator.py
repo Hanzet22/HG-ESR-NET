@@ -256,7 +256,8 @@ class CooperativeExecutor:
                  drift_tolerance=DEFAULT_DRIFT_TOLERANCE,
                  intra_op_threads=None,
                  mixed_jit=True,
-                 prewarm_jit=False):
+                 prewarm_jit=False,
+                 bounded_memory=False):
         self.model = model
         self.registry = registry
         self.cache_dir = cache_dir
@@ -269,6 +270,7 @@ class CooperativeExecutor:
         self.intra_op_threads = intra_op_threads
         self.mixed_jit = mixed_jit
         self.prewarm_jit = prewarm_jit
+        self.bounded_memory = bounded_memory
 
     def _crops(self, tensor):
         """Yield ``(top, left, crop)`` for every exact tile of the image."""
@@ -357,8 +359,13 @@ class CooperativeExecutor:
         probe = self._eager(crops[0][2])
         scale = max(1, probe.shape[-1] // max(1, crops[0][2].shape[-1]))
         stitch = torch.zeros((1, probe.shape[1], tensor.shape[-2] * scale, tensor.shape[-1] * scale), dtype=probe.dtype)
-        total_cost = sum(c.numel() * c.element_size() for _, _, c in crops) + 1
-        coordinator = build_coordinator(queue_capacity=max(len(crops), 1), budget_bytes=total_cost * 2)
+        if self.bounded_memory:
+            inflight_bound = self.max_workers + 2
+            max_tile_cost = max(c.numel() * c.element_size() + 1 for _, _, c in crops)
+            coordinator = build_coordinator(queue_capacity=inflight_bound, budget_bytes=max_tile_cost * inflight_bound)
+        else:
+            total_cost = sum(c.numel() * c.element_size() for _, _, c in crops) + 1
+            coordinator = build_coordinator(queue_capacity=max(len(crops), 1), budget_bytes=total_cost * 2)
         try:
             return self._run_with_coordinator(coordinator, tensor, crops, stitch, dtype_key, device_class)
         finally:
@@ -442,17 +449,28 @@ class CooperativeExecutor:
             jit_context = {'model': None, 'shape': None, 'event': threading.Event()}
             warm_thread = None
         task_ids = []
-        for index, (top, left, crop) in enumerate(crops):
-            task_id = coordinator.add_task(f'tile-{index}-y{top}-x{left}', [], crop.numel() * crop.element_size() + 1)
-            coordinator.submit(task_id)
-            task_ids.append((task_id, top, left, crop))
-        state = {'concurrent': 0, 'lock': threading.Lock()}
+        state = {
+            'concurrent': 0,
+            'inflight': 0,
+            'inflight_peak': 0,
+            'backpressure_hits': 0,
+            'all_submitted': False,
+            'lock': threading.Lock()
+        }
+        telemetry['inflight_peak'] = 0
+        telemetry['bounded_memory'] = self.bounded_memory
+        telemetry['backpressure_hits'] = 0
 
         def _worker():
             while True:
                 task_id = coordinator.dispatch()
                 if task_id is None:
-                    return
+                    with state['lock']:
+                        drained = state['all_submitted'] and state['inflight'] == 0
+                    if drained:
+                        return
+                    time.sleep(0.0005)
+                    continue
                 with state['lock']:
                     state['concurrent'] += 1
                     telemetry['max_concurrent'] = max(telemetry['max_concurrent'], state['concurrent'])
@@ -495,16 +513,37 @@ class CooperativeExecutor:
                 finally:
                     with state['lock']:
                         state['concurrent'] -= 1
+                        state['inflight'] -= 1
                     coordinator.complete(task_id)
+
+        def _feed():
+            """Submit tiles lazily so the bounded queue enforces backpressure (18.4.2)."""
+            for index, (top, left, crop) in enumerate(crops):
+                task_id = coordinator.add_task(f'tile-{index}-y{top}-x{left}', [],
+                                               crop.numel() * crop.element_size() + 1)
+                with state['lock']:
+                    task_ids.append((task_id, top, left, crop))
+                while coordinator.submit(task_id) != SUBMIT_OK:
+                    with state['lock']:
+                        state['backpressure_hits'] += 1
+                    time.sleep(0.001)
+                with state['lock']:
+                    state['inflight'] += 1
+                    state['inflight_peak'] = max(state['inflight_peak'], state['inflight'])
+            with state['lock']:
+                state['all_submitted'] = True
 
         workers = [
             threading.Thread(target=_worker, name=f'hg-tile-{index}', daemon=True)
-            for index in range(min(self.max_workers, len(task_ids)))
+            for index in range(min(self.max_workers, max(len(crops), 1)))
         ]
         for worker in workers:
             worker.start()
+        _feed()
         for worker in workers:
             worker.join()
+        telemetry['inflight_peak'] = state['inflight_peak']
+        telemetry['backpressure_hits'] = state['backpressure_hits']
         if warm_thread is not None:
             warm_thread.join(timeout=120.0)
         run_finished = time.perf_counter()

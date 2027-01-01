@@ -273,3 +273,68 @@ def test_jit_tile_failure_falls_back_with_explicit_evidence(model, tmp_path, mon
     with torch.no_grad():
         native = model(torch.rand(1, 3, 128, 128))
     assert native.shape == (1, 3, 512, 512)
+
+
+def test_bounded_memory_streaming_keeps_inflight_under_bound(model, tmp_path):
+    """Phase 6 gate: bounded memory - peak in-flight tiles never exceed the bound."""
+    registry = ArtifactRegistry(cache_dir=tmp_path)
+    executor = CooperativeExecutor(
+        model,
+        registry,
+        tmp_path,
+        graph_id='bounded',
+        arch_name='rrdbnet',
+        tile=100,
+        max_workers=2,
+        mixed_jit=False,
+        bounded_memory=True)
+    output, telemetry = executor.run(torch.rand(1, 3, 250, 260))
+    assert output.shape == (1, 3, 1000, 1040)
+    assert telemetry['tiles_completed'] == 9
+    assert telemetry['bounded_memory'] is True
+    assert telemetry['inflight_peak'] <= 6
+    assert telemetry['backpressure_hits'] >= 1
+    assert telemetry['max_concurrent'] <= 2
+    assert telemetry['error_kinds'] == []
+    assert telemetry['drift_max'] < 0.01
+
+
+def test_bounded_memory_streaming_with_jit_mixed(model, tmp_path):
+    registry = ArtifactRegistry(cache_dir=tmp_path)
+    executor = CooperativeExecutor(
+        model,
+        registry,
+        tmp_path,
+        graph_id='bounded-mixed',
+        arch_name='rrdbnet',
+        tile=100,
+        max_workers=2,
+        mixed_jit=True,
+        prewarm_jit=True,
+        bounded_memory=True)
+    output, telemetry = executor.run(torch.rand(1, 3, 250, 260))
+    assert output.shape == (1, 3, 1000, 1040)
+    assert telemetry['tiles_completed'] == 9
+    assert telemetry['inflight_peak'] <= 6
+    assert telemetry['backpressure_hits'] >= 1
+    assert telemetry['jit_tiles'] == 4
+    assert telemetry['aot_tiles'] == 5
+    assert telemetry['error_kinds'] == []
+
+
+def test_unbounded_mode_still_completes_all_tiles(model, tmp_path):
+    registry = ArtifactRegistry(cache_dir=tmp_path)
+    executor = CooperativeExecutor(
+        model,
+        registry,
+        tmp_path,
+        graph_id='unbounded',
+        arch_name='rrdbnet',
+        tile=128,
+        max_workers=2,
+        mixed_jit=False,
+        bounded_memory=False)
+    _, telemetry = executor.run(torch.rand(1, 3, 256, 256))
+    assert telemetry['tiles_completed'] == 4
+    assert telemetry['bounded_memory'] is False
+    assert telemetry['error_kinds'] == []

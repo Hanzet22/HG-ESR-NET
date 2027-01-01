@@ -11,6 +11,10 @@ Phase 5 (V1.4.5) mixed-path cooperative graph execution: JIT and AOT regions
 participate in one inference (a tile dispatches to JIT only when the artifact
 is ready and its shape signature matches, otherwise AOT), with per-tile
 parity, classified fallback evidence, and the 18.10 benchmark harness.
+Phase 6 (V1.4.6) parallel workload execution: a streaming bounded-memory
+scheduler (lazy submission through the coordinator's bounded queue and
+memory budget, backpressure counted in telemetry) and measured worker-count
+scaling in the benchmark harness.
 """
 from .analysis import build_graph_contract, infer_supported_paths
 from .artifacts import ArtifactKey, ArtifactRecord, ArtifactRegistry, sha256_of_file

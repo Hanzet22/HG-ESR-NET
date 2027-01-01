@@ -9,6 +9,27 @@ attribution specifics.
 
 ---
 
+## V1.4.6
+
+**Added** - Phase 6 parallel workload execution with bounded memory and measured scaling (ROADMAP 18.4.2, 18.11 gate 6):
+- `CooperativeExecutor` streaming scheduler: tiles are submitted lazily
+  through the coordinator's bounded queue and memory budget instead of all
+  up front. With `bounded_memory=True` the budget is
+  `max_tile_cost x (max_workers + 2)`, so committed in-flight tile memory
+  stays bounded regardless of image size; admission rejections are counted
+  in telemetry (`backpressure_hits`), never hidden, and workers drain
+  correctly when the queue is momentarily empty (no lost tiles, no
+  premature exit).
+- Bounded-memory telemetry: `inflight_peak`, `backpressure_hits`,
+  `bounded_memory` - the peak in-flight count and every backpressure event
+  are observable evidence for the 18.11 gate 6 "bounded memory" criterion.
+- `scripts/benchmark_exec.py --scaling`: worker-count scaling measurement
+  (1-4 workers) for the parallel AOT configuration with cold run excluded
+  and warm medians; measured 1.24x at 2 workers, 1.45x at 3, 1.49x at 4 on
+  the 5-core reference harness - documented in `docs/BENCHMARK-EXEC.md`
+  with an honest saturation reading (per-tile parity doubles compute and
+  the tiny model underutilizes the CPU; matches thread-scaling finding B5).
+
 ## V1.4.5
 
 **Added** - Phase 5 cooperative graph execution: JIT and AOT regions participate in one inference graph (ROADMAP 18.5, 18.10 gate 5):

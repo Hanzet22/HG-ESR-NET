@@ -48,3 +48,28 @@ python scripts/benchmark_exec.py --size 256 --tile 100 --repeats 3 --json-out be
 ```
 
 Interpret results only against the same hardware and workload.
+
+## Phase 6 additions: bounded memory + measured scaling (V1.4.6)
+
+Bounded-memory mode (`bounded_memory=True`) submits tiles lazily through the
+coordinator's bounded queue and memory budget: the budget is
+`max_tile_cost x (max_workers + 2)`, so committed in-flight tile memory can
+never exceed that bound regardless of image size, and the feeder records
+every admission rejection (`backpressure_hits`) instead of hiding it.
+
+Worker-count scaling, same harness, config 5 (parallel AOT, warm medians):
+
+| Workers | Warm median (s) | Speedup vs 1 worker |
+| --- | --- | --- |
+| 1 | 0.665 | 1.00x |
+| 2 | 0.535 | 1.24x |
+| 3 | 0.458 | 1.45x |
+| 4 | 0.448 | 1.49x |
+
+Honest reading: scaling saturates around 1.5x because each tile also pays a
+native-eager parity pass (double compute per tile) and the tiny model leaves
+the 5-core CPU mostly idle; this matches the earlier thread-scaling finding
+B5 (1 to 4 threads = 2.7x on the full-frame path). Measure before claiming
+more.
+
+Reproduce with `python scripts/benchmark_exec.py --scaling`.
