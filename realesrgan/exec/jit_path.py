@@ -114,13 +114,18 @@ def warm_jit_async(model,
                    registry,
                    dtype_key='fp32',
                    device_class='cpu',
-                   compiler_version=None):
+                   compiler_version=None,
+                   ready_event=None,
+                   holder=None):
     """Kick JIT warm-up in a background thread (18.5 async artifact preparation).
 
     Fills ``telemetry['jit_warmup']`` with ``started_at``, ``finished_at``,
-    ``decision``, and ``compile_seconds`` so the CooperativeExecutor can
-    prove overlap instead of claiming it. Returns the thread; the caller
-    keeps running AOT tiles while this compiles.
+    ``decision``, ``compile_seconds``, and the compiled callable itself so
+    the CooperativeExecutor can prove overlap instead of claiming it. When
+    ``ready_event`` is given it is set exactly once when warm-up finishes
+    (success or failure), and ``holder`` receives ``model``/``shape`` before
+    the event so waiters observe a consistent snapshot. Returns the thread;
+    the caller keeps running AOT tiles while this compiles.
     """
 
     def _warm():
@@ -128,7 +133,7 @@ def warm_jit_async(model,
         slot = telemetry['jit_warmup']
         slot['started_at'] = time.perf_counter()
         try:
-            _, record, decision, seconds = prepare_jit_region(
+            compiled, record, decision, seconds = prepare_jit_region(
                 model,
                 example_input,
                 graph_id,
@@ -141,6 +146,10 @@ def warm_jit_async(model,
             slot['decision'] = decision
             slot['record_registered'] = record is not None
             slot['compile_seconds'] = seconds
+            slot['compiled'] = compiled
+            if holder is not None and compiled is not None:
+                holder['model'] = compiled
+                holder['shape'] = tuple(example_input.shape)
         except Exception as error:
             slot['decision'] = ExecutionDecision(
                 region_id=graph_id,
@@ -150,6 +159,8 @@ def warm_jit_async(model,
             )
             slot['record_registered'] = False
         slot['finished_at'] = time.perf_counter()
+        if ready_event is not None:
+            ready_event.set()
 
     thread = threading.Thread(target=_warm, name='hg-jit-warmup', daemon=True)
     thread.start()

@@ -9,6 +9,27 @@ attribution specifics.
 
 ---
 
+## V1.4.5
+
+**Added** - Phase 5 cooperative graph execution: JIT and AOT regions participate in one inference graph (ROADMAP 18.5, 18.10 gate 5):
+- `CooperativeExecutor` mixed-path dispatch: a tile runs on the JIT path only
+  when the compiled artifact is ready AND the tile's exact shape matches the
+  artifact's shape signature (a mismatched shape would trigger a silent
+  torch.compile recompile - finding B3 - so it goes to AOT instead and the
+  reason is recorded). Prewarm mode makes the mix deterministic; async
+  warm-up still gates mid-run dispatch through a ready event.
+- Per-tile path telemetry (`tile_paths`, `jit_tiles`, `aot_tiles`,
+  `mixed_path_used`) plus per-tile parity against the native eager crop on
+  every path; a JIT tile beyond drift tolerance is ARTIFACT_MISMATCH and a
+  raised JIT error is COMPILATION_FAILURE - both fall back with the decision
+  recorded as explicit fallback evidence (18.11 gate 5 acceptance).
+- `scripts/benchmark_exec.py`: the 18.10 benchmark harness for
+  configurations 1-6 (native baseline, JIT-only, AOT-only, cooperative
+  mixed, cooperative parallel, cooperative async compilation) with
+  cold/warm separation and per-run drift; measured results documented in
+  `docs/BENCHMARK-EXEC.md` with no speedup claims - the tiny reference
+  workload measures correctness of the mixed-path machinery, not wins.
+
 ## V1.4.4
 
 **Added** - Phase 4: the Rust coordination core, the JIT path, and cooperative execution where AOT and JIT are active in the same wall-clock window (ROADMAP 18.4, 18.5, 18.7, 18.11 gate 4):

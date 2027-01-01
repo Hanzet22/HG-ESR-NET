@@ -82,3 +82,19 @@ def test_async_warmup_overlaps_caller_work(model, tmp_path):
     assert slot['started_at'] <= slot['finished_at']
     assert slot['decision'].path == ExecutionPath.JIT
     assert slot['record_registered'] is True
+
+
+def test_async_warmup_signals_ready_event_and_holder(model, tmp_path):
+    import threading
+
+    registry = ArtifactRegistry(cache_dir=tmp_path)
+    telemetry = {}
+    holder = {}
+    ready = threading.Event()
+    thread = warm_jit_async(
+        model, torch.rand(1, 3, 64, 64), telemetry, 'tiny_rrdb', 'rrdbnet', registry, ready_event=ready, holder=holder)
+    assert thread.join(timeout=120.0) is None
+    assert ready.is_set()
+    assert holder['model'] is not None
+    assert holder['shape'] == (1, 3, 64, 64)
+    assert telemetry['jit_warmup']['compiled'] is not None

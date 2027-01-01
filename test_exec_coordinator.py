@@ -5,7 +5,7 @@ import torch
 
 from realesrgan.archs2.rrdbnet_arch import RRDBNet
 from realesrgan.exec.artifacts import ArtifactRegistry
-from realesrgan.exec.contracts import ExecutionPath
+from realesrgan.exec.contracts import ExecutionDecision, ExecutionPath
 from realesrgan.exec.coordinator import (COORDINATOR_LIB_ENV, SUBMIT_OK, SUBMIT_OVER_BUDGET, SUBMIT_QUEUE_FULL,
                                          SUBMIT_UNKNOWN, CooperativeExecutor, PythonTaskQueue, RustBridge,
                                          build_coordinator)
@@ -177,3 +177,99 @@ def test_cooperative_run_falls_back_to_eager_when_aot_fails(model, tmp_path, mon
     assert telemetry['tiles_completed'] == 1
     assert telemetry['decisions'][0].path == ExecutionPath.FALLBACK
     assert 'backend_failure' in telemetry['decisions'][0].reason
+
+
+def test_mixed_path_dispatches_jit_and_aot_in_one_run(model, tmp_path):
+    """Phase 5 gate: JIT and AOT regions participate in one inference graph."""
+    registry = ArtifactRegistry(cache_dir=tmp_path)
+    executor = CooperativeExecutor(
+        model,
+        registry,
+        tmp_path,
+        graph_id='mixed',
+        arch_name='rrdbnet',
+        tile=100,
+        max_workers=2,
+        mixed_jit=True,
+        prewarm_jit=True)
+    image = torch.rand(1, 3, 250, 260)
+    output, telemetry = executor.run(image)
+    assert output.shape == (1, 3, 1000, 1040)
+    assert telemetry['tiles_completed'] == 9
+    assert telemetry['jit_tiles'] == 4
+    assert telemetry['aot_tiles'] == 5
+    assert telemetry['mixed_path_used'] is True
+    assert sorted(set(telemetry['tile_paths'])) == ['aot', 'jit']
+    assert telemetry['error_kinds'] == []
+    assert telemetry['drift_max'] < 0.01
+    jit_reasons = [decision.reason for decision in telemetry['decisions'] if decision.path == ExecutionPath.JIT]
+    assert any('shape signature matched' in reason for reason in jit_reasons)
+
+
+def test_async_jit_warmup_tiles_stay_valid_without_prewarm(model, tmp_path):
+    registry = ArtifactRegistry(cache_dir=tmp_path)
+    executor = CooperativeExecutor(
+        model,
+        registry,
+        tmp_path,
+        graph_id='async',
+        arch_name='rrdbnet',
+        tile=128,
+        max_workers=2,
+        mixed_jit=True,
+        prewarm_jit=False)
+    output, telemetry = executor.run(torch.rand(1, 3, 256, 256))
+    assert output.shape == (1, 3, 1024, 1024)
+    assert telemetry['tiles_completed'] == 4
+    assert set(telemetry['tile_paths']) <= {'aot', 'jit'}
+    assert telemetry['error_kinds'] == []
+    assert telemetry['jit_warmup']['decision'].path in (ExecutionPath.JIT, ExecutionPath.FALLBACK)
+
+
+def test_mixed_jit_disabled_keeps_all_tiles_on_aot(model, tmp_path):
+    registry = ArtifactRegistry(cache_dir=tmp_path)
+    executor = CooperativeExecutor(
+        model, registry, tmp_path, graph_id='aotonly', arch_name='rrdbnet', tile=128, max_workers=2, mixed_jit=False)
+    _, telemetry = executor.run(torch.rand(1, 3, 256, 256))
+    assert telemetry['tile_paths'] == ['aot', 'aot', 'aot', 'aot']
+    assert telemetry['mixed_path_used'] is False
+    assert 'jit_warmup' not in telemetry
+
+
+def test_jit_tile_failure_falls_back_with_explicit_evidence(model, tmp_path, monkeypatch):
+    """Phase 5 gate: explicit fallback evidence when the JIT region fails."""
+    import realesrgan.exec.coordinator as module
+
+    class ExplodingCompiled:
+
+        def __call__(self, x):
+            raise RuntimeError('compiled region exploded')
+
+    def broken_prepare_jit(*args, **kwargs):
+        return ExplodingCompiled(), None, ExecutionDecision(
+            region_id='x', path=ExecutionPath.FALLBACK, reason='forced failure'), 0.0
+
+    monkeypatch.setattr(module, 'prepare_jit_region', broken_prepare_jit)
+    registry = ArtifactRegistry(cache_dir=tmp_path)
+    executor = CooperativeExecutor(
+        model,
+        registry,
+        tmp_path,
+        graph_id='jitfail',
+        arch_name='rrdbnet',
+        tile=128,
+        max_workers=2,
+        mixed_jit=True,
+        prewarm_jit=True)
+    output, telemetry = executor.run(torch.rand(1, 3, 128, 128))
+    assert output.shape == (1, 3, 512, 512)
+    assert telemetry['tiles_completed'] == 1
+    assert telemetry['tile_paths'] == ['eager']
+    assert 'compilation_failure' in telemetry['error_kinds']
+    fallback_reasons = [
+        decision.reason for decision in telemetry['decisions'] if decision.path == ExecutionPath.FALLBACK
+    ]
+    assert any('JIT tile raised' in reason for reason in fallback_reasons)
+    with torch.no_grad():
+        native = model(torch.rand(1, 3, 128, 128))
+    assert native.shape == (1, 3, 512, 512)

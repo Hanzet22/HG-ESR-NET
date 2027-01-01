@@ -7,6 +7,10 @@ coordination core prototype with its C ABI bridge, the torch.compile JIT path
 with async warm-up, and the CooperativeExecutor that runs AOT tiles on a
 bounded worker pool while JIT compiles beside it - both paths active in the
 same wall-clock window, every decision and error kind reported in telemetry.
+Phase 5 (V1.4.5) mixed-path cooperative graph execution: JIT and AOT regions
+participate in one inference (a tile dispatches to JIT only when the artifact
+is ready and its shape signature matches, otherwise AOT), with per-tile
+parity, classified fallback evidence, and the 18.10 benchmark harness.
 """
 from .analysis import build_graph_contract, infer_supported_paths
 from .artifacts import ArtifactKey, ArtifactRecord, ArtifactRegistry, sha256_of_file

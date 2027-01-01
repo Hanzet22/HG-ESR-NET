@@ -24,8 +24,8 @@ from pathlib import Path
 from queue import Full, Queue
 
 from .contracts import ExecutionDecision, ExecutionErrorKind, ExecutionPath
-from .jit_path import warm_jit_async
-from .onnx_path import DEFAULT_DRIFT_TOLERANCE, execute_aot_region, prepare_aot_region
+from .jit_path import prepare_jit_region, warm_jit_async
+from .onnx_path import DEFAULT_DRIFT_TOLERANCE, execute_aot_region, max_abs_drift, prepare_aot_region
 
 COORDINATOR_LIB_ENV = 'HG_COORDINATOR_LIB'
 DEFAULT_COORDINATOR_LIB = (
@@ -229,16 +229,19 @@ def _tile_bounds(size, tile):
 
 
 class CooperativeExecutor:
-    """Runs AOT tiles on a bounded worker pool while JIT warms up beside it.
+    """Runs one inference through mixed JIT/AOT regions on a bounded pool (18.4, 18.5).
 
-    Per the measured analysis: tiles are independent (18.4.2), so they are
-    dispatched through the coordinator to a bounded pool (backpressure via the
-    coordinator's queue and budget); the torch.compile JIT warm-up (B3 cold
-    cost) is kicked asynchronously at the first tile so both compilation paths
-    are active in the same wall-clock window. Parity is checked per tile
-    against the native eager path on the identical crop, and any drift or
-    backend failure is classified and recorded - the affected tile falls back
-    to eager with its error kind kept in telemetry, never swallowed.
+    Phase 5 cooperative graph execution at tile granularity: tiles are
+    independent work units (18.4.2) dispatched through the coordinator to a
+    bounded pool; the torch.compile JIT path participates in the same
+    inference alongside the AOT path. A tile is dispatched to JIT only when
+    the warm-up finished AND the tile's exact shape matches the compiled
+    artifact's shape signature (static specialization, B3 - a mismatched
+    shape would trigger a silent recompile, so it goes to AOT instead, and
+    the reason is recorded). Parity is checked per tile against the native
+    eager path on the identical crop regardless of path; any drift or backend
+    failure is classified and the tile falls back with explicit evidence in
+    telemetry - never swallowed, never silently substituted.
     """
 
     def __init__(self,
@@ -251,7 +254,9 @@ class CooperativeExecutor:
                  max_workers=2,
                  parity=True,
                  drift_tolerance=DEFAULT_DRIFT_TOLERANCE,
-                 intra_op_threads=None):
+                 intra_op_threads=None,
+                 mixed_jit=True,
+                 prewarm_jit=False):
         self.model = model
         self.registry = registry
         self.cache_dir = cache_dir
@@ -262,6 +267,8 @@ class CooperativeExecutor:
         self.parity = parity
         self.drift_tolerance = drift_tolerance
         self.intra_op_threads = intra_op_threads
+        self.mixed_jit = mixed_jit
+        self.prewarm_jit = prewarm_jit
 
     def _crops(self, tensor):
         """Yield ``(top, left, crop)`` for every exact tile of the image."""
@@ -289,14 +296,60 @@ class CooperativeExecutor:
                 output = native
         return output, error_kind, drift, time.perf_counter() - started
 
+    def _run_jit_tile(self, jit_model, crop):
+        """Execute one tile through the compiled JIT region with parity (18.5).
+
+        Returns ``(output, error_kind, drift, latency, decision)``. The JIT
+        artifact is keyed to one exact shape; the caller must not call this
+        with a mismatched shape (that would trigger a silent recompile, B3).
+        A drift beyond tolerance is ARTIFACT_MISMATCH and a raised exception
+        is COMPILATION_FAILURE - both fall back to the native output with the
+        decision recorded as explicit fallback evidence.
+        """
+        started = time.perf_counter()
+        native = self._eager(crop) if self.parity else None
+        error_kind = None
+        drift = None
+        output = native
+        try:
+            with torch.no_grad():
+                output = jit_model(crop)
+            if self.parity:
+                drift = max_abs_drift(native, output)
+                if drift > self.drift_tolerance:
+                    error_kind = ExecutionErrorKind.ARTIFACT_MISMATCH
+                    output = native
+        except Exception as error:
+            error_kind = ExecutionErrorKind.COMPILATION_FAILURE
+            output = native
+            decision = ExecutionDecision(
+                region_id=self.graph_id,
+                path=ExecutionPath.FALLBACK,
+                reason=f'{error_kind.value}: JIT tile raised: {error}')
+            return output, error_kind, drift, time.perf_counter() - started, decision
+        if error_kind is not None:
+            decision = ExecutionDecision(
+                region_id=self.graph_id,
+                path=ExecutionPath.FALLBACK,
+                reason=(f'{error_kind.value}: JIT tile drift {drift:.6f} exceeds '
+                        f'tolerance {self.drift_tolerance}, fell back to native'))
+        else:
+            decision = ExecutionDecision(
+                region_id=self.graph_id,
+                path=ExecutionPath.JIT,
+                reason='jit artifact ready and shape signature matched')
+        return output, error_kind, drift, time.perf_counter() - started, decision
+
     def run(self, tensor, dtype_key='fp32', device_class='cpu'):
         """Execute the whole image cooperatively; returns ``(output, telemetry)``.
 
-        The output is stitched from per-tile results (AOT where valid, eager
-        where a classified error forced fallback). Telemetry reports the
-        coordinator backend, every execution decision, per-tile latencies,
-        the observed max concurrency, error kinds, maximum drift, and whether
-        the JIT warm-up provably overlapped the AOT tile execution.
+        The output is stitched from per-tile results; each tile runs on the
+        JIT path (when the artifact is ready and its shape signature matches),
+        the AOT path, or the native eager path after a classified fallback.
+        Telemetry reports the coordinator backend, every execution decision,
+        the per-tile path, per-tile latencies, the observed max concurrency,
+        error kinds, maximum drift, and whether the JIT warm-up provably
+        overlapped the AOT tile execution.
         """
         if tensor.dim() == 3:
             tensor = tensor.unsqueeze(0)
@@ -310,6 +363,43 @@ class CooperativeExecutor:
             return self._run_with_coordinator(coordinator, tensor, crops, stitch, dtype_key, device_class)
         finally:
             coordinator.free()
+
+    def _prepare_jit_context(self, first_crop, telemetry, dtype_key, device_class):
+        """Make the JIT artifact available for mixed dispatch (18.5).
+
+        Prewarm compiles synchronously before any tile runs; otherwise the
+        warm-up runs in a background thread and its ready event gates JIT
+        dispatch mid-run. Returns ``(jit_context, warm_thread)`` where the
+        context holds the compiled callable and its exact shape signature.
+        """
+        jit_context = {'model': None, 'shape': None, 'event': threading.Event()}
+        if self.prewarm_jit:
+            compiled, _, decision, _ = prepare_jit_region(
+                self.model,
+                first_crop,
+                self.graph_id,
+                self.arch_name,
+                self.registry,
+                dtype_key=dtype_key,
+                device_class=device_class)
+            telemetry['decisions'].append(decision)
+            if compiled is not None:
+                jit_context['model'] = compiled
+                jit_context['shape'] = tuple(first_crop.shape)
+            jit_context['event'].set()
+            return jit_context, None
+        warm_thread = warm_jit_async(
+            self.model,
+            first_crop,
+            telemetry,
+            self.graph_id,
+            self.arch_name,
+            self.registry,
+            dtype_key=dtype_key,
+            device_class=device_class,
+            ready_event=jit_context['event'],
+            holder=jit_context)
+        return jit_context, warm_thread
 
     def _run_with_coordinator(self, coordinator, tensor, crops, stitch, dtype_key, device_class):
         telemetry = {
@@ -343,15 +433,14 @@ class CooperativeExecutor:
                 path=ExecutionPath.FALLBACK,
                 reason=f'{ExecutionErrorKind.BACKEND_FAILURE.value}: AOT preparation raised: {error}')
         telemetry['decisions'].append(decision)
-        warm_thread = warm_jit_async(
-            self.model,
-            first_crop,
-            telemetry,
-            self.graph_id,
-            self.arch_name,
-            self.registry,
-            dtype_key=dtype_key,
-            device_class=device_class)
+        telemetry['tile_paths'] = []
+        telemetry['jit_tiles'] = 0
+        telemetry['aot_tiles'] = 0
+        if self.mixed_jit:
+            jit_context, warm_thread = self._prepare_jit_context(first_crop, telemetry, dtype_key, device_class)
+        else:
+            jit_context = {'model': None, 'shape': None, 'event': threading.Event()}
+            warm_thread = None
         task_ids = []
         for index, (top, left, crop) in enumerate(crops):
             task_id = coordinator.add_task(f'tile-{index}-y{top}-x{left}', [], crop.numel() * crop.element_size() + 1)
@@ -370,10 +459,27 @@ class CooperativeExecutor:
                 try:
                     match = next(item for item in task_ids if item[0] == task_id)
                     _, top, left, crop = match
-                    output, error_kind, drift, latency = self._run_tile(session, crop)
+                    use_jit = (
+                        jit_context['model'] is not None and jit_context['event'].is_set()
+                        and tuple(crop.shape) == jit_context['shape'])
+                    if use_jit:
+                        output, error_kind, drift, latency, tile_decision = self._run_jit_tile(
+                            jit_context['model'], crop)
+                        tile_path = 'jit' if error_kind is None else 'eager'
+                    else:
+                        output, error_kind, drift, latency = self._run_tile(session, crop)
+                        tile_decision = None
+                        tile_path = 'aot' if session is not None else 'eager'
                     with state['lock']:
                         telemetry['tile_latencies'].append(latency)
                         telemetry['tiles_completed'] += 1
+                        telemetry['tile_paths'].append(tile_path)
+                        if tile_path == 'jit':
+                            telemetry['jit_tiles'] += 1
+                        elif tile_path == 'aot':
+                            telemetry['aot_tiles'] += 1
+                        if tile_decision is not None:
+                            telemetry['decisions'].append(tile_decision)
                         if drift is not None:
                             telemetry['drift_max'] = max(telemetry['drift_max'], drift)
                         if error_kind is not None:
@@ -399,7 +505,8 @@ class CooperativeExecutor:
             worker.start()
         for worker in workers:
             worker.join()
-        warm_thread.join(timeout=120.0)
+        if warm_thread is not None:
+            warm_thread.join(timeout=120.0)
         run_finished = time.perf_counter()
         slot = telemetry.get('jit_warmup', {})
         warm_started = slot.get('started_at')
@@ -407,5 +514,6 @@ class CooperativeExecutor:
         if warm_started is not None and warm_finished is not None:
             telemetry['jit_overlap'] = (warm_started <= run_finished and warm_finished >= run_started)
             telemetry['jit_ready_during_run'] = warm_finished <= run_finished
+        telemetry['mixed_path_used'] = telemetry['jit_tiles'] > 0 and telemetry['aot_tiles'] > 0
         telemetry['wall_seconds'] = run_finished - run_started
         return stitch, telemetry
