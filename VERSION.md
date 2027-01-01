@@ -32,6 +32,8 @@ attribution specifics.
 
 
 
+## V1.3.32
+
 **Added** - the SPM quantization method catalog (ROADMAP 5):
 - `realesrgan/spm/methods.py`: 16 methods with targets, granularity,
   calibration/training requirements, and runtime overhead - PTQ (static/
