@@ -11,6 +11,7 @@ from __future__ import annotations
 from .capability import DTYPES_PROBED, DeviceCapability, StackCapability, discover
 from .formats import REGISTRY, FormatSpec, get_format, list_formats, registry_problems
 from .resolver import ACCUMULATION_DEFAULTS, FALLBACK_CHAINS, Resolution, resolve
+from .validation import TORCH_DTYPE_TO_KEY, audit_and_validate, audit_checkpoint, validate_conversion
 
 __all__ = [
     'ACCUMULATION_DEFAULTS',
@@ -21,9 +22,13 @@ __all__ = [
     'REGISTRY',
     'Resolution',
     'StackCapability',
+    'TORCH_DTYPE_TO_KEY',
+    'audit_and_validate',
+    'audit_checkpoint',
     'discover',
     'get_format',
     'list_formats',
     'registry_problems',
     'resolve',
+    'validate_conversion',
 ]
