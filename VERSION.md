@@ -9,6 +9,35 @@ attribution specifics.
 
 ---
 
+## V1.4.2
+
+**Added** - Phase 2 graph analysis and region partitioning (ROADMAP 18.11 gate 2):
+- `realesrgan/exec/analysis.py`: turns a live PyTorch module into a validated
+  `GraphContract`. The module is symbolically traced (torch.fx), real tensor
+  shapes are propagated (ShapeProp), and top-level structure is grouped into
+  block-level regions (finding B6 - contiguous leaf modules merge; residual
+  blocks stay whole). Functional ops (cat, interpolate, residual add) are
+  attributed to the region that consumes their result, resolved to a fixpoint,
+  so skip connections become real DAG edges with per-edge tensor specs instead
+  of a fake linear chain. Spatial dims are recorded as dynamic per finding B4;
+  dtype keys come from the SPM format registry; region supported paths are
+  inferred only from an explicit operator allowlist (B2/B3) - containers are
+  structure, not operators, and unknown ops stay native-only. Untraceable
+  models raise a clear error instead of producing a guessed partition. The
+  analysis executes the model exactly once, under no_grad, for inspection -
+  it is not an inference API (honesty gate test).
+- `realesrgan/exec/contracts.py`: `DependencyEdge` now carries the tensor
+  `spec` it passes, and graph IO validation is per-edge - multi-input regions
+  (residual concats, skip links) no longer trip the cross-product false
+  positives; spec-less edges keep the single-input/single-output check.
+- `test_exec_analysis.py`: 10 reference tests on a real tiny RRDBNet -
+  block-level regions (stem/body/coda), skip-connection DAG edges, dynamic
+  spatial dims, SPM registry dtype keys, AOT eligibility for allowlisted
+  regions, native-only for unknown ops, determinism, untraceable-model error,
+  and the inspection-only honesty gate.
+
+---
+
 ## V1.4.1
 
 **Added** - the Phase 1 execution contract for cooperative JIT/AOT execution (ROADMAP 18.11 gate 1):

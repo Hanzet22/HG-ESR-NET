@@ -153,11 +153,17 @@ class ExecutionDecision:
 
 @dataclass(frozen=True)
 class DependencyEdge:
-    """A producer-consumer edge in the region DAG (18.4.3)."""
+    """A producer-consumer edge in the region DAG (18.4.3).
+
+    `spec`, when known, is the contract of the exact tensor this edge passes
+    - the per-edge check that makes multi-input regions (residual concats,
+    skip connections) expressible without false incompatibilities.
+    """
 
     producer: str
     consumer: str
     tensor_name: str = ''
+    spec: TensorSpec | None = None
 
     def problems(self):
         """Return contract problems; empty means the edge is well formed."""
@@ -166,6 +172,8 @@ class DependencyEdge:
             issues.append('edges must name both producer and consumer')
         elif self.producer == self.consumer:
             issues.append(f'self-loop on region {self.producer!r} is not a valid dependency')
+        if self.spec is not None:
+            issues.extend(f'edge {self.producer!r}->{self.consumer!r}: {issue}' for issue in self.spec.problems())
         return issues
 
 
@@ -208,23 +216,40 @@ class GraphContract:
         return issues
 
     def _io_problems(self, region_map):
-        """Producer outputs must be compatible with consumer inputs (18.4.3)."""
+        """Per-edge tensor compatibility (18.4.3).
+
+        Edges carrying a `spec` are checked against that exact tensor; edges
+        without one fall back to the single-input/single-output pairwise
+        check, because with multiple boundary tensors a blind cross-product
+        would raise false incompatibilities (residual concats, skip links).
+        """
         issues = []
         for edge in self.edges:
             producer = region_map.get(edge.producer)
             consumer = region_map.get(edge.consumer)
             if producer is None or consumer is None:
                 continue
-            if not producer.outputs:
-                issues.append(f'producer {edge.producer!r} declares no outputs but has consumers')
-            if not consumer.inputs:
-                issues.append(f'consumer {edge.consumer!r} declares no inputs but has producers')
-            for produced in producer.outputs:
-                for consumed in consumer.inputs:
-                    if not produced.is_compatible_with(consumed):
-                        issues.append(f'edge {edge.producer!r}->{edge.consumer!r}: producer output '
-                                      f'{produced.dtype_key}{produced.dims} is incompatible with '
-                                      f'consumer input {consumed.dtype_key}{consumed.dims}')
+            label = f'edge {edge.producer!r}->{edge.consumer!r}'
+            if edge.spec is not None:
+                if producer.outputs and not any(
+                        produced.is_compatible_with(edge.spec) or edge.spec.is_compatible_with(produced)
+                        for produced in producer.outputs):
+                    issues.append(f'{label} ({edge.tensor_name}): spec {edge.spec.dtype_key}'
+                                  f'{edge.spec.dims} is incompatible with every declared '
+                                  f'output of {edge.producer!r}')
+                if consumer.inputs and not any(
+                        edge.spec.is_compatible_with(consumed) or consumed.is_compatible_with(edge.spec)
+                        for consumed in consumer.inputs):
+                    issues.append(f'{label} ({edge.tensor_name}): spec {edge.spec.dtype_key}'
+                                  f'{edge.spec.dims} is incompatible with every declared '
+                                  f'input of {edge.consumer!r}')
+                continue
+            if (len(producer.outputs) == 1 and len(consumer.inputs) == 1
+                    and not producer.outputs[0].is_compatible_with(consumer.inputs[0])):
+                issues.append(f'{label}: producer output {producer.outputs[0].dtype_key}'
+                              f'{producer.outputs[0].dims} is incompatible with '
+                              f'consumer input {consumer.inputs[0].dtype_key}'
+                              f'{consumer.inputs[0].dims}')
         return issues
 
     def _cycle_problems(self, region_map):
