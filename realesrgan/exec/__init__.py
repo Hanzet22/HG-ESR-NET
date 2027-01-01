@@ -14,7 +14,10 @@ parity, classified fallback evidence, and the 18.10 benchmark harness.
 Phase 6 (V1.4.6) parallel workload execution: a streaming bounded-memory
 scheduler (lazy submission through the coordinator's bounded queue and
 memory budget, backpressure counted in telemetry) and measured worker-count
-scaling in the benchmark harness.
+scaling in the benchmark harness. Phase 7 (V1.4.7) real-time adaptation: a
+deterministic adaptive policy that chooses the execution path from shape,
+cache warmth, resource pressure, and recent error kinds, with safe recorded
+fallback to the native path under pressure.
 """
 from .analysis import build_graph_contract, infer_supported_paths
 from .artifacts import ArtifactKey, ArtifactRecord, ArtifactRegistry, sha256_of_file
@@ -22,11 +25,13 @@ from .contracts import (POLICY_VERSION, DependencyEdge, ExecutionDecision, Execu
                         GraphContract, RegionSpec, ShapeDynamism, TensorSpec)
 from .coordinator import CooperativeExecutor, PythonTaskQueue, RustBridge, build_coordinator
 from .jit_path import JIT_COMPILER_NAME, prepare_jit_region, warm_jit_async
+from .policy import AdaptiveExecutionPolicy, PressureMonitor, RuntimeState
 
 __all__ = [
     'POLICY_VERSION',
     'ArtifactKey',
     'ArtifactRecord',
+    'AdaptiveExecutionPolicy',
     'ArtifactRegistry',
     'CooperativeExecutor',
     'DependencyEdge',
@@ -35,8 +40,10 @@ __all__ = [
     'ExecutionPath',
     'GraphContract',
     'JIT_COMPILER_NAME',
+    'PressureMonitor',
     'PythonTaskQueue',
     'RegionSpec',
+    'RuntimeState',
     'RustBridge',
     'ShapeDynamism',
     'TensorSpec',

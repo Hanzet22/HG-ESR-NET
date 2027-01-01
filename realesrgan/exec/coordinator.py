@@ -26,6 +26,7 @@ from queue import Full, Queue
 from .contracts import ExecutionDecision, ExecutionErrorKind, ExecutionPath
 from .jit_path import prepare_jit_region, warm_jit_async
 from .onnx_path import DEFAULT_DRIFT_TOLERANCE, execute_aot_region, max_abs_drift, prepare_aot_region
+from .policy import PressureMonitor, RuntimeState
 
 COORDINATOR_LIB_ENV = 'HG_COORDINATOR_LIB'
 DEFAULT_COORDINATOR_LIB = (
@@ -257,7 +258,9 @@ class CooperativeExecutor:
                  intra_op_threads=None,
                  mixed_jit=True,
                  prewarm_jit=False,
-                 bounded_memory=False):
+                 bounded_memory=False,
+                 policy=None,
+                 monitor=None):
         self.model = model
         self.registry = registry
         self.cache_dir = cache_dir
@@ -271,6 +274,11 @@ class CooperativeExecutor:
         self.mixed_jit = mixed_jit
         self.prewarm_jit = prewarm_jit
         self.bounded_memory = bounded_memory
+        self.policy = policy
+        self.monitor = monitor or PressureMonitor()
+        self._aot_session = None
+        self._aot_key = None
+        self._jit_models = {}
 
     def _crops(self, tensor):
         """Yield ``(top, left, crop)`` for every exact tile of the image."""
@@ -356,6 +364,20 @@ class CooperativeExecutor:
         if tensor.dim() == 3:
             tensor = tensor.unsqueeze(0)
         crops = list(self._crops(tensor))
+        if self.policy is not None:
+            state = RuntimeState(
+                shape_signature=f'{tensor.shape[-2]}x{tensor.shape[-1]}',
+                aot_warm=self._aot_session is not None,
+                jit_warm=bool(self._jit_models),
+                backpressure_ratio=self.monitor.backpressure_ratio,
+                recent_error_kinds=self.monitor.recent_error_kinds)
+            policy_decision = self.policy.decide(state)
+            if policy_decision.path == ExecutionPath.NATIVE:
+                probe = self._eager(crops[0][2])
+                scale = max(1, probe.shape[-1] // max(1, crops[0][2].shape[-1]))
+                stitch = torch.zeros((1, probe.shape[1], tensor.shape[-2] * scale, tensor.shape[-1] * scale),
+                                     dtype=probe.dtype)
+                return self._run_native_fallback(tensor, crops, stitch, policy_decision)
         probe = self._eager(crops[0][2])
         scale = max(1, probe.shape[-1] // max(1, crops[0][2].shape[-1]))
         stitch = torch.zeros((1, probe.shape[1], tensor.shape[-2] * scale, tensor.shape[-1] * scale), dtype=probe.dtype)
@@ -367,9 +389,51 @@ class CooperativeExecutor:
             total_cost = sum(c.numel() * c.element_size() for _, _, c in crops) + 1
             coordinator = build_coordinator(queue_capacity=max(len(crops), 1), budget_bytes=total_cost * 2)
         try:
-            return self._run_with_coordinator(coordinator, tensor, crops, stitch, dtype_key, device_class)
+            output, telemetry = self._run_with_coordinator(coordinator, tensor, crops, stitch, dtype_key, device_class)
         finally:
             coordinator.free()
+        if self.policy is not None:
+            self.monitor.observe(telemetry)
+        return output, telemetry
+
+    def _run_native_fallback(self, tensor, crops, stitch, policy_decision):
+        """Safe fallback: every tile on the native eager path, decision recorded (18.7)."""
+        started = time.perf_counter()
+        telemetry = {
+            'coordinator_backend': 'none-native-fallback',
+            'decisions': [policy_decision],
+            'tile_latencies': [],
+            'max_concurrent': 1,
+            'error_kinds': [],
+            'drift_max': 0.0,
+            'tiles_completed': 0,
+            'jit_overlap': False,
+            'jit_ready_during_run': False,
+            'tile_paths': [],
+            'jit_tiles': 0,
+            'aot_tiles': 0,
+            'mixed_path_used': False,
+            'bounded_memory': self.bounded_memory,
+            'inflight_peak': 0,
+            'backpressure_hits': 0,
+            'policy_fallback': True,
+        }
+        for top, left, crop in crops:
+            tile_started = time.perf_counter()
+            output = self._eager(crop)
+            if output.dim() == 3:
+                output = output.unsqueeze(0)
+            tile_scale = max(1, output.shape[-1] // max(1, crop.shape[-1]))
+            out_height = min(output.shape[-2], stitch.shape[-2] - top * tile_scale)
+            out_width = min(output.shape[-1], stitch.shape[-1] - left * tile_scale)
+            stitch[..., top * tile_scale:top * tile_scale + out_height,
+                   left * tile_scale:left * tile_scale + out_width] = (
+                       output[..., :out_height, :out_width])
+            telemetry['tile_latencies'].append(time.perf_counter() - tile_started)
+            telemetry['tiles_completed'] += 1
+            telemetry['tile_paths'].append('eager')
+        telemetry['wall_seconds'] = time.perf_counter() - started
+        return stitch, telemetry
 
     def _prepare_jit_context(self, first_crop, telemetry, dtype_key, device_class):
         """Make the JIT artifact available for mixed dispatch (18.5).
@@ -380,6 +444,17 @@ class CooperativeExecutor:
         context holds the compiled callable and its exact shape signature.
         """
         jit_context = {'model': None, 'shape': None, 'event': threading.Event()}
+        shape_signature = tuple(first_crop.shape)
+        if shape_signature in self._jit_models:
+            jit_context['model'] = self._jit_models[shape_signature]
+            jit_context['shape'] = shape_signature
+            jit_context['event'].set()
+            telemetry['decisions'].append(
+                ExecutionDecision(
+                    region_id=self.graph_id,
+                    path=ExecutionPath.JIT,
+                    reason=f'jit: in-process compiled model reused for shape signature {shape_signature}'))
+            return jit_context, None
         if self.prewarm_jit:
             compiled, _, decision, _ = prepare_jit_region(
                 self.model,
@@ -393,6 +468,7 @@ class CooperativeExecutor:
             if compiled is not None:
                 jit_context['model'] = compiled
                 jit_context['shape'] = tuple(first_crop.shape)
+                self._jit_models[shape_signature] = compiled
             jit_context['event'].set()
             return jit_context, None
         warm_thread = warm_jit_async(
@@ -422,23 +498,38 @@ class CooperativeExecutor:
         }
         run_started = time.perf_counter()
         first_crop = crops[0][2]
-        try:
-            session, record, decision = prepare_aot_region(
-                self.model,
-                first_crop,
-                self.graph_id,
-                self.arch_name,
-                self.registry,
-                self.cache_dir,
-                dtype_key=dtype_key,
-                device_class=device_class,
-                intra_op_threads=self.intra_op_threads)
-        except Exception as error:
-            session = None
-            decision = ExecutionDecision(
-                region_id=self.graph_id,
-                path=ExecutionPath.FALLBACK,
-                reason=f'{ExecutionErrorKind.BACKEND_FAILURE.value}: AOT preparation raised: {error}')
+        session = None
+        if self._aot_session is not None and self._aot_key is not None:
+            if self.registry.lookup(self._aot_key) is not None:
+                session = self._aot_session
+                decision = ExecutionDecision(
+                    region_id=self.graph_id,
+                    path=ExecutionPath.AOT,
+                    reason='warm in-process session reused, registry record still valid')
+            else:
+                self._aot_session = None
+                self._aot_key = None
+        if session is None:
+            try:
+                session, record, decision = prepare_aot_region(
+                    self.model,
+                    first_crop,
+                    self.graph_id,
+                    self.arch_name,
+                    self.registry,
+                    self.cache_dir,
+                    dtype_key=dtype_key,
+                    device_class=device_class,
+                    intra_op_threads=self.intra_op_threads)
+                if record is not None:
+                    self._aot_session = session
+                    self._aot_key = record.key
+            except Exception as error:
+                session = None
+                decision = ExecutionDecision(
+                    region_id=self.graph_id,
+                    path=ExecutionPath.FALLBACK,
+                    reason=f'{ExecutionErrorKind.BACKEND_FAILURE.value}: AOT preparation raised: {error}')
         telemetry['decisions'].append(decision)
         telemetry['tile_paths'] = []
         telemetry['jit_tiles'] = 0
@@ -546,6 +637,9 @@ class CooperativeExecutor:
         telemetry['backpressure_hits'] = state['backpressure_hits']
         if warm_thread is not None:
             warm_thread.join(timeout=120.0)
+            compiled = telemetry.get('jit_warmup', {}).get('compiled')
+            if compiled is not None:
+                self._jit_models[tuple(crops[0][2].shape)] = compiled
         run_finished = time.perf_counter()
         slot = telemetry.get('jit_warmup', {})
         warm_started = slot.get('started_at')

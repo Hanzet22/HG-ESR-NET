@@ -9,6 +9,16 @@ attribution specifics.
 
 ---
 
+## V1.4.7
+
+**Phase 7 - Real-time adaptation (ROADMAP 18.11)**
+
+- Added `AdaptiveExecutionPolicy` (POLICY_VERSION 2): a deterministic, reproducible rule chain that maps `RuntimeState` (shape signature, warm/cold AOT + JIT, backpressure ratio, recent error kinds, device class) to an execution path (AOT / JIT / NATIVE). Fixed rule order: OOM in window, mean backpressure over limit (0.5), error count at/over limit (2), warm AOT, warm JIT only, both cold defaults to AOT. The policy only decides - it never executes and never hides errors (SPM honesty).
+- Added `PressureMonitor`: sliding observation window (8 observations) of backpressure ratios and per-run error batches; both decay as clean runs arrive.
+- `CooperativeExecutor` now accepts `policy` / `monitor`: consults the policy each run, downgrades to a safe sequential native fallback (`policy_fallback: True`, `coordinator_backend: 'none-native-fallback'`) when pressure is detected, and reports telemetry back to the monitor after each run.
+- In-process warm caches in the executor: AOT session reuse is gated on a registry integrity re-check each run (quarantine still works), JIT compiled models are cached per exact shape signature (including models that finish compiling mid-run from the async warm-up slot).
+- 11 new tests in `test_exec_policy.py` (72 exec tests total).
+
 ## V1.4.6
 
 **Added** - Phase 6 parallel workload execution with bounded memory and measured scaling (ROADMAP 18.4.2, 18.11 gate 6):
