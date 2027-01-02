@@ -65,7 +65,11 @@ print(telemetry['tile_paths'], telemetry['device_fallbacks'])
 
 Telemetry is part of the contract: every decision, error kind, fallback
 reason, per-tile path and device is recorded - the engine never hides what
-it did (SPM honesty).
+it did (SPM honesty). Per-tile path values: `jit`, `aot`, `device`, `eager`
+(classified fallback) and `zero-filled` (V1.6.2 containment: the tile could
+not produce a result at all, so its canvas region stays at the zero default
+and the paired `backend_failure` error kind plus FALLBACK decision carry the
+evidence - the run never reports a lost tile as a success).
 
 ## Symbol inventory (API v1)
 
