@@ -43,6 +43,7 @@ FROZEN_SYMBOLS = [
     'invoke_stats',
     'reset_invoke_stats',
     'resolve_tile_size',
+    'run_cooperative',
     'prepare_aot_region',
     'prepare_jit_region',
     'probe_devices',

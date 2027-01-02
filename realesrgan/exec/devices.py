@@ -79,6 +79,11 @@ class DeviceOrchestrator:
         self.assignments = []
         self.fallbacks = []
 
+    @property
+    def eligible(self):
+        """The device classes this run may actually place tiles on."""
+        return list(self._eligible)
+
     @classmethod
     def from_capability(cls, capability=None):
         """Build the requested device order from SPM capability discovery (V1.5.2).

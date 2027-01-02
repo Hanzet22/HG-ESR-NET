@@ -35,8 +35,13 @@ class RuntimeState:
     device_class: str = 'cpu'
 
 
-def resolve_tile_size(requested, policy='fixed', bounded_memory=False, backpressure_ratio=0.0, recent_error_kinds=None):
-    """Resolve the run's tile size from the recorded policy (B8, V1.5.6).
+def resolve_tile_size(requested,
+                      policy='fixed',
+                      bounded_memory=False,
+                      backpressure_ratio=0.0,
+                      recent_error_kinds=None,
+                      eligible_devices=1):
+    """Resolve the run's tile size from the recorded policy (B8, V1.5.6/V1.5.8).
 
     Finding B8 measured that tile size is a model- and workload-dependent
     time/memory tradeoff a runtime policy should own: the reference RRDBNet
@@ -52,7 +57,11 @@ def resolve_tile_size(requested, policy='fixed', bounded_memory=False, backpress
        reference workload under bounded memory.
     4. ``auto`` with backpressure above the limit - step up to 256: fewer,
        larger tiles cut per-tile dispatch overhead when the queue thrashes.
-    5. ``auto`` otherwise - tile 128, the B8 reference optimum.
+    5. ``auto`` with more than one eligible device - tile 256: separate
+       device memories favor fewer, larger tiles and per-tile device handoff
+       is amortized (V1.5.8; the rule is recorded, its benefit is pending
+       real-accelerator measurement per docs/QUALIFICATION.md).
+    6. ``auto`` otherwise - tile 128, the B8 reference optimum.
 
     Returns ``(tile, reason)``; the caller records both in telemetry.
     """
@@ -69,6 +78,10 @@ def resolve_tile_size(requested, policy='fixed', bounded_memory=False, backpress
     if bounded_memory:
         return AUTO_TILE_DEFAULT, (f'auto: bounded memory - tile {AUTO_TILE_DEFAULT}, '
                                    'the B8 measured optimum under bounded memory')
+    if int(eligible_devices) > 1:
+        return TILE_LADDER[0], (
+            f'auto: {int(eligible_devices)} eligible devices - tile {TILE_LADDER[0]} amortizes '
+            'per-tile device handoff across separate device memories (pending hardware measurement)')
     if backpressure_ratio > DEFAULT_PRESSURE_LIMIT:
         return TILE_LADDER[0], (f'auto: backpressure {backpressure_ratio:.3f} exceeds {DEFAULT_PRESSURE_LIMIT:.3f} - '
                                 f'tile {TILE_LADDER[0]} cuts per-tile dispatch overhead (B8)')

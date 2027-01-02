@@ -281,3 +281,39 @@ warm while tile 128 holds peak RSS near 0.9GB against 1.4GB; the AOT fp32
 artifact is ~8% slower than the official eager path (B9); interpreter
 version is within noise (B11). Peak RSS for the tile-256 configs sat at
 about 1.4GB across all five interpreter versions.
+
+---
+
+## 11. Round-3 survey: what the engine does NOT touch yet (V1.5.8)
+
+Re-surveyed after the V1.5.4-V1.5.7 increments landed, looking for the
+largest unmeasured gaps instead of re-tuning measured ones:
+
+**Gap S1 (largest): the engine is not wired into the real inference
+pipeline.** `realesrgan.utils.RealESRGANer.tile_process` - the path every
+CLI/inference user actually runs - still executes every tile with plain
+eager torch. The cooperative engine is reachable only through
+`realesrgan.exec` (and, since V1.5.8, the one-call `run_cooperative` entry).
+`tile_process` owns semantics the engine does not have yet: per-tile padding
+(`tile_pad`), OOM retry at reduced sub-tile size, direct numpy canvas
+pasting, and background tiling. Wiring the engine in behind an explicit
+opt-in (default stays eager, never a silent substitution) is the next arc;
+parity must be measured against the eager pipeline on real checkpoints
+before any claim.
+
+**Gap S2: accelerator evidence is still pending hardware.** Phase 9's
+cross-device dispatch, parity vs single-device, and per-tile device
+telemetry are implemented and unit-tested (including the V1.5.8 device-tile
+sampled parity gate), but real-accelerator numbers require hardware
+(docs/QUALIFICATION.md note 7). The multi-device tile rule is recorded in
+the policy with its evidence status, never claimed.
+
+**Gap S3: B1 (full-image JIT recompiles) and B3 (cold JIT compile cost)
+remain structurally addressed but unmeasured on real checkpoints.** The
+bounded JIT cache and prewarm shapes are proven on the mini workload; a
+real-model JIT matrix (like section 10 did for AOT) is unmeasured.
+
+Measured this round (V1.5.8): no new wall-clock claims. The increment adds
+the device-aware tile rule (recorded, pending hardware), the device-tile
+sampled parity gate (unit-tested), and the public one-call entry
+(`run_cooperative`, additive 1 symbol); benchmark configs are unchanged.

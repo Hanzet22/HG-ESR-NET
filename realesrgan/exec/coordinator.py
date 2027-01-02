@@ -467,28 +467,44 @@ class CooperativeExecutor:
         with torch.no_grad():
             return self.model(crop)
 
-    def _run_device_tile(self, assignment, crop):
+    def _run_device_tile(self, assignment, crop, tile_index=0):
         """Execute one tile on an assigned accelerator with device-neutral handoff (Phase 9).
 
         The crop is moved to the assigned torch device, executed, and the
         output moved back to CPU. Any device-side failure is classified as
         BACKEND_FAILURE and the tile falls back to CPU eager - recorded, never
-        hidden.
+        hidden. Sampled parity (V1.5.8, Phase 9 gate): every
+        ``parity_sample``-th device tile is verified against the CPU eager
+        shadow forward and its cross-device drift recorded - the same gate
+        the AOT and JIT paths follow, so a multi-device run proves parity
+        against single-device execution instead of asserting it.
         """
         started = time.perf_counter()
+        verify = self.parity and tile_index % self.parity_sample == 0
+        native = self._eager(crop) if verify else None
         try:
             device = torch.device(assignment.device)
             moved = crop.to(device)
             with torch.no_grad():
                 output = self.model(moved)
             output = output.cpu()
-            return output, None, None, time.perf_counter() - started, ExecutionDecision(
+            drift = None
+            if native is not None:
+                drift = max_abs_drift(native, output)
+                if drift > self.drift_tolerance:
+                    return native, ExecutionErrorKind.ARTIFACT_MISMATCH, drift, time.perf_counter(
+                    ) - started, ExecutionDecision(
+                        region_id=f'{self.graph_id}:tile-{assignment.tile_index}',
+                        path=ExecutionPath.FALLBACK,
+                        reason=(f'{assignment.reason}; cross-device drift {drift:.3e} exceeds tolerance '
+                                f'{self.drift_tolerance:.3e}, native output kept'))
+            return output, None, drift, time.perf_counter() - started, ExecutionDecision(
                 region_id=f'{self.graph_id}:tile-{assignment.tile_index}',
                 path=ExecutionPath.NATIVE,
                 reason=f'{assignment.reason}; device execution on {assignment.device}')
         except Exception as error:
             with torch.no_grad():
-                output = self.model(crop)
+                output = native if native is not None else self.model(crop)
             return output, ExecutionErrorKind.BACKEND_FAILURE, None, time.perf_counter() - started, ExecutionDecision(
                 region_id=f'{self.graph_id}:tile-{assignment.tile_index}',
                 path=ExecutionPath.FALLBACK,
@@ -583,12 +599,14 @@ class CooperativeExecutor:
                 policy='auto',
                 bounded_memory=self.bounded_memory,
                 backpressure_ratio=self.monitor.backpressure_ratio,
-                recent_error_kinds=self.monitor.recent_error_kinds)
+                recent_error_kinds=self.monitor.recent_error_kinds,
+                eligible_devices=len(self.orchestrator.eligible))
             run_tile = resolved
             tile_policy_decision = {
                 'policy': 'auto',
                 'requested_tile': int(self.tile),
                 'resolved_tile': int(run_tile),
+                'eligible_devices': len(self.orchestrator.eligible),
                 'reason': reason,
             }
         crops = list(self._crops(tensor, run_tile))
@@ -863,7 +881,8 @@ class CooperativeExecutor:
                         elif shape_key in self._jit_models:
                             jit_model = self._jit_models[shape_key]
                     if assignment is not None and assignment.device != 'cpu':
-                        output, error_kind, drift, latency, tile_decision = self._run_device_tile(assignment, crop)
+                        output, error_kind, drift, latency, tile_decision = self._run_device_tile(
+                            assignment, crop, tile_index)
                         tile_path = 'device' if error_kind is None else 'eager'
                     elif jit_model is not None:
                         output, error_kind, drift, latency, tile_decision = self._run_jit_tile(
