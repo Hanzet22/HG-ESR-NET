@@ -9,6 +9,303 @@ attribution specifics.
 
 ---
 
+## V1.5.8
+
+Phase 9 continuation and the round-3 survey. Device-tile sampled parity
+closes the Phase 9 parity gap: every ``parity_sample``-th tile assigned to
+an accelerator is verified against the CPU eager shadow forward with the
+cross-device drift recorded, a drift beyond tolerance keeps the native
+output, and an unverified device failure still falls back to CPU eager -
+the multi-device path now proves parity instead of asserting it. The tile
+policy gains a device-aware rule (more than one eligible device -> larger
+tiles to amortize per-tile handoff; recorded with its pending-hardware
+evidence status). A public one-call entry, ``run_cooperative(model,
+image)``, assembles registry + executor + SPM checkpoint-driven precision
+so the engine is reachable without hand-assembly - while the survey
+(docs/BOTTLENECK-ANALYSIS.md section 11) records honestly that the real
+``RealESRGANer.tile_process`` pipeline is NOT yet wired to the engine and
+names that as the next arc. 8 new tests (146 exec tests total);
+EXEC_API_VERSION stays 1, additive-only (1 new symbol).
+
+---
+
+## V1.5.7
+
+Event-driven dispatch and the zero-copy buffer contract at the Rust
+boundary (18.7). The coordination core gains `hg_coord_wait_dispatch`
+(blocks on the core condition until a ready task, feed-done, or timeout -
+workers sleep in the core instead of the caller polling) plus
+`hg_coord_add_task_with_buffer`: a tile's REAL byte length becomes the
+budget cost and only the data pointer value crosses the FFI - the core
+never dereferences the buffer. The Python fallback implements the
+identical protocol, and hardening found by tests: a task completed while
+still queued is dropped, never re-dispatched. Measured honestly: the event
+contract halves boundary wakeups (~606 -> ~302 on the isolated C-ABI
+micro-workload) at ~8% wall-clock cost for tiny tasks - negligible for
+compute-bound tiles; end-to-end benchmark configs stay within noise.
+6 new Rust tests (13 total) and 5 new bridge tests (138 exec tests
+total); the C ABI grows additively and older shared libraries keep
+working through recorded fallbacks.
+
+---
+
+## V1.5.6
+
+Zero-copy IOBinding invoke feed (finding B10) and the auto tile policy
+(finding B8). `invoke` binds a contiguous fp32 CPU tensor straight into the
+ORT session at its own data pointer and returns a measured zero-copy view
+of the ORT-allocated output buffer; every run is counted
+(`invoke_stats` / `reset_invoke_stats` - zero-copy, bound-after-contiguity-
+copy, or copied feed, never guessed). Isolated measurement on the 81MB
+TSCUNet fp32 ONNX: within noise on compute-bound tiles - recorded honestly;
+the win is explicit contiguity, the verified zero-copy output view, and the
+Rust-boundary foundation. `CooperativeExecutor(tile_policy='auto')` owns the
+B8 tile time/memory tradeoff deterministically (OOM/errors -> 64, bounded
+memory or clean -> 128, backpressure -> 256) with the decision recorded in
+telemetry; the default `fixed` never overrides an explicit caller tile.
+Benchmark config 12 (auto tile policy) runs by default. 10 new tests
+(133 exec tests total); EXEC_API_VERSION stays 1, additive-only
+(3 new symbols).
+
+---
+
+## V1.5.5
+
+**Event-driven dispatch + bounded ORT session cache (ROADMAP 18.4.2, 18.6, 18.7; finding B10)**
+
+- Event-driven dispatch: the coordinator's workers and feed wait on a condition instead of sleep-polling - the feed notifies after each submit and on drain, completing workers notify after releasing queue budget, and every wait is bounded so a lost wakeup costs a re-check, never a hang. In-flight counting moved to task creation so the drained check can never see a phantom task. A test fails the suite if `time.sleep` is ever called in the dispatch path; telemetry records `event_driven_dispatch` and `dispatch_waits`.
+- Bounded ORT session cache: `open_session` caches sessions per (artifact path, stat stamp, intra-op thread config) in an LRU of `MAX_CACHED_SESSIONS=4` with hit/miss/eviction counters (`session_cache_stats`, `reset_session_cache`) - a re-exported artifact is never served from a stale session. Measured on a production-sized artifact: opening a session on the 81MB TSCUNet fp32 ONNX costs 0.700s cold vs 0.128ms cached (~5000x); every cooperative run previously paid a full session-open per executor instantiation and now pays it once. On the RRDBNet mini workload the warm path stays compute-bound, so wall-clock is within noise there - recorded honestly rather than claimed.
+- 7 new tests in `test_exec_dispatch.py` (123 exec tests total). EXEC_API_VERSION stays 1 - additive-only (2 new public symbols).
+
+## V1.5.4
+
+**Verification budget: sampled parity, integrity memo, persistent warm path (ROADMAP 18.5, 18.8, 18.10; findings B7/B10)**
+
+- Sampled parity: `CooperativeExecutor(parity_sample=N)` verifies every N-th tile with the native shadow forward + drift gate and records `parity_verified_tiles` / `parity_skipped_tiles` / `parity_sample` in telemetry - the default (1) is the pre-V1.5.4 verify-every-tile behavior, and failures on unverified tiles still fall back to the native output, never to a missing tile. Measured on the benchmark workload: config 11 (sample=4) runs warm in 0.319s against 0.510s for full parity (37% faster) with statistically identical drift (3.2e-08).
+- Integrity memo: artifact registry lookups hash through `sha256_of_file_cached`, a stat-validated memo (mtime_ns + size) with hit/miss/invalidation counters (`integrity_memo_stats`, `reset_integrity_memo`) - a changed or tampered file is still re-hashed and quarantined; the residual same-stat content swap is documented, not hidden.
+- Persistent warm path: the benchmark harness shares one artifact cache dir across the cooperative configs so warm runs measure the real warm path (full-key lookup + memo) instead of re-exporting into a fresh tempdir every call.
+- Recorded the round-2 bottleneck analysis (B7-B11) and the real-model 2x-GameUpV2-TSCUNet-Small cross-Python 3.10-3.14 fp16/fp32 tile-256/128 matrix in `docs/BOTTLENECK-ANALYSIS.md` (sections 9-10).
+- 8 new tests in `test_exec_verification.py` (116 exec tests total). EXEC_API_VERSION stays 1 - additive-only (3 new public symbols).
+
+## V1.5.3
+
+**Measured fp16/multi-shape benchmark + checkpoint-driven precision (ROADMAP 18.10, 3.3, 3.4)**
+
+- `resolve_for_checkpoint(state_dict)`: audits a checkpoint's storage dtypes with the SPM validator (3.3) and resolves execution precision against them - `requested=None` honestly follows the checkpoint's own precision, and mixed-dtype checkpoints add a recorded warning. `resolve_execution_precision` forwards `model_dtype` into the SPM resolution.
+- `CooperativeExecutor(precision_request='auto')`: the executor audits its own model's checkpoint and follows its storage precision; the telemetry precision plan now carries `checkpoint_dtypes` / `checkpoint_mixed` alongside requested/effective/accumulation. Honesty fix in the plan: an fp16 AOT artifact is ALWAYS flagged converted (the artifact is produced by graph conversion), not only in the fallback branch.
+- Benchmark harness (`scripts/benchmark_exec.py --fp16`): config 9 measures the converted fp16 AOT path (cold convert + warm invoke + drift) and config 10 the multi-shape prewarm mixed config with tile-shape coverage. Measured honest finding recorded in `docs/BENCHMARK-EXEC.md`: the converted fp16 path is SLOWER than fp32 AOT on CPU (0.365s vs 0.100s warm) - exactly why converted execution is labeled, never claimed native.
+- 3 new tests (108 exec tests total). EXEC_API_VERSION stays 1 - additive-only.
+
+## V1.5.2
+
+**SPM / JIT / AOT maturation (ROADMAP 18.5, 3.1, 18.10)**
+
+- JIT: the in-process compiled-model cache is now bounded - `max_jit_shapes` (default 4) with LRU eviction, and every eviction records the evicted shape signature and reason in telemetry (`jit_cache_evictions`), never silently dropped. New `prewarm_shapes` compiles extra shape signatures (edge tiles included) synchronously before the run, and tile dispatch now consults the whole cache - so multi-shape workloads get deterministic JIT coverage instead of only the first-crop shape.
+- SPM integration: `DeviceOrchestrator.from_capability()` builds the requested device order from SPM capability discovery (accelerators first, CPU last) - SPM's StackCapability is the single source of truth for what the stack exposes, while per-tile eligibility stays gated by `probe_devices` with the explicit recorded fallback. `CooperativeExecutor(precision_request=...)` resolves the requested precision through the SPM resolver and surfaces the full `PrecisionPlan` (requested/effective/accumulation/converted/reasons/warnings) in `telemetry['precision']`; an explicit `dtype_key` argument still wins.
+- AOT: `report_artifact_cache(cache_dir)` reports the on-disk artifact cache (count, total bytes, per-file breakdown) so cache hygiene across dtype keys is measurable instead of invisible; missing directories report zero.
+- 10 new tests in `test_exec_maturation.py` (105 exec tests total). EXEC_API_VERSION stays 1 - additive-only.
+
+## V1.5.1
+
+**SPM-driven precision selection in the execution engine (ROADMAP 3.4, 3.5)**
+
+- Added `realesrgan/exec/precision.py`: the SPM-resolver-to-engine bridge. `resolve_execution_precision` resolves a requested precision against real stack capabilities (SPM 3.4) and returns a `PrecisionPlan` where requested, effective, and accumulation precision stay distinguishable with every fallback reason recorded. An fp16 ONNX artifact on a CPU stack is labeled CONVERTED execution (ORT computes with fp32 accumulation internally) - never presented as native fp16 (3.5, 11.6).
+- `prepare_aot_region` now supports `dtype_key='fp16'`: fp32 dynamic-axes export converted to a verified fp16 graph (`convert_aot_fp16`, proven converters tried in order, each candidate accepted only after loading in ORT and answering a zero-input probe); a failed conversion registers nothing and records the decision instead of faking a pass. The 8-field artifact key already distinguishes dtype, so fp32 and fp16 artifacts coexist as separate cache entries.
+- `invoke` casts the feed to the session's declared input type and returns fp32 tensors, so stitching and drift math keep fp32 accumulation for every artifact precision. `CooperativeExecutor.run(dtype_key='fp16')` runs end-to-end; JIT dispatch is honestly skipped for non-fp32 artifacts with a recorded reason (torch.compile has no validated half path).
+- Measured on the reference harness: fp16-vs-native max abs drift 8.6e-05 across 64/120/250 inputs (fp32 accumulation inside ORT); `FP16_DRIFT_TOLERANCE` set to 0.01 (>100x headroom).
+- 11 new tests in `test_exec_precision.py` (95 exec tests total). EXEC_API_VERSION stays 1 - additive-only extension of the frozen surface.
+
+## V1.5.0
+
+**Phase 10 - Stable public execution API (ROADMAP 18.11, amended)**
+
+- Added `realesrgan/exec/api.py`: the versioned public contract of the execution engine (EXEC_API_VERSION = 1) - 35 frozen symbols covering contracts, execution, AOT, JIT, adaptation, devices, and analysis, re-exported from the package.
+- Added `test_exec_api.py`: the frozen-symbol-set test (exact `__all__` equality, version constant, per-symbol importability, package re-export identity, missing-symbol AttributeError). Any change to the public surface now fails CI, so the API cannot drift silently.
+- Added `docs/EXECUTION-API.md`: quick start, compatibility guarantees (additive-only within API v1; removals/renames/behavior changes require EXEC_API_VERSION 2), deprecation policy, and the symbol inventory.
+- 5 new tests (84 exec tests total). First minor-bump since V1.4.0: the execution engine now has a stable public API.
+
+## V1.4.9
+
+**Phase 9 - Multi-device orchestration (ROADMAP 18.11, amended)**
+
+- Added `realesrgan/exec/devices.py`: `probe_devices()` reports the device classes actually available (torch CUDA plus ORT providers mapped to canonical names, CPU always last); `DeviceOrchestrator` is a deterministic round-robin tile planner over eligible devices, where a requested-but-unavailable device produces an explicit CPU fallback with the reason recorded per tile (SPM honesty: never a silent substitution, never a fabricated accelerator).
+- `CooperativeExecutor` accepts `orchestrator`: tiles are pre-assigned deterministically before dispatch, non-CPU assignments execute through a device-neutral handoff (`_run_device_tile`: crop moved to the device, executed, output moved back; any device-side failure is classified BACKEND_FAILURE and falls back to CPU eager - recorded, never hidden). Telemetry adds `tile_devices`, `device_reasons`, `device_fallbacks`, `eligible_devices`, `available_devices`, `multi_device_used`.
+- 7 new tests in `test_exec_devices.py` (79 exec tests total). Accelerator execution evidence requires real hardware and is documented as a limitation in `docs/QUALIFICATION.md`; this machine proves probing, planning, explicit fallback, and orchestrator-vs-plain parity.
+
+## V1.4.8
+
+**Phase 8 - Production qualification (ROADMAP 18.11)**
+
+- Added `scripts/qualify_exec.py`: the Phase 8 qualification harness running the hardware/backend matrix (python/torch/onnxruntime versions, providers, coordinator backend) plus the regression suite as gating probes - native-vs-AOT parity, mixed-path (JIT+AOT) parity, bounded-memory limits (inflight peak vs workers+queue bound), failure recovery (tampered artifact quarantined, cold re-export recovers, policy pressure downgrades to native fallback with parity), and policy determinism. JSON report, non-zero exit on any FAIL.
+- Added `docs/QUALIFICATION.md`: measured qualification results (all gating probes PASS, drift 3.7e-08 AOT / 0.0388 mixed vs 0.05 tolerance, inflight_peak 6 == bound) plus cold/warm timings and a documented limitations section (mixed-path drift near tolerance, Rust coordinator is a scheduler prototype, CPU-only measurements, bytes-not-tiles bound semantics, cold JIT first-use latency, tiny-model workload scope).
+- No engine code changes - qualification only.
+
+## V1.4.7
+
+**Phase 7 - Real-time adaptation (ROADMAP 18.11)**
+
+- Added `AdaptiveExecutionPolicy` (POLICY_VERSION 2): a deterministic, reproducible rule chain that maps `RuntimeState` (shape signature, warm/cold AOT + JIT, backpressure ratio, recent error kinds, device class) to an execution path (AOT / JIT / NATIVE). Fixed rule order: OOM in window, mean backpressure over limit (0.5), error count at/over limit (2), warm AOT, warm JIT only, both cold defaults to AOT. The policy only decides - it never executes and never hides errors (SPM honesty).
+- Added `PressureMonitor`: sliding observation window (8 observations) of backpressure ratios and per-run error batches; both decay as clean runs arrive.
+- `CooperativeExecutor` now accepts `policy` / `monitor`: consults the policy each run, downgrades to a safe sequential native fallback (`policy_fallback: True`, `coordinator_backend: 'none-native-fallback'`) when pressure is detected, and reports telemetry back to the monitor after each run.
+- In-process warm caches in the executor: AOT session reuse is gated on a registry integrity re-check each run (quarantine still works), JIT compiled models are cached per exact shape signature (including models that finish compiling mid-run from the async warm-up slot).
+- 11 new tests in `test_exec_policy.py` (72 exec tests total).
+
+## V1.4.6
+
+**Added** - Phase 6 parallel workload execution with bounded memory and measured scaling (ROADMAP 18.4.2, 18.11 gate 6):
+- `CooperativeExecutor` streaming scheduler: tiles are submitted lazily
+  through the coordinator's bounded queue and memory budget instead of all
+  up front. With `bounded_memory=True` the budget is
+  `max_tile_cost x (max_workers + 2)`, so committed in-flight tile memory
+  stays bounded regardless of image size; admission rejections are counted
+  in telemetry (`backpressure_hits`), never hidden, and workers drain
+  correctly when the queue is momentarily empty (no lost tiles, no
+  premature exit).
+- Bounded-memory telemetry: `inflight_peak`, `backpressure_hits`,
+  `bounded_memory` - the peak in-flight count and every backpressure event
+  are observable evidence for the 18.11 gate 6 "bounded memory" criterion.
+- `scripts/benchmark_exec.py --scaling`: worker-count scaling measurement
+  (1-4 workers) for the parallel AOT configuration with cold run excluded
+  and warm medians; measured 1.24x at 2 workers, 1.45x at 3, 1.49x at 4 on
+  the 5-core reference harness - documented in `docs/BENCHMARK-EXEC.md`
+  with an honest saturation reading (per-tile parity doubles compute and
+  the tiny model underutilizes the CPU; matches thread-scaling finding B5).
+
+## V1.4.5
+
+**Added** - Phase 5 cooperative graph execution: JIT and AOT regions participate in one inference graph (ROADMAP 18.5, 18.10 gate 5):
+- `CooperativeExecutor` mixed-path dispatch: a tile runs on the JIT path only
+  when the compiled artifact is ready AND the tile's exact shape matches the
+  artifact's shape signature (a mismatched shape would trigger a silent
+  torch.compile recompile - finding B3 - so it goes to AOT instead and the
+  reason is recorded). Prewarm mode makes the mix deterministic; async
+  warm-up still gates mid-run dispatch through a ready event.
+- Per-tile path telemetry (`tile_paths`, `jit_tiles`, `aot_tiles`,
+  `mixed_path_used`) plus per-tile parity against the native eager crop on
+  every path; a JIT tile beyond drift tolerance is ARTIFACT_MISMATCH and a
+  raised JIT error is COMPILATION_FAILURE - both fall back with the decision
+  recorded as explicit fallback evidence (18.11 gate 5 acceptance).
+- `scripts/benchmark_exec.py`: the 18.10 benchmark harness for
+  configurations 1-6 (native baseline, JIT-only, AOT-only, cooperative
+  mixed, cooperative parallel, cooperative async compilation) with
+  cold/warm separation and per-run drift; measured results documented in
+  `docs/BENCHMARK-EXEC.md` with no speedup claims - the tiny reference
+  workload measures correctness of the mixed-path machinery, not wins.
+
+## V1.4.4
+
+**Added** - Phase 4: the Rust coordination core, the JIT path, and cooperative execution where AOT and JIT are active in the same wall-clock window (ROADMAP 18.4, 18.5, 18.7, 18.11 gate 4):
+- `rust/coordinator/`: a zero-dependency Rust crate implementing the
+  coarse-grained coordination core - dependency DAG with Kahn cycle
+  detection, a bounded work queue with explicit backpressure, memory-budget
+  admission control, completion events, and cancellation that releases
+  queued costs. It never touches tensor data. A coarse C ABI
+  (`hg_coord_*`) exposes it across the FFI boundary, and `cargo test`
+  covers dependency order, backpressure, budget rejection, cycles,
+  cancellation, threaded waiting, and the C ABI round trip.
+- `realesrgan/exec/jit_path.py`: the torch.compile JIT path with full
+  compatibility keys that include the input shape signature (static
+  specialization means every new shape is a new artifact - finding B3),
+  metadata-kind registry records, honest cold-start cost reporting, a
+  classified COMPILATION_FAILURE fallback, and `warm_jit_async` background
+  warm-up so compilation overlaps tile execution (18.5 async preparation).
+- `realesrgan/exec/coordinator.py`: the ctypes bridge to the Rust
+  coordinator with a pure-Python fallback that speaks the identical task
+  protocol (the active backend is always reported in telemetry - no silent
+  substitution), plus the `CooperativeExecutor`: exact non-overlapping
+  tiles dispatched through the coordinator to a bounded worker pool, AOT
+  execution with per-tile parity against the native eager path on the
+  identical crop, classified per-tile fallback (drift or backend failure
+  never swallowed), async JIT warm-up beside the workers, and telemetry
+  that proves the overlap (backend, decisions, tile latencies, observed
+  max concurrency, error kinds, max drift, JIT overlap flag).
+- `realesrgan/exec/artifacts.py`: `ArtifactKey` gained an optional
+  `shape_signature` field and `ArtifactRecord`/registry gained the
+  `artifact_kind` distinction (binary artifacts keep full integrity
+  verification; metadata records carry the key only).
+- Rust build helper `scripts/build_coordinator.sh`; the compiled shared
+  library stays out of the repository (gitignored), and every Rust-specific
+  test skips cleanly when the library has not been built.
+
+## V1.4.3
+
+**Added** - Phase 3 separate execution paths: the AOT path with a hardened ONNX Runtime backend and the compilation artifact registry (ROADMAP 18.5, 18.8, 18.11 gate 3):
+- `realesrgan/exec/artifacts.py`: `ArtifactKey` - the full compatibility key
+  (graph id, arch, weights hash, compiler + version, SPM dtype key, shape
+  mode, device class; never a filename or model name) - plus `ArtifactRecord`
+  and `ArtifactRegistry` with integrity verification on every lookup:
+  missing files and tampered content are quarantined with a recorded reason
+  instead of silently reused, and quarantined records stay visible for
+  telemetry (18.8, 18.9, 18.10).
+- `realesrgan/exec/onnx_path.py`: the measured-findings-driven AOT backend.
+  Dynamic-axes export (finding B4 - the 148-vs-138 edge-tile rejection is now
+  impossible), session options with validated thread counts, parity checking
+  against the native path with a drift tolerance gate, and classified
+  failures (BACKEND_FAILURE for backend errors, ARTIFACT_MISMATCH when drift
+  exceeds tolerance) - never swallowed errors, never silent substitution
+  (18.5, 18.9). `prepare_aot_region` reports an `ExecutionDecision` for both
+  the cold export path and the warm cache-hit path.
+- `realesrgan/exec/__init__.py`: public exports for the registry, analysis,
+  and contract layers.
+- `test_exec_onnx_path.py`: 10 reference tests on a real tiny RRDBNet - the
+  B4 edge-tile regression (148 and 138 both execute), native parity within
+  tolerance, cold/warm registry flow, weights-change key separation, tamper
+  quarantine, key completeness, weights-hash determinism, classified backend
+  failure, drift-gate mismatch, and shape-mismatch detection.
+
+---
+
+## V1.4.2
+
+**Added** - Phase 2 graph analysis and region partitioning (ROADMAP 18.11 gate 2):
+- `realesrgan/exec/analysis.py`: turns a live PyTorch module into a validated
+  `GraphContract`. The module is symbolically traced (torch.fx), real tensor
+  shapes are propagated (ShapeProp), and top-level structure is grouped into
+  block-level regions (finding B6 - contiguous leaf modules merge; residual
+  blocks stay whole). Functional ops (cat, interpolate, residual add) are
+  attributed to the region that consumes their result, resolved to a fixpoint,
+  so skip connections become real DAG edges with per-edge tensor specs instead
+  of a fake linear chain. Spatial dims are recorded as dynamic per finding B4;
+  dtype keys come from the SPM format registry; region supported paths are
+  inferred only from an explicit operator allowlist (B2/B3) - containers are
+  structure, not operators, and unknown ops stay native-only. Untraceable
+  models raise a clear error instead of producing a guessed partition. The
+  analysis executes the model exactly once, under no_grad, for inspection -
+  it is not an inference API (honesty gate test).
+- `realesrgan/exec/contracts.py`: `DependencyEdge` now carries the tensor
+  `spec` it passes, and graph IO validation is per-edge - multi-input regions
+  (residual concats, skip links) no longer trip the cross-product false
+  positives; spec-less edges keep the single-input/single-output check.
+- `test_exec_analysis.py`: 10 reference tests on a real tiny RRDBNet -
+  block-level regions (stem/body/coda), skip-connection DAG edges, dynamic
+  spatial dims, SPM registry dtype keys, AOT eligibility for allowlisted
+  regions, native-only for unknown ops, determinism, untraceable-model error,
+  and the inspection-only honesty gate.
+
+---
+
+## V1.4.1
+
+**Added** - the Phase 1 execution contract for cooperative JIT/AOT execution (ROADMAP 18.11 gate 1):
+- `realesrgan/exec/contracts.py`: the backend-neutral execution contract -
+  `TensorSpec` (SPM dtype keys, rank, static/dynamic dims - dynamic dims are
+  first-class per the measured edge-tile failure, finding B4), `RegionSpec`
+  (block-level granularity per finding B6), `ExecutionPath` (native/jit/aot/
+  fallback), `ExecutionDecision` (recorded path + reason - no silent
+  substitution, 18.5), `DependencyEdge` and `GraphContract` (producer-consumer
+  DAG with Kahn cycle detection, edge/IO dtype-and-shape compatibility checks,
+  topological order), `ShapeDynamism`, and the six distinct `ExecutionErrorKind`
+  classifications from 18.9. The contract layer validates and reports only:
+  it imports no framework code and executes no operators (honesty gate test).
+- `realesrgan/exec/__init__.py`: public exports.
+- `test_exec_contracts.py`: 12 reference tests - valid-graph pass, cycle
+  reporting, duplicate ids, dangling edges, incompatible edge dtypes, the
+  static 138-vs-148 shape mismatch as a contract rejection, dynamic/static
+  compatibility, decision reasonability, error-kind completeness, and the
+  description-only honesty gate.
+
+---
+
 ## V1.4.0
 
 **Added** - the measured bottleneck analysis that seeds the V1.4.x JIT/AOT line (ROADMAP 18):
