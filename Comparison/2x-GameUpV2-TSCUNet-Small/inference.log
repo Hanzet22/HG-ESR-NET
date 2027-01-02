@@ -1,0 +1,47 @@
+[RUNNER] Started UTC: 2027-01-02T08:09:17.063810+00:00
+[RUNNER] Expected inputs: 45
+[RUNNER] Tile size: 256
+/content/HG-ESR-NET/realesrgan/__init__.py:15: UserWarning: realesrgan.archs.discriminator_arch could not be imported (No module named 'basicsr') - likely because it is a training-time module that needs basicsr (pip install .[train]). Skipping; this does not affect inference via realesrgan.universal_loader.
+  from .archs import *
+/content/HG-ESR-NET/realesrgan/__init__.py:15: UserWarning: realesrgan.archs.srvgg_arch could not be imported (No module named 'basicsr') - likely because it is a training-time module that needs basicsr (pip install .[train]). Skipping; this does not affect inference via realesrgan.universal_loader.
+  from .archs import *
+/content/HG-ESR-NET/inference_realesrgan.py:13: UserWarning: realesrgan.data / realesrgan.models (training-time, basicsr-dependent) could not be imported: No module named 'basicsr'. This is fine for inference/upscaling. Install the training extras with: pip install .[train]
+  from realesrgan import RealESRGANer
+08:09:19 [INFO] realesrgan.cli: Resolving --model_url: https://github.com/Kim2091/Kim2091-Models/releases/download/2x-GameUpV2_TSCUNet/2x-GameUpV2_TSCUNet_Small_op17_fp32.onnx
+08:09:19 [INFO] realesrgan.model_url: [model_url] Using cached download: /content/HG-ESR-NET/weights/from_url/09666e0b21b9e50a.onnx
+Traceback (most recent call last):
+  File "/content/HG-ESR-NET/inference_realesrgan.py", line 1582, in <module>
+    main()
+    ~~~~^^
+  File "/content/HG-ESR-NET/inference_realesrgan.py", line 1325, in main
+    upsampler = RealESRGANer(
+        scale=netscale,
+    ...<13 lines>...
+        onnx_graph_opt=args.onnx_graph_opt,
+        resize_filter=args.resize_filter)
+  File "/content/HG-ESR-NET/realesrgan/utils.py", line 354, in __init__
+    self._init_onnx_model(
+    ~~~~~~~~~~~~~~~~~~~~~^
+        model_path,
+        ^^^^^^^^^^^
+    ...<3 lines>...
+        onnx_threads=onnx_threads,
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^
+        onnx_graph_opt=onnx_graph_opt)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/content/HG-ESR-NET/realesrgan/utils.py", line 427, in _init_onnx_model
+    session, meta = load_onnx_model(
+                    ~~~~~~~~~~~~~~~^
+        model_path,
+        ^^^^^^^^^^^
+        providers=onnx_providers,
+        ^^^^^^^^^^^^^^^^^^^^^^^^^
+        session_options=session_options or None,
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        provider_options=provider_options)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/content/HG-ESR-NET/realesrgan/universal_loader.py", line 692, in load_onnx_model
+    raise ValueError(f'{model_path} is a frame-stacked video ONNX model: its input expects {channels} '
+    ...<3 lines>...
+                     f'a single-frame (3-channel) export of the same model.')
+ValueError: /content/HG-ESR-NET/weights/from_url/09666e0b21b9e50a.onnx is a frame-stacked video ONNX model: its input expects 15 channels (5 stacked frames x RGB), not a single 3-channel image. This image pipeline cannot run it as-is - use the model's dedicated video tool (e.g. Kim2091's SCUNet for TSCUNet/SCUNet-video releases), a video backend, or a single-frame (3-channel) export of the same model.
