@@ -120,6 +120,12 @@ jobs:
       - name: Mixed-region execution (V1.6.6)
         run: python -m pytest "ESR Test/test_exec_regions.py" -q -o addopts=
 
+      - name: Rust core expansion (V1.6.7)
+        run: |
+          cargo build --release --manifest-path rust/coordinator/Cargo.toml
+          cargo test --release --manifest-path rust/coordinator/Cargo.toml
+          python -m pytest "ESR Test/test_exec_rust_expansion.py" -q -o addopts=
+
       - name: Video-stack classification (V1.6.5)
         run: python -m pytest "ESR Test/test_video_stack_classification.py" -q -o addopts=
 

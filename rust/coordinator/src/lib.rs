@@ -51,7 +51,7 @@ pub struct Task {
     pub buffer_bytes: u64,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CoordError {
     QueueFull,
     OverBudget,
@@ -68,6 +68,16 @@ struct Shared {
     completed: Vec<u64>,
     cancelled: bool,
     feed_done: bool,
+    // V1.6.7 expansion: aggregated run counters. Coordination-only - they
+    // count tasks and admission decisions, never tensors or bytes moved.
+    tasks_added: u64,
+    tasks_submitted: u64,
+    tasks_dispatched: u64,
+    tasks_completed: u64,
+    tasks_cancelled: u64,
+    queue_full_rejections: u64,
+    budget_rejections: u64,
+    committed_bytes_peak: u64,
 }
 
 /// The coordinator: dependency DAG + bounded queue + events + budget.
@@ -90,6 +100,14 @@ impl Coordinator {
                 completed: Vec::new(),
                 cancelled: false,
                 feed_done: false,
+                tasks_added: 0,
+                tasks_submitted: 0,
+                tasks_dispatched: 0,
+                tasks_completed: 0,
+                tasks_cancelled: 0,
+                queue_full_rejections: 0,
+                budget_rejections: 0,
+                committed_bytes_peak: 0,
             }),
             signal: Condvar::new(),
             next_id: AtomicU64::new(1),
@@ -121,7 +139,11 @@ impl Coordinator {
             buffer_ptr,
             buffer_bytes,
         };
-        self.shared.lock().unwrap().tasks.insert(id, task);
+        {
+            let mut shared = self.shared.lock().unwrap();
+            shared.tasks_added += 1;
+            shared.tasks.insert(id, task);
+        }
         id
     }
 
@@ -189,12 +211,18 @@ impl Coordinator {
             task.cost_bytes
         };
         if shared.committed_bytes + cost > shared.budget_bytes {
+            shared.budget_rejections += 1;
             return Err(CoordError::OverBudget);
         }
         if shared.queue.len() >= shared.capacity {
+            shared.queue_full_rejections += 1;
             return Err(CoordError::QueueFull);
         }
         shared.committed_bytes += cost;
+        shared.tasks_submitted += 1;
+        if shared.committed_bytes > shared.committed_bytes_peak {
+            shared.committed_bytes_peak = shared.committed_bytes;
+        }
         if let Some(task) = shared.tasks.get_mut(&id) {
             task.state = TaskState::Queued;
         }
@@ -265,6 +293,7 @@ impl Coordinator {
                 shared.committed_bytes = shared.committed_bytes.saturating_sub(cost);
             }
             shared.completed.push(id);
+            shared.tasks_completed += 1;
         }
         self.signal.notify_all();
         Ok(())
@@ -293,6 +322,7 @@ impl Coordinator {
                 cancelled += 1;
             }
         }
+        shared.tasks_cancelled += cancelled as u64;
         shared.queue.clear();
         shared.committed_bytes = shared
             .tasks
@@ -344,7 +374,122 @@ fn take_ready(shared: &mut Shared) -> Option<u64> {
     if let Some(task) = shared.tasks.get_mut(&id) {
         task.state = TaskState::Running;
     }
+    shared.tasks_dispatched += 1;
     Some(id)
+}
+
+// ---- V1.6.7 expansion: run statistics and telemetry aggregation. ----
+//
+// ROADMAP 18.7 assigns "runtime telemetry aggregation and structured
+// execution status" to the Rust coordination layer. Both additions here are
+// coordination-only: they count tasks, paths, and error kinds - they never
+// see tensor data. The FFI is additive: an older Python bridge that does not
+// know these symbols keeps working unchanged (recorded fallback, no silent
+// substitution).
+
+/// Aggregated counters for one coordinator instance (V1.6.7).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct RunStats {
+    pub tasks_added: u64,
+    pub tasks_submitted: u64,
+    pub tasks_dispatched: u64,
+    pub tasks_completed: u64,
+    pub tasks_cancelled: u64,
+    pub queue_full_rejections: u64,
+    pub budget_rejections: u64,
+    pub committed_bytes_peak: u64,
+}
+
+impl Coordinator {
+    /// Snapshot the aggregated run counters (V1.6.7).
+    pub fn run_stats(&self) -> RunStats {
+        let shared = self.shared.lock().unwrap();
+        RunStats {
+            tasks_added: shared.tasks_added,
+            tasks_submitted: shared.tasks_submitted,
+            tasks_dispatched: shared.tasks_dispatched,
+            tasks_completed: shared.tasks_completed,
+            tasks_cancelled: shared.tasks_cancelled,
+            queue_full_rejections: shared.queue_full_rejections,
+            budget_rejections: shared.budget_rejections,
+            committed_bytes_peak: shared.committed_bytes_peak,
+        }
+    }
+}
+
+/// Per-tile execution telemetry recorded from the Python side (V1.6.7).
+///
+/// Counters only: which path ran ('eager'/'jit'/'aot'/'device'), which error
+/// kinds fired, how many regions ended on each effective path, and the worst
+/// verified parity drift as a caller-scaled fixed-point integer (the caller
+/// passes drift * 1e9 so the FFI stays integer-only and allocation-free).
+#[derive(Debug, Default)]
+struct TelInner {
+    tiles_completed: u64,
+    path_counts: HashMap<String, u64>,
+    error_counts: HashMap<String, u64>,
+    region_counts: HashMap<String, u64>,
+    drift_max_nano: u64,
+    drift_samples: u64,
+}
+
+/// Rust-side telemetry aggregator (V1.6.7): the coordination half of
+/// ROADMAP 18.7's telemetry ownership. Thread-safe - workers record from
+/// concurrent threads exactly like the Python-side aggregation it mirrors.
+pub struct TelemetryCore {
+    inner: Mutex<TelInner>,
+    started: Instant,
+}
+
+impl TelemetryCore {
+    pub fn new() -> Self {
+        TelemetryCore {
+            inner: Mutex::new(TelInner::default()),
+            started: Instant::now(),
+        }
+    }
+
+    pub fn record_tile(&self, path: &str, error_kind: Option<&str>, drift_nano: u64) {
+        let mut inner = self.inner.lock().unwrap();
+        *inner.path_counts.entry(path.to_string()).or_insert(0) += 1;
+        inner.tiles_completed += 1;
+        if let Some(kind) = error_kind {
+            *inner.error_counts.entry(kind.to_string()).or_insert(0) += 1;
+        }
+        if drift_nano > 0 {
+            inner.drift_samples += 1;
+            if drift_nano > inner.drift_max_nano {
+                inner.drift_max_nano = drift_nano;
+            }
+        }
+    }
+
+    pub fn record_region(&self, effective_path: &str) {
+        let mut inner = self.inner.lock().unwrap();
+        *inner.region_counts.entry(effective_path.to_string()).or_insert(0) += 1;
+    }
+
+    pub fn path_count(&self, path: &str) -> u64 {
+        self.inner.lock().unwrap().path_counts.get(path).copied().unwrap_or(0)
+    }
+
+    pub fn error_count(&self, kind: &str) -> u64 {
+        self.inner.lock().unwrap().error_counts.get(kind).copied().unwrap_or(0)
+    }
+
+    pub fn region_count(&self, effective_path: &str) -> u64 {
+        self.inner.lock().unwrap().region_counts.get(effective_path).copied().unwrap_or(0)
+    }
+
+    pub fn elapsed_nano(&self) -> u64 {
+        self.started.elapsed().as_nanos() as u64
+    }
+}
+
+impl Default for TelemetryCore {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 // ---- Coarse-grained C ABI (18.7): dispatch tasks, never tensor ops. ----
@@ -487,6 +632,153 @@ pub extern "C" fn hg_coord_cancel_all(handle: *mut Coordinator) -> usize {
 /// `hg_coord_free(handle)`
 #[no_mangle]
 pub extern "C" fn hg_coord_free(handle: *mut Coordinator) {
+    if !handle.is_null() {
+        unsafe { drop(Box::from_raw(handle)) };
+    }
+}
+
+/// Fixed-layout stats snapshot for the FFI (V1.6.7). Field order IS the ABI -
+/// the Python side mirrors it with a ctypes Structure.
+#[repr(C)]
+pub struct HgCoordStats {
+    pub tasks_added: c_ulonglong,
+    pub tasks_submitted: c_ulonglong,
+    pub tasks_dispatched: c_ulonglong,
+    pub tasks_completed: c_ulonglong,
+    pub tasks_cancelled: c_ulonglong,
+    pub queue_full_rejections: c_ulonglong,
+    pub budget_rejections: c_ulonglong,
+    pub committed_bytes_peak: c_ulonglong,
+}
+
+/// `hg_coord_stats(handle, out) -> 0 ok, 1 null argument` (V1.6.7).
+#[no_mangle]
+pub extern "C" fn hg_coord_stats(handle: *mut Coordinator, out: *mut HgCoordStats) -> c_int {
+    if handle.is_null() || out.is_null() {
+        return 1;
+    }
+    let coordinator = unsafe { &*handle };
+    let stats = coordinator.run_stats();
+    unsafe {
+        (*out) = HgCoordStats {
+            tasks_added: stats.tasks_added as c_ulonglong,
+            tasks_submitted: stats.tasks_submitted as c_ulonglong,
+            tasks_dispatched: stats.tasks_dispatched as c_ulonglong,
+            tasks_completed: stats.tasks_completed as c_ulonglong,
+            tasks_cancelled: stats.tasks_cancelled as c_ulonglong,
+            queue_full_rejections: stats.queue_full_rejections as c_ulonglong,
+            budget_rejections: stats.budget_rejections as c_ulonglong,
+            committed_bytes_peak: stats.committed_bytes_peak as c_ulonglong,
+        };
+    }
+    0
+}
+
+/// `hg_tel_new() -> handle` (V1.6.7).
+#[no_mangle]
+pub extern "C" fn hg_tel_new() -> *mut TelemetryCore {
+    Box::into_raw(Box::new(TelemetryCore::new()))
+}
+
+/// `hg_tel_record_tile(handle, path, error_kind_or_null, drift_nano) -> 0 ok, 1 null handle`
+/// (V1.6.7). `path`/`error_kind` are borrowed C strings, never stored beyond
+/// the copied key; tensors never cross this boundary.
+#[no_mangle]
+pub extern "C" fn hg_tel_record_tile(
+    handle: *mut TelemetryCore,
+    path: *const c_char,
+    error_kind: *const c_char,
+    drift_nano: c_ulonglong,
+) -> c_int {
+    if handle.is_null() || path.is_null() {
+        return 1;
+    }
+    let core = unsafe { &*handle };
+    let path = unsafe { CStr::from_ptr(path) }.to_string_lossy().into_owned();
+    let kind = if error_kind.is_null() {
+        None
+    } else {
+        Some(unsafe { CStr::from_ptr(error_kind) }.to_string_lossy().into_owned())
+    };
+    core.record_tile(&path, kind.as_deref(), drift_nano as u64);
+    0
+}
+
+/// `hg_tel_record_region(handle, effective_path) -> 0 ok, 1 null` (V1.6.7).
+#[no_mangle]
+pub extern "C" fn hg_tel_record_region(handle: *mut TelemetryCore, effective_path: *const c_char) -> c_int {
+    if handle.is_null() || effective_path.is_null() {
+        return 1;
+    }
+    let core = unsafe { &*handle };
+    let path = unsafe { CStr::from_ptr(effective_path) }.to_string_lossy().into_owned();
+    core.record_region(&path);
+    0
+}
+
+/// `hg_tel_path_count(handle, path) -> count` (V1.6.7).
+#[no_mangle]
+pub extern "C" fn hg_tel_path_count(handle: *mut TelemetryCore, path: *const c_char) -> c_ulonglong {
+    if handle.is_null() || path.is_null() {
+        return 0;
+    }
+    let core = unsafe { &*handle };
+    let path = unsafe { CStr::from_ptr(path) }.to_string_lossy().into_owned();
+    core.path_count(&path) as c_ulonglong
+}
+
+/// `hg_tel_error_count(handle, kind) -> count` (V1.6.7).
+#[no_mangle]
+pub extern "C" fn hg_tel_error_count(handle: *mut TelemetryCore, kind: *const c_char) -> c_ulonglong {
+    if handle.is_null() || kind.is_null() {
+        return 0;
+    }
+    let core = unsafe { &*handle };
+    let kind = unsafe { CStr::from_ptr(kind) }.to_string_lossy().into_owned();
+    core.error_count(&kind) as c_ulonglong
+}
+
+/// `hg_tel_region_count(handle, effective_path) -> count` (V1.6.7).
+#[no_mangle]
+pub extern "C" fn hg_tel_region_count(handle: *mut TelemetryCore, effective_path: *const c_char) -> c_ulonglong {
+    if handle.is_null() || effective_path.is_null() {
+        return 0;
+    }
+    let core = unsafe { &*handle };
+    let path = unsafe { CStr::from_ptr(effective_path) }.to_string_lossy().into_owned();
+    core.region_count(&path) as c_ulonglong
+}
+
+/// `hg_tel_tiles_completed(handle) -> count` (V1.6.7).
+#[no_mangle]
+pub extern "C" fn hg_tel_tiles_completed(handle: *mut TelemetryCore) -> c_ulonglong {
+    if handle.is_null() {
+        return 0;
+    }
+    unsafe { &*handle }.inner.lock().unwrap().tiles_completed as c_ulonglong
+}
+
+/// `hg_tel_drift_max_nano(handle) -> worst scaled drift, 0 when unverified` (V1.6.7).
+#[no_mangle]
+pub extern "C" fn hg_tel_drift_max_nano(handle: *mut TelemetryCore) -> c_ulonglong {
+    if handle.is_null() {
+        return 0;
+    }
+    unsafe { &*handle }.inner.lock().unwrap().drift_max_nano as c_ulonglong
+}
+
+/// `hg_tel_elapsed_nano(handle) -> monotonic nanoseconds since new` (V1.6.7).
+#[no_mangle]
+pub extern "C" fn hg_tel_elapsed_nano(handle: *mut TelemetryCore) -> c_ulonglong {
+    if handle.is_null() {
+        return 0;
+    }
+    unsafe { &*handle }.elapsed_nano() as c_ulonglong
+}
+
+/// `hg_tel_free(handle)` (V1.6.7).
+#[no_mangle]
+pub extern "C" fn hg_tel_free(handle: *mut TelemetryCore) {
     if !handle.is_null() {
         unsafe { drop(Box::from_raw(handle)) };
     }
@@ -693,8 +985,99 @@ mod tests {
         assert_eq!(hg_coord_wait_dispatch(handle, 100), id);
         assert_eq!(hg_coord_complete(handle, id), 0);
         assert_eq!(hg_coord_committed_bytes(handle), 0);
+        let mut stats = HgCoordStats {
+            tasks_added: 0,
+            tasks_submitted: 0,
+            tasks_dispatched: 0,
+            tasks_completed: 0,
+            tasks_cancelled: 0,
+            queue_full_rejections: 0,
+            budget_rejections: 0,
+            committed_bytes_peak: 0,
+        };
+        assert_eq!(hg_coord_stats(handle, &mut stats), 0);
+        assert_eq!(stats.tasks_added, 1);
+        assert_eq!(stats.tasks_submitted, 1);
+        assert_eq!(stats.tasks_dispatched, 1);
+        assert_eq!(stats.tasks_completed, 1);
+        assert_eq!(stats.committed_bytes_peak, 96);
+        assert_eq!(hg_coord_stats(handle, std::ptr::null_mut()), 1);
         hg_coord_set_feed_done(handle);
         assert_eq!(hg_coord_wait_dispatch(handle, 200), 0);
         hg_coord_free(handle);
     }
+
+#[test]
+fn telemetry_core_counts_paths_errors_regions_and_drift() {
+    let handle = hg_tel_new();
+    let path = b"aot\0".as_ptr() as *const c_char;
+    let jit = b"jit\0".as_ptr() as *const c_char;
+    let none = std::ptr::null::<c_char>();
+    let err = b"backend_failure\0".as_ptr() as *const c_char;
+    assert_eq!(hg_tel_record_tile(handle, path, none, 0), 0);
+    assert_eq!(hg_tel_record_tile(handle, path, none, 5_000_000), 0);
+    assert_eq!(hg_tel_record_tile(handle, jit, err, 12_000_000), 0);
+    assert_eq!(hg_tel_record_tile(handle, path, err, 1_000_000), 0);
+    let eager = b"eager\0".as_ptr() as *const c_char;
+    assert_eq!(hg_tel_record_region(handle, eager), 0);
+    assert_eq!(hg_tel_record_region(handle, eager), 0);
+    assert_eq!(hg_tel_record_region(handle, path), 0);
+    assert_eq!(hg_tel_tiles_completed(handle), 4);
+    assert_eq!(hg_tel_path_count(handle, path), 3);
+    assert_eq!(hg_tel_path_count(handle, jit), 1);
+    assert_eq!(hg_tel_error_count(handle, err), 2);
+    assert_eq!(hg_tel_region_count(handle, eager), 2);
+    assert_eq!(hg_tel_region_count(handle, path), 1);
+    assert_eq!(hg_tel_drift_max_nano(handle), 12_000_000);
+    assert!(hg_tel_elapsed_nano(handle) > 0);
+    hg_tel_free(handle);
+}
+
+#[test]
+fn telemetry_core_rejects_null_handles() {
+    let path = b"aot\0".as_ptr() as *const c_char;
+    assert_eq!(hg_tel_record_tile(std::ptr::null_mut(), path, std::ptr::null(), 0), 1);
+    assert_eq!(hg_tel_record_region(std::ptr::null_mut(), path), 1);
+    assert_eq!(hg_tel_tiles_completed(std::ptr::null_mut()), 0);
+    assert_eq!(hg_tel_drift_max_nano(std::ptr::null_mut()), 0);
+    assert_eq!(hg_tel_elapsed_nano(std::ptr::null_mut()), 0);
+}
+
+#[test]
+fn coordinator_run_stats_track_counters_and_cancellation() {
+    let coordinator = Coordinator::new(2, 1000);
+    let a = coordinator.add_task("region-a", &[], 10);
+    let b = coordinator.add_task("region-b", &[a], 20);
+    assert_eq!(coordinator.submit(a), Ok(TaskState::Queued));
+    assert_eq!(coordinator.submit(b), Ok(TaskState::Queued));
+    assert_eq!(coordinator.dispatch(), Some(a));
+    assert_eq!(coordinator.complete(a), Ok(()));
+    assert_eq!(coordinator.dispatch(), Some(b));
+    assert_eq!(coordinator.complete(b), Ok(()));
+    let stats = coordinator.run_stats();
+    assert_eq!(stats.tasks_added, 2);
+    assert_eq!(stats.tasks_submitted, 2);
+    assert_eq!(stats.tasks_dispatched, 2);
+    assert_eq!(stats.tasks_completed, 2);
+    assert_eq!(stats.tasks_cancelled, 0);
+    assert_eq!(stats.committed_bytes_peak, 30);
+}
+
+#[test]
+fn coordinator_run_stats_record_admission_rejections() {
+    let coordinator = Coordinator::new(1, 100);
+    let a = coordinator.add_task("region-a", &[], 10);
+    let b = coordinator.add_task("region-b", &[], 10);
+    let c = coordinator.add_task("region-c", &[], 200);
+    assert_eq!(coordinator.submit(a), Ok(TaskState::Queued));
+    assert_eq!(coordinator.submit(b), Err(CoordError::QueueFull));
+    assert_eq!(coordinator.submit(c), Err(CoordError::OverBudget));
+    let stats = coordinator.run_stats();
+    assert_eq!(stats.queue_full_rejections, 1);
+    assert_eq!(stats.budget_rejections, 1);
+    assert_eq!(stats.tasks_submitted, 1);
+    assert_eq!(stats.tasks_added, 3);
+    assert_eq!(coordinator.cancel_all(), 3);
+    assert_eq!(coordinator.run_stats().tasks_cancelled, 3);
+}
 }

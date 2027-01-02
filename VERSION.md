@@ -9,6 +9,45 @@ attribution specifics.
 
 ---
 
+## V1.6.7
+
+Rust core expansion (V1.6.7, Phase D of the JIT/AOT maturing plan, ROADMAP
+18.7): the Rust coordination core takes over the two 18.7 responsibilities
+it did not yet own, both strictly coordination-only - no tensor data, no
+model loading, no kernels cross the FFI:
+
+- **Run statistics**: the coordinator now aggregates added/submitted/
+  dispatched/completed/cancelled task counters, queue-full and budget
+  admission rejections, and the committed-bytes peak; `hg_coord_stats`
+  returns them through a fixed-layout snapshot struct mirrored by a ctypes
+  Structure (`CoordStats`), and `RustBridge.run_stats()` surfaces them to
+  Python (returning None - never a guess - when the shared library is
+  absent or predates the symbol, the additive-boundary pattern from V1.5.7).
+- **Telemetry aggregation**: a new `TelemetryCore` in Rust
+  (`hg_tel_new/record_tile/record_region/...`) counts per-tile execution
+  paths, error kinds, per-region effective paths, drift samples (drift
+  crosses as a caller-scaled fixed-point integer so the FFI stays
+  integer-only and allocation-free), and monotonic elapsed time.
+  `realesrgan/exec/telemetry_core.py` wraps it behind a protocol with an
+  identical pure-Python implementation (`build_telemetry_core()`), so the
+  executor's telemetry now records which aggregation backend is live
+  (`telemetry_core: 'rust-prototype' | 'python-fallback'`) and appends a
+  `core_stats` snapshot to every run - a Rust FFI failure mid-run degrades
+  to no-op recording with `degraded: True`, recorded evidence rather than a
+  worker exception. A real FFI bug was caught building this: an undeclared
+  restype on `hg_tel_new` truncated the 64-bit handle to 32 bits and
+  segfaulted the first executor run - all handle-returning symbols now
+  declare `restype = c_void_p`.
+
+**Honest composition measurement** (the 18.7 planning target is ~20% Rust /
+80% Python by code): the coordination core is currently 1,083 Rust lines
+against 24,643 Python engine lines (~4.2% Rust) - well below the target,
+and per 18.7's own rule the deviation stands documented instead of chasing
+the percentage by reimplementing model loading or GPU kernels. New suite
+`ESR Test/test_exec_rust_expansion.py` (9 tests + Rust-side unit tests for
+stats and telemetry, wired into CI with a cargo build + cargo test step
+that makes CI exercise the Rust core for the first time).
+
 ## V1.6.6
 
 Mixed-region execution (V1.6.6, Phase C of the JIT/AOT maturing plan,

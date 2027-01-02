@@ -30,6 +30,7 @@ from .jit_path import prepare_jit_region, warm_jit_async
 from .onnx_path import DEFAULT_DRIFT_TOLERANCE, execute_aot_region, max_abs_drift, prepare_aot_region
 from .policy import PressureMonitor, RuntimeState, resolve_tile_size
 from .regions import REGION_MODES, partition_regions, region_summary
+from .telemetry_core import build_telemetry_core
 
 COORDINATOR_LIB_ENV = 'HG_COORDINATOR_LIB'
 DEFAULT_COORDINATOR_LIB = (
@@ -39,6 +40,24 @@ SUBMIT_OK = 0
 SUBMIT_QUEUE_FULL = 1
 SUBMIT_OVER_BUDGET = 2
 SUBMIT_UNKNOWN = 3
+
+
+class CoordStats(ctypes.Structure):
+    """Mirror of the Rust ``HgCoordStats`` snapshot struct (V1.6.7).
+
+    Field order IS the ABI - it must match ``rust/coordinator/src/lib.rs``
+    exactly (eight c_ulonglong counters, fixed layout).
+    """
+    _fields_ = [
+        ('tasks_added', ctypes.c_ulonglong),
+        ('tasks_submitted', ctypes.c_ulonglong),
+        ('tasks_dispatched', ctypes.c_ulonglong),
+        ('tasks_completed', ctypes.c_ulonglong),
+        ('tasks_cancelled', ctypes.c_ulonglong),
+        ('queue_full_rejections', ctypes.c_ulonglong),
+        ('budget_rejections', ctypes.c_ulonglong),
+        ('committed_bytes_peak', ctypes.c_ulonglong),
+    ]
 
 
 class RustBridge:
@@ -171,6 +190,33 @@ class RustBridge:
         if self._lib is not None and self._handle is not None:
             self._lib.hg_coord_free(self._handle)
             self._handle = None
+
+    def run_stats(self):
+        """Aggregated run counters from the Rust core (V1.6.7), or None.
+
+        None means the shared library is absent or predates the V1.6.7
+        ``hg_coord_stats`` symbol - the additive-boundary pattern from
+        V1.5.7: an older library keeps working, the missing capability is
+        reported, never silently substituted.
+        """
+        if self._lib is None or not hasattr(self._lib, 'hg_coord_stats'):
+            return None
+        self._lib.hg_coord_stats.argtypes = [ctypes.c_void_p, ctypes.POINTER(CoordStats)]
+        self._lib.hg_coord_stats.restype = ctypes.c_int
+        stats = CoordStats()
+        code = self._lib.hg_coord_stats(ctypes.c_void_p(self._handle), ctypes.byref(stats))
+        if code != 0:
+            return None
+        return {
+            'tasks_added': stats.tasks_added,
+            'tasks_submitted': stats.tasks_submitted,
+            'tasks_dispatched': stats.tasks_dispatched,
+            'tasks_completed': stats.tasks_completed,
+            'tasks_cancelled': stats.tasks_cancelled,
+            'queue_full_rejections': stats.queue_full_rejections,
+            'budget_rejections': stats.budget_rejections,
+            'committed_bytes_peak': stats.committed_bytes_peak,
+        }
 
 
 class PythonTaskQueue:
@@ -1066,6 +1112,8 @@ class CooperativeExecutor:
             'parity_skipped_tiles': 0,
         }
         run_started = time.perf_counter()
+        telemetry_core = build_telemetry_core()
+        telemetry['telemetry_core'] = telemetry_core.backend
         first_crop = crops[0][2]
         shape_signature = self._run_shape_signature(crops)
         session = self._ensure_aot_session(first_crop, dtype_key, device_class, telemetry, shape_signature)
@@ -1197,6 +1245,7 @@ class CooperativeExecutor:
                         if error_kind is not None:
                             telemetry['error_kinds'].append(error_kind.value)
                     recorded = True
+                    telemetry_core.record_tile(tile_path, None if error_kind is None else error_kind.value, drift)
                     self._record_region_result(tile_regions, region_state, region_lock, telemetry, tile_index,
                                                tile_path, error_kind, drift, latency)
                     if output.dim() == 3:
@@ -1230,6 +1279,7 @@ class CooperativeExecutor:
                             telemetry['tile_latencies'].append(time.perf_counter() - tile_started)
                             telemetry['tiles_completed'] += 1
                             telemetry['tile_paths'].append('zero-filled')
+                            telemetry_core.record_tile('zero-filled', ExecutionErrorKind.BACKEND_FAILURE.value, None)
                             if self.parity:
                                 telemetry['parity_skipped_tiles'] += 1
                 finally:
@@ -1326,8 +1376,12 @@ class CooperativeExecutor:
         if self.region_mode == 'shape':
             telemetry['regions'] = region_summary(region_state)
             telemetry['mixed_region_used'] = (len({entry['effective_path'] for entry in telemetry['regions']}) > 1)
+            for entry in telemetry['regions']:
+                telemetry_core.record_region(entry['effective_path'])
         else:
             telemetry['regions'] = []
             telemetry['mixed_region_used'] = False
+        telemetry['core_stats'] = telemetry_core.snapshot()
+        telemetry_core.close()
         telemetry['wall_seconds'] = run_finished - run_started
         return stitch, telemetry
