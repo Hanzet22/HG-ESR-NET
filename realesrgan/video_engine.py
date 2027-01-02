@@ -101,26 +101,15 @@ reports status 'partial' with the frames written so far. Pre-flight and
 codec errors raise, as in the sequential reference.
 """
 
+import cv2
 import logging
+import numpy as np
 import os
 import threading
 import time
 
-import cv2
-import numpy as np
-
-from .video_umrs import (
-    DEFAULT_MAX_INFLIGHT_BYTES,
-    AdaptiveScheduler,
-    BoundedChannel,
-    CancellationToken,
-    CancelledError,
-    ChannelClosed,
-    FrameTask,
-    MemoryLedger,
-    OOMGuard,
-    WAIT_SLICE_SECONDS,
-)
+from .video_umrs import (DEFAULT_MAX_INFLIGHT_BYTES, WAIT_SLICE_SECONDS, AdaptiveScheduler, BoundedChannel,
+                         CancellationToken, CancelledError, ChannelClosed, FrameTask, MemoryLedger, OOMGuard)
 
 logger = logging.getLogger('realesrgan.video_engine')
 
@@ -163,18 +152,16 @@ def _open_writer(output_path, frame_size, fps, encoder_chain):
     tried = []
     for tag in encoder_chain:
         if len(tag) != 4:
-            raise VideoEncodeError(
-                f'fourcc tags must be exactly 4 characters, got {tag!r}.')
+            raise VideoEncodeError(f'fourcc tags must be exactly 4 characters, got {tag!r}.')
         writer = cv2.VideoWriter(output_path, cv2.VideoWriter_fourcc(*tag), fps, frame_size)
         if writer.isOpened():
             return writer, tag
         tried.append(tag)
     ext = os.path.splitext(output_path)[1] or 'no extension'
-    raise VideoEncodeError(
-        f'OpenCV VideoWriter could not open {output_path} for writing: no usable codec. '
-        f'Tried codecs: {tried if tried else "none - encoder_chain is empty"} '
-        f'(container {ext}, frame size {frame_size[0]}x{frame_size[1]} @ {fps:g} fps). '
-        f'The container, codec, or frame geometry may be unsupported by this OpenCV build.')
+    raise VideoEncodeError(f'OpenCV VideoWriter could not open {output_path} for writing: no usable codec. '
+                           f'Tried codecs: {tried if tried else "none - encoder_chain is empty"} '
+                           f'(container {ext}, frame size {frame_size[0]}x{frame_size[1]} @ {fps:g} fps). '
+                           f'The container, codec, or frame geometry may be unsupported by this OpenCV build.')
 
 
 def _validate_io_args(input_path, output_path, encoder_chain):
@@ -183,16 +170,14 @@ def _validate_io_args(input_path, output_path, encoder_chain):
     messages, and same raise order as the sequential reference always had."""
     ext = os.path.splitext(output_path)[1].lower()
     if ext not in SUPPORTED_CONTAINERS:
-        raise ValueError(
-            f'Unsupported output container {ext!r} for {output_path}. '
-            f'This cv2-scoped engine writes {list(SUPPORTED_CONTAINERS)} only.')
+        raise ValueError(f'Unsupported output container {ext!r} for {output_path}. '
+                         f'This cv2-scoped engine writes {list(SUPPORTED_CONTAINERS)} only.')
     if os.path.abspath(input_path) == os.path.abspath(output_path):
         raise ValueError('input_path and output_path must differ - the source is '
                          'decoded while the output is written.')
     if not encoder_chain:
-        raise VideoEncodeError(
-            'No codecs to try: encoder_chain is empty (tried codecs: none). '
-            'Pass fourcc tags such as ' + repr(DEFAULT_ENCODER_CHAIN) + '.')
+        raise VideoEncodeError('No codecs to try: encoder_chain is empty (tried codecs: none). '
+                               'Pass fourcc tags such as ' + repr(DEFAULT_ENCODER_CHAIN) + '.')
 
 
 def _open_source(input_path, log):
@@ -205,9 +190,8 @@ def _open_source(input_path, log):
     the inventory and never trusted for control flow."""
     cap = cv2.VideoCapture(input_path)
     if not cap.isOpened():
-        raise ValueError(
-            f'cv2.VideoCapture could not open {input_path} - the file is missing, '
-            f'unreadable, or has no decodable video stream.')
+        raise ValueError(f'cv2.VideoCapture could not open {input_path} - the file is missing, '
+                         f'unreadable, or has no decodable video stream.')
 
     fps_in = float(cap.get(cv2.CAP_PROP_FPS))
     width = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
@@ -218,19 +202,22 @@ def _open_source(input_path, log):
 
     if not (0.0 < fps_in < float('inf')):
         cap.release()
-        raise ValueError(
-            f'Could not determine a valid frame rate for {input_path} '
-            f'(CAP_PROP_FPS={fps_in}). The stream is corrupted or VFR with unusable '
-            f'average-fps metadata; this CFR baseline cannot proceed.')
+        raise ValueError(f'Could not determine a valid frame rate for {input_path} '
+                         f'(CAP_PROP_FPS={fps_in}). The stream is corrupted or VFR with unusable '
+                         f'average-fps metadata; this CFR baseline cannot proceed.')
     if width <= 0 or height <= 0:
         cap.release()
-        raise ValueError(
-            f'Could not determine frame dimensions for {input_path} ({width}x{height}).')
+        raise ValueError(f'Could not determine frame dimensions for {input_path} ({width}x{height}).')
     return cap, fps_in, width, height, meta_frames
 
 
-def process_video(upsampler, input_path, output_path, outscale=None,
-                  encoder_chain=DEFAULT_ENCODER_CHAIN, progress_every=30, log=None,
+def process_video(upsampler,
+                  input_path,
+                  output_path,
+                  outscale=None,
+                  encoder_chain=DEFAULT_ENCODER_CHAIN,
+                  progress_every=30,
+                  log=None,
                   fps_override=None):
     """Stream-decode a video, run framewise image SR per frame, and encode.
 
@@ -282,8 +269,7 @@ def process_video(upsampler, input_path, output_path, outscale=None,
         fps_override = float(fps_override)
         if not (0.0 < fps_override < float('inf')):
             cap.release()
-            raise ValueError(
-                f'fps_override must be a positive, finite frame rate, got {fps_override!r}.')
+            raise ValueError(f'fps_override must be a positive, finite frame rate, got {fps_override!r}.')
     fps_out = fps_in if fps_override is None else fps_override
 
     started = time.monotonic()
@@ -310,20 +296,17 @@ def process_video(upsampler, input_path, output_path, outscale=None,
             out, _ = upsampler.enhance(frame, outscale=outscale)
 
             if writer is None:
-                if not (isinstance(out, np.ndarray) and out.ndim == 3
-                        and out.shape[2] == 3 and out.dtype == np.uint8):
-                    raise ValueError(
-                        f'The upsampler returned {type(out).__name__} with dtype '
-                        f'{getattr(out, "dtype", None)} - cv2.VideoWriter needs a '
-                        f'uint8 HxWx3 (BGR) array; RealESRGANer.enhance() on 8-bit '
-                        f'BGR frames satisfies this.')
+                if not (isinstance(out, np.ndarray) and out.ndim == 3 and out.shape[2] == 3 and out.dtype == np.uint8):
+                    raise ValueError(f'The upsampler returned {type(out).__name__} with dtype '
+                                     f'{getattr(out, "dtype", None)} - cv2.VideoWriter needs a '
+                                     f'uint8 HxWx3 (BGR) array; RealESRGANer.enhance() on 8-bit '
+                                     f'BGR frames satisfies this.')
                 frame_size = (out.shape[1], out.shape[0])
                 writer, encoder = _open_writer(output_path, frame_size, fps_out, encoder_chain)
             elif (out.shape[1], out.shape[0]) != frame_size:
-                raise ValueError(
-                    f'upsampler output size changed mid-stream: first frame was '
-                    f'{frame_size[0]}x{frame_size[1]}, frame {frames_read} is '
-                    f'{out.shape[1]}x{out.shape[0]}.')
+                raise ValueError(f'upsampler output size changed mid-stream: first frame was '
+                                 f'{frame_size[0]}x{frame_size[1]}, frame {frames_read} is '
+                                 f'{out.shape[1]}x{out.shape[0]}.')
 
             writer.write(out)
             frames_written += 1
@@ -334,9 +317,8 @@ def process_video(upsampler, input_path, output_path, outscale=None,
             out = None  # drop the in-flight window before reading the next frame
 
         if frames_written == 0:
-            raise ValueError(
-                f'No frames could be decoded from {input_path} '
-                f'(container metadata claimed ~{meta_frames}).')
+            raise ValueError(f'No frames could be decoded from {input_path} '
+                             f'(container metadata claimed ~{meta_frames}).')
         status = 'completed'
     except KeyboardInterrupt:
         status = 'partial'
@@ -456,10 +438,15 @@ class _InflightWindow:
             self._cond.notify_all()
 
 
-def process_video_pipelined(upsampler, input_path, output_path, outscale=None,
+def process_video_pipelined(upsampler,
+                            input_path,
+                            output_path,
+                            outscale=None,
                             encoder_chain=DEFAULT_ENCODER_CHAIN,
                             max_inflight_frames=DEFAULT_MAX_INFLIGHT_FRAMES,
-                            progress_every=30, logger=None, token=None):
+                            progress_every=30,
+                            logger=None,
+                            token=None):
     """Pipelined V2 engine: the sequential reference's three stages on
     dedicated threads, wired with the UMRS primitives (ROADMAP 15.11 V2
     "UMRS hardening" + section 15.7).
@@ -557,13 +544,13 @@ def process_video_pipelined(upsampler, input_path, output_path, outscale=None,
     cap, fps_in, _, _, meta_frames = _open_source(input_path, log)
 
     started = time.monotonic()
-    frames_read = 0      # decoder thread only
+    frames_read = 0  # decoder thread only
     frames_inferred = 0  # inference thread only
-    frames_written = 0   # encoder thread only
-    encoder = None       # encoder thread only
-    error = None         # first stage failure message -> status 'failed'
+    frames_written = 0  # encoder thread only
+    encoder = None  # encoder thread only
+    error = None  # first stage failure message -> status 'failed'
     interrupted = False  # KeyboardInterrupt seen in any stage or the join loop
-    video_exc = None     # VideoEncodeError from the encoder thread, re-raised
+    video_exc = None  # VideoEncodeError from the encoder thread, re-raised
     state_lock = threading.Lock()
 
     token = token if token is not None else CancellationToken()
@@ -575,13 +562,11 @@ def process_video_pipelined(upsampler, input_path, output_path, outscale=None,
     # max_inflight_frames frames AND DEFAULT_MAX_INFLIGHT_BYTES bytes
     # (ROADMAP 15.7 "Bounded temporal buffers" wants a count AND a byte
     # bound; the byte budget is the shared UMRS default).
-    chan_decode = BoundedChannel(maxsize=max_inflight_frames,
-                                 max_bytes=DEFAULT_MAX_INFLIGHT_BYTES, token=token)
-    chan_encode = BoundedChannel(maxsize=max_inflight_frames,
-                                 max_bytes=DEFAULT_MAX_INFLIGHT_BYTES, token=token)
+    chan_decode = BoundedChannel(maxsize=max_inflight_frames, max_bytes=DEFAULT_MAX_INFLIGHT_BYTES, token=token)
+    chan_encode = BoundedChannel(maxsize=max_inflight_frames, max_bytes=DEFAULT_MAX_INFLIGHT_BYTES, token=token)
 
-    oom_attempts = 0      # OOMGuard.attempts_used summed over all enhance calls
-    oom_retries = 0       # OOM retries that actually fired on_oom
+    oom_attempts = 0  # OOMGuard.attempts_used summed over all enhance calls
+    oom_retries = 0  # OOM retries that actually fired on_oom
     oom_adjustments = []  # adjustment descriptions, in order (section 16.4)
 
     def _on_oom_shrink_window(attempt):
@@ -627,8 +612,7 @@ def process_video_pipelined(upsampler, input_path, output_path, outscale=None,
             log.info(f'adaptive scheduler: warm-up complete, but an OOM adjustment already '
                      f'shrank the in-flight window to {window.value} - adaptive sizing skipped')
             return True
-        suggested = AdaptiveScheduler.suggest_prefetch(
-            decode_tput, infer_tput, max_frames=_ADAPTIVE_WINDOW_MAX)
+        suggested = AdaptiveScheduler.suggest_prefetch(decode_tput, infer_tput, max_frames=_ADAPTIVE_WINDOW_MAX)
         suggested = max(_ADAPTIVE_WINDOW_MIN, min(_ADAPTIVE_WINDOW_MAX, suggested))
         previous = window.value
         window.set_value(suggested)
@@ -709,21 +693,18 @@ def process_video_pipelined(upsampler, input_path, output_path, outscale=None,
                         oom_retries += len(oom_guard.adjustments)
                         oom_adjustments.extend(oom_guard.adjustments)
                 scheduler.record('infer', time.perf_counter() - t0)
-                if not (isinstance(out, np.ndarray) and out.ndim == 3
-                        and out.shape[2] == 3 and out.dtype == np.uint8):
-                    raise ValueError(
-                        f'The upsampler returned {type(out).__name__} with dtype '
-                        f'{getattr(out, "dtype", None)} - cv2.VideoWriter needs a '
-                        f'uint8 HxWx3 (BGR) array; RealESRGANer.enhance() on 8-bit '
-                        f'BGR frames satisfies this.')
+                if not (isinstance(out, np.ndarray) and out.ndim == 3 and out.shape[2] == 3 and out.dtype == np.uint8):
+                    raise ValueError(f'The upsampler returned {type(out).__name__} with dtype '
+                                     f'{getattr(out, "dtype", None)} - cv2.VideoWriter needs a '
+                                     f'uint8 HxWx3 (BGR) array; RealESRGANer.enhance() on 8-bit '
+                                     f'BGR frames satisfies this.')
                 out_size = (out.shape[1], out.shape[0])
                 if expected_size is None:
                     expected_size = out_size
                 elif out_size != expected_size:
-                    raise ValueError(
-                        f'upsampler output size changed mid-stream: first frame was '
-                        f'{expected_size[0]}x{expected_size[1]}, frame {task.index} is '
-                        f'{out_size[0]}x{out_size[1]}.')
+                    raise ValueError(f'upsampler output size changed mid-stream: first frame was '
+                                     f'{expected_size[0]}x{expected_size[1]}, frame {task.index} is '
+                                     f'{out_size[0]}x{out_size[1]}.')
                 out_task = FrameTask(task.index, out)
                 chan_encode.put(out_task)
                 out_bytes = out_task.bytes_estimate
@@ -764,13 +745,11 @@ def process_video_pipelined(upsampler, input_path, output_path, outscale=None,
                 ledger.account('encode', -out_bytes)
                 if writer is None:
                     frame_size = (task.frame.shape[1], task.frame.shape[0])
-                    writer, encoder = _open_writer(output_path, frame_size, fps_in,
-                                                   encoder_chain)
+                    writer, encoder = _open_writer(output_path, frame_size, fps_in, encoder_chain)
                 elif (task.frame.shape[1], task.frame.shape[0]) != frame_size:
-                    raise ValueError(
-                        f'encoder stage saw inconsistent frame geometry: first frame was '
-                        f'{frame_size[0]}x{frame_size[1]}, frame {task.index} is '
-                        f'{task.frame.shape[1]}x{task.frame.shape[0]}.')
+                    raise ValueError(f'encoder stage saw inconsistent frame geometry: first frame was '
+                                     f'{frame_size[0]}x{frame_size[1]}, frame {task.index} is '
+                                     f'{task.frame.shape[1]}x{task.frame.shape[0]}.')
                 t0 = time.perf_counter()
                 writer.write(task.frame)
                 scheduler.record('encode', time.perf_counter() - t0)
@@ -929,9 +908,8 @@ def _exec_enhance_frame(executor, upsampler, frame, outscale, dtype_key):
     from realesrgan.utils import _finalize_tensor_to_numpy, normalize_to_unit_float, safe_resize
 
     if not (isinstance(frame, np.ndarray) and frame.ndim == 3 and frame.shape[2] == 3):
-        raise ValueError(
-            f'the exec engine supports the 3-channel BGR frames cv2.VideoCapture decodes, got '
-            f'{type(frame).__name__} with shape {getattr(frame, "shape", None)}.')
+        raise ValueError(f'the exec engine supports the 3-channel BGR frames cv2.VideoCapture decodes, got '
+                         f'{type(frame).__name__} with shape {getattr(frame, "shape", None)}.')
     h_input, w_input = frame.shape[0:2]
     img, max_range, out_dtype = normalize_to_unit_float(frame)
     img = img[:, :, [2, 1, 0]]  # BGR -> RGB, exactly what enhance() feeds pre_process
@@ -945,9 +923,17 @@ def _exec_enhance_frame(executor, upsampler, frame, outscale, dtype_key):
     return out_img, telemetry
 
 
-def process_video_exec(upsampler, input_path, output_path, outscale=None, tile=0,
-                       encoder_chain=DEFAULT_ENCODER_CHAIN, progress_every=30, log=None,
-                       fps_override=None, max_workers=2, cache_dir=None):
+def process_video_exec(upsampler,
+                       input_path,
+                       output_path,
+                       outscale=None,
+                       tile=0,
+                       encoder_chain=DEFAULT_ENCODER_CHAIN,
+                       progress_every=30,
+                       log=None,
+                       fps_override=None,
+                       max_workers=2,
+                       cache_dir=None):
     """process_video() with the per-tile inference routed through the
     CooperativeExecutor (realesrgan/exec, ROADMAP 18) - the --exec video mode.
 
@@ -1023,10 +1009,9 @@ def process_video_exec(upsampler, input_path, output_path, outscale=None, tile=0
     post_process = getattr(upsampler, 'post_process', None)
     if model is None or pre_process is None or post_process is None or \
             getattr(upsampler, 'scale', None) is None:
-        raise ValueError(
-            'process_video_exec needs a RealESRGANer-style upsampler exposing .model, .scale, '
-            'pre_process() and post_process() - the cooperative engine reuses the native '
-            'preprocessing/finalization and swaps only the per-tile execution.')
+        raise ValueError('process_video_exec needs a RealESRGANer-style upsampler exposing .model, .scale, '
+                         'pre_process() and post_process() - the cooperative engine reuses the native '
+                         'preprocessing/finalization and swaps only the per-tile execution.')
 
     _validate_io_args(input_path, output_path, encoder_chain)
     cap, fps_in, _, _, meta_frames = _open_source(input_path, log)
@@ -1035,8 +1020,7 @@ def process_video_exec(upsampler, input_path, output_path, outscale=None, tile=0
         fps_override = float(fps_override)
         if not (0.0 < fps_override < float('inf')):
             cap.release()
-            raise ValueError(
-                f'fps_override must be a positive, finite frame rate, got {fps_override!r}.')
+            raise ValueError(f'fps_override must be a positive, finite frame rate, got {fps_override!r}.')
     fps_out = fps_in if fps_override is None else fps_override
 
     cache_ctx = None
@@ -1087,27 +1071,23 @@ def process_video_exec(upsampler, input_path, output_path, outscale=None, tile=0
             out, telemetry = _exec_enhance_frame(executor, upsampler, frame, outscale, dtype_key)
 
             if writer is None:
-                if not (isinstance(out, np.ndarray) and out.ndim == 3
-                        and out.shape[2] == 3 and out.dtype == np.uint8):
-                    raise ValueError(
-                        f'the exec engine produced {type(out).__name__} with dtype '
-                        f'{getattr(out, "dtype", None)} - cv2.VideoWriter needs a '
-                        f'uint8 HxWx3 (BGR) array.')
+                if not (isinstance(out, np.ndarray) and out.ndim == 3 and out.shape[2] == 3 and out.dtype == np.uint8):
+                    raise ValueError(f'the exec engine produced {type(out).__name__} with dtype '
+                                     f'{getattr(out, "dtype", None)} - cv2.VideoWriter needs a '
+                                     f'uint8 HxWx3 (BGR) array.')
                 frame_size = (out.shape[1], out.shape[0])
                 writer, encoder = _open_writer(output_path, frame_size, fps_out, encoder_chain)
             elif (out.shape[1], out.shape[0]) != frame_size:
-                raise ValueError(
-                    f'exec engine output size changed mid-stream: first frame was '
-                    f'{frame_size[0]}x{frame_size[1]}, frame {frames_read} is '
-                    f'{out.shape[1]}x{out.shape[0]}.')
+                raise ValueError(f'exec engine output size changed mid-stream: first frame was '
+                                 f'{frame_size[0]}x{frame_size[1]}, frame {frames_read} is '
+                                 f'{out.shape[1]}x{out.shape[0]}.')
 
             writer.write(out)
             frames_written += 1
             exec_summary['coordinator_backend'] = telemetry.get('coordinator_backend',
                                                                 exec_summary['coordinator_backend'])
             exec_summary['tiles'] += int(telemetry.get('tiles_completed', 0))
-            exec_summary['drift_max'] = max(exec_summary['drift_max'],
-                                            float(telemetry.get('drift_max', 0.0)))
+            exec_summary['drift_max'] = max(exec_summary['drift_max'], float(telemetry.get('drift_max', 0.0)))
             exec_summary['error_kinds'].extend(telemetry.get('error_kinds', []))
             if progress_every > 0 and frames_read % progress_every == 0:
                 log.info(f'progress: {frames_read} frames decoded / {frames_written} '
@@ -1116,9 +1096,8 @@ def process_video_exec(upsampler, input_path, output_path, outscale=None, tile=0
             out = None  # drop the in-flight window before reading the next frame
 
         if frames_written == 0:
-            raise ValueError(
-                f'No frames could be decoded from {input_path} '
-                f'(container metadata claimed ~{meta_frames}).')
+            raise ValueError(f'No frames could be decoded from {input_path} '
+                             f'(container metadata claimed ~{meta_frames}).')
         status = 'completed'
     except KeyboardInterrupt:
         status = 'partial'

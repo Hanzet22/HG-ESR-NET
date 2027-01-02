@@ -44,10 +44,9 @@ Usage
     python test_video_stre.py
 """
 
-import sys
-
 import cv2
 import numpy as np
+import sys
 
 W, H, FPS, N_SRC = 64, 48, 24, 12
 BG, SQ, SQ_SIZE = 40, 200, 8
@@ -67,8 +66,7 @@ def _moving_square_clip(n, w=W, h=H):
 
 def _sr2x(frame):
     """The '2x SR callable': deterministic cubic resize, fresh allocation."""
-    return cv2.resize(frame, (frame.shape[1] * 2, frame.shape[0] * 2),
-                      interpolation=cv2.INTER_CUBIC)
+    return cv2.resize(frame, (frame.shape[1] * 2, frame.shape[0] * 2), interpolation=cv2.INTER_CUBIC)
 
 
 def _identity(frame):
@@ -89,9 +87,12 @@ def check_request():
     from realesrgan.video_stre import STRERequest
 
     frames = _moving_square_clip(4)
-    req = STRERequest(source_frames=[(f, k / FPS) for k, f in enumerate(frames)],
-                      output_fps=FPS * 2, output_scale=2, spatial_scale=2,
-                      temporal_scale=2)
+    req = STRERequest(
+        source_frames=[(f, k / FPS) for k, f in enumerate(frames)],
+        output_fps=FPS * 2,
+        output_scale=2,
+        spatial_scale=2,
+        temporal_scale=2)
     assert req.window_size == 2 and req.overlap == 0, 'unexpected defaults'
     assert req.boundary_policy == 'replicate', 'unexpected boundary default'
     assert req.timestamp_policy == 'monotonic', 'unexpected ts default'
@@ -103,48 +104,29 @@ def check_request():
     assert req.temporal_scale == 2, 'temporal_scale=2.0 must coerce to 2'
     print('  OK   temporal_scale=2.0 coerced to the whole number 2')
 
-    _expect_value_error(lambda: STRERequest(source_frames=[(frames[0], 0.0)],
-                                            temporal_scale=1.5),
-                        'temporal_scale=1.5')
-    _expect_value_error(lambda: STRERequest(source_frames=[(frames[0], 0.0)],
-                                            temporal_scale=0),
-                        'temporal_scale=0')
-    _expect_value_error(lambda: STRERequest(source_frames=[(frames[0], 0.0)],
-                                            spatial_scale='2'),
-                        "spatial_scale='2'")
-    _expect_value_error(lambda: STRERequest(source_frames=[(frames[0], 0.0)],
-                                            output_scale=0),
-                        'output_scale=0')
-    _expect_value_error(lambda: STRERequest(source_frames=[(frames[0], 0.0)],
-                                            window_size=1, overlap=1),
+    _expect_value_error(lambda: STRERequest(source_frames=[(frames[0], 0.0)], temporal_scale=1.5), 'temporal_scale=1.5')
+    _expect_value_error(lambda: STRERequest(source_frames=[(frames[0], 0.0)], temporal_scale=0), 'temporal_scale=0')
+    _expect_value_error(lambda: STRERequest(source_frames=[(frames[0], 0.0)], spatial_scale='2'), "spatial_scale='2'")
+    _expect_value_error(lambda: STRERequest(source_frames=[(frames[0], 0.0)], output_scale=0), 'output_scale=0')
+    _expect_value_error(lambda: STRERequest(source_frames=[(frames[0], 0.0)], window_size=1, overlap=1),
                         'overlap=1 >= window_size=1')
-    _expect_value_error(lambda: STRERequest(source_frames=[(frames[0], 0.0)],
-                                            boundary_policy='mirror'),
+    _expect_value_error(lambda: STRERequest(source_frames=[(frames[0], 0.0)], boundary_policy='mirror'),
                         "boundary_policy='mirror'")
-    _expect_value_error(lambda: STRERequest(source_frames=[(frames[0], 0.0)],
-                                            timestamp_policy='source-monotonic'),
+    _expect_value_error(lambda: STRERequest(source_frames=[(frames[0], 0.0)], timestamp_policy='source-monotonic'),
                         "timestamp_policy='source-monotonic'")
-    _expect_value_error(lambda: STRERequest(source_frames=[(frames[0], 0.0)],
-                                            output_fps=-4.0),
-                        'output_fps=-4.0')
+    _expect_value_error(lambda: STRERequest(source_frames=[(frames[0], 0.0)], output_fps=-4.0), 'output_fps=-4.0')
     _expect_value_error(lambda: STRERequest(source_frames=[]), 'empty source_frames')
-    _expect_value_error(lambda: STRERequest(source_frames=[(frames[0], 0.0, 7)]),
-                        'a 3-tuple source pair')
-    _expect_value_error(lambda: STRERequest(source_frames=[('frame', 0.0)]),
-                        'a non-ndarray source frame')
-    _expect_value_error(lambda: STRERequest(source_frames=[(frames[0], 'pts')]),
-                        'a non-numeric pts')
-    _expect_value_error(
-        lambda: STRERequest(source_frames=[(frames[0], 0.0),
-                                           (np.zeros((9, 9, 3), np.uint8), 0.1)]),
-        'mismatched source shapes')
+    _expect_value_error(lambda: STRERequest(source_frames=[(frames[0], 0.0, 7)]), 'a 3-tuple source pair')
+    _expect_value_error(lambda: STRERequest(source_frames=[('frame', 0.0)]), 'a non-ndarray source frame')
+    _expect_value_error(lambda: STRERequest(source_frames=[(frames[0], 'pts')]), 'a non-numeric pts')
+    _expect_value_error(lambda: STRERequest(source_frames=[(frames[0], 0.0), (np.zeros((9, 9, 3), np.uint8), 0.1)]),
+                        'mismatched source shapes')
 
 
 def check_baseline_end_to_end():
     print('=== 2. ChainedSTREBaseline: contract surface + 12-frame 64x48 run ===')
-    from realesrgan.video_stre import (STRERequest, STREngine,
-                                       ChainedSTREBaseline,
-                                       expected_frame_count, validate_stre_output)
+    from realesrgan.video_stre import (ChainedSTREBaseline, STREngine, STRERequest, expected_frame_count,
+                                       validate_stre_output)
     from realesrgan.video_vfi import LinearBlendVFI
 
     engine = ChainedSTREBaseline(enhancer=_sr2x)
@@ -160,9 +142,13 @@ def check_baseline_end_to_end():
 
     frames = _moving_square_clip(N_SRC)
     pairs = [(f, k / FPS) for k, f in enumerate(frames)]
-    request = STRERequest(source_frames=pairs, output_fps=FPS * 2,
-                          output_scale=2, spatial_scale=2, temporal_scale=2,
-                          timestamp_policy='source')
+    request = STRERequest(
+        source_frames=pairs,
+        output_fps=FPS * 2,
+        output_scale=2,
+        spatial_scale=2,
+        temporal_scale=2,
+        timestamp_policy='source')
     out = engine.reconstruct(request)
 
     expected = expected_frame_count(N_SRC, 2)
@@ -220,36 +206,31 @@ def check_baseline_end_to_end():
           '(frames and pts)')
 
     _expect_value_error(
-        lambda: engine.reconstruct(STRERequest(
-            source_frames=pairs, output_scale=4, spatial_scale=2,
-            temporal_scale=2)),
+        lambda: engine.reconstruct(STRERequest(source_frames=pairs, output_scale=4, spatial_scale=2, temporal_scale=2)),
         'output_scale=4 vs spatial_scale=2 (the chain cannot reconcile)')
-    _expect_value_error(
-        lambda: engine.reconstruct('not a request'), 'a non-STRERequest input')
-    _expect_value_error(
-        lambda: ChainedSTREBaseline(enhancer='not-callable'),
-        'a non-callable enhancer')
-    _expect_value_error(
-        lambda: ChainedSTREBaseline(enhancer=_sr2x, vfi_engine='not-an-engine'),
-        'a vfi_engine without interpolate()')
+    _expect_value_error(lambda: engine.reconstruct('not a request'), 'a non-STRERequest input')
+    _expect_value_error(lambda: ChainedSTREBaseline(enhancer='not-callable'), 'a non-callable enhancer')
+    _expect_value_error(lambda: ChainedSTREBaseline(enhancer=_sr2x, vfi_engine='not-an-engine'),
+                        'a vfi_engine without interpolate()')
 
     def _bad_enhancer(frame):
-        return cv2.resize(frame, (frame.shape[1] * 3, frame.shape[0] * 3),
-                          interpolation=cv2.INTER_CUBIC)
+        return cv2.resize(frame, (frame.shape[1] * 3, frame.shape[0] * 3), interpolation=cv2.INTER_CUBIC)
+
     bad = ChainedSTREBaseline(enhancer=_bad_enhancer)
-    _expect_value_error(lambda: bad.reconstruct(request),
-                        'a 3x enhancer against spatial_scale=2')
+    _expect_value_error(lambda: bad.reconstruct(request), 'a 3x enhancer against spatial_scale=2')
     print('  OK   contract errors fail loudly: scale mismatch, non-request '
           'input, non-callable enhancer, wrong-shape SR output')
 
     # scene cut: the V3 detector replicates the source instead of blending
     cut = ChainedSTREBaseline(enhancer=_identity, vfi_engine=LinearBlendVFI())
-    cut_frames = [np.full((16, 16, 3), 0, np.uint8),
-                  np.full((16, 16, 3), 20, np.uint8),
-                  np.full((16, 16, 3), 0, np.uint8),
-                  np.full((16, 16, 3), 255, np.uint8)]
-    cut_req = STRERequest(source_frames=[(f, k / 8) for k, f in enumerate(cut_frames)],
-                          temporal_scale=2, timestamp_policy='source')
+    cut_frames = [
+        np.full((16, 16, 3), 0, np.uint8),
+        np.full((16, 16, 3), 20, np.uint8),
+        np.full((16, 16, 3), 0, np.uint8),
+        np.full((16, 16, 3), 255, np.uint8)
+    ]
+    cut_req = STRERequest(
+        source_frames=[(f, k / 8) for k, f in enumerate(cut_frames)], temporal_scale=2, timestamp_policy='source')
     cut_out = cut.reconstruct(cut_req)
     values = [int(o[0][0, 0, 0]) for o in cut_out]
     assert len(values) == 7, f'4 sources x 2 -> 7, got {len(values)}'
@@ -267,15 +248,14 @@ def check_baseline_end_to_end():
 
 def check_timestamp_policies():
     print('=== 3. timestamp_policy: source passthrough vs monotonic grid ===')
-    from realesrgan.video_stre import STRERequest, validate_stre_output, \
-        ChainedSTREBaseline
+    from realesrgan.video_stre import ChainedSTREBaseline, STRERequest, validate_stre_output
 
     engine = ChainedSTREBaseline(enhancer=_identity)
     frames = _moving_square_clip(5, w=16, h=16)
 
     # 'source': present pts are linearly interpolated, None stays None
-    req = STRERequest(source_frames=[(f, k / 10) for k, f in enumerate(frames)],
-                      temporal_scale=2, timestamp_policy='source')
+    req = STRERequest(
+        source_frames=[(f, k / 10) for k, f in enumerate(frames)], temporal_scale=2, timestamp_policy='source')
     out = engine.reconstruct(req)
     pts = [o[1] for o in out]
     assert len(pts) == 9
@@ -284,8 +264,7 @@ def check_timestamp_policies():
     print('  OK   policy=source with present pts: 9 frames interpolated at '
           'half-steps (0.05 s first midpoint), strictly increasing')
 
-    req = STRERequest(source_frames=[(f, None) for f in frames],
-                      temporal_scale=2, timestamp_policy='source')
+    req = STRERequest(source_frames=[(f, None) for f in frames], temporal_scale=2, timestamp_policy='source')
     out = engine.reconstruct(req)
     assert all(o[1] is None for o in out), 'None source pts must stay None'
     verdict = validate_stre_output(req, out)
@@ -297,9 +276,8 @@ def check_timestamp_policies():
           'invented) and the validator flags it - unvalidatable timing fails')
 
     # 'monotonic': missing pts -> a disclosed uniform grid at output_fps
-    req = STRERequest(source_frames=[(f, None) for f in frames],
-                      temporal_scale=2, timestamp_policy='monotonic',
-                      output_fps=12)
+    req = STRERequest(
+        source_frames=[(f, None) for f in frames], temporal_scale=2, timestamp_policy='monotonic', output_fps=12)
     out = engine.reconstruct(req)
     pts = [o[1] for o in out]
     assert all(pts[i + 1] > pts[i] for i in range(len(pts) - 1)), 'grid order'
@@ -311,9 +289,8 @@ def check_timestamp_policies():
           '(substitution disclosed via the module logger), validator green')
 
     # 'monotonic': a duplicated source timestamp is repaired to the grid too
-    req = STRERequest(source_frames=[(f, 0.0) for f in frames],
-                      temporal_scale=2, timestamp_policy='monotonic',
-                      output_fps=12)
+    req = STRERequest(
+        source_frames=[(f, 0.0) for f in frames], temporal_scale=2, timestamp_policy='monotonic', output_fps=12)
     out = engine.reconstruct(req)
     pts = [o[1] for o in out]
     assert all(pts[i + 1] > pts[i] for i in range(len(pts) - 1)), \
@@ -323,9 +300,11 @@ def check_timestamp_policies():
           'non-monotonic)')
 
     # 'monotonic' keeps valid source-derived timing untouched
-    req = STRERequest(source_frames=[(f, k / 10) for k, f in enumerate(frames)],
-                      temporal_scale=2, timestamp_policy='monotonic',
-                      output_fps=12)
+    req = STRERequest(
+        source_frames=[(f, k / 10) for k, f in enumerate(frames)],
+        temporal_scale=2,
+        timestamp_policy='monotonic',
+        output_fps=12)
     out = engine.reconstruct(req)
     pts = [o[1] for o in out]
     assert abs(pts[1] - 0.05) < 1e-12, \
@@ -336,7 +315,7 @@ def check_timestamp_policies():
 
 def _rogue_stre():
     """A contract-violating engine: half-width frames, wrong count."""
-    from realesrgan.video_stre import STRERequest, STREngine
+    from realesrgan.video_stre import STREngine
 
     class RogueSTRE(STREngine):
         """Deliberately violates the geometry and count contract."""
@@ -363,8 +342,7 @@ def _rogue_stre():
 
         def reconstruct(self, request):
             src = request.source_frames[0][0]
-            bad = np.zeros((src.shape[0] * request.output_scale,
-                            src.shape[1] * request.output_scale // 2, 3),
+            bad = np.zeros((src.shape[0] * request.output_scale, src.shape[1] * request.output_scale // 2, 3),
                            src.dtype)
             return [(bad, k / FPS) for k in range(len(request.source_frames))]
 
@@ -376,8 +354,7 @@ def check_validator_catches():
     from realesrgan.video_stre import STRERequest, validate_stre_output
 
     frames = _moving_square_clip(4, w=16, h=16)
-    req = STRERequest(source_frames=[(f, k / FPS) for k, f in enumerate(frames)],
-                      temporal_scale=2, output_scale=2)
+    req = STRERequest(source_frames=[(f, k / FPS) for k, f in enumerate(frames)], temporal_scale=2, output_scale=2)
 
     def _failed_names(verdict):
         return [c['name'] for c in verdict['checks'] if not c['passed']]
@@ -395,9 +372,7 @@ def check_validator_catches():
     # the correct output for this request, composed the declared way
     # (VFI stream at factor 2, then the 2x SR callable): 7 frames of 32x32
     from realesrgan.video_vfi import LinearBlendVFI, interpolate_stream
-    temporal = list(interpolate_stream(LinearBlendVFI(),
-                                       iter([(f, k / FPS) for k, f in enumerate(frames)]),
-                                       factor=2))
+    temporal = list(interpolate_stream(LinearBlendVFI(), iter([(f, k / FPS) for k, f in enumerate(frames)]), factor=2))
     good = [(_sr2x(f), p) for f, p in temporal]
     verdict = validate_stre_output(req, good)
     assert verdict['passed'] is True, f'sanity: {verdict["detail"]}'
@@ -407,14 +382,12 @@ def check_validator_catches():
         broken[index] = (frame_maker(broken[index][0]), broken[index][1])
         return broken
 
-    nan_frames = _with_bad(lambda f: np.where(
-        np.arange(f.size).reshape(f.shape) == 0, np.nan, f).astype(np.float32))
+    nan_frames = _with_bad(lambda f: np.where(np.arange(f.size).reshape(f.shape) == 0, np.nan, f).astype(np.float32))
     verdict = validate_stre_output(req, nan_frames)
     names = _failed_names(verdict)
     assert 'frame_geometry' in names, 'dtype change must fail geometry'
     assert 'frame_content' in names, 'NaN must fail content'
-    assert 'NaN' in [c for c in verdict['checks']
-                     if c['name'] == 'frame_content'][0]['detail']
+    assert 'NaN' in [c for c in verdict['checks'] if c['name'] == 'frame_content'][0]['detail']
     print('  OK   a NaN float frame: frame_content fails with a NaN detail, '
           'the dtype change fails frame_geometry')
 
@@ -422,8 +395,7 @@ def check_validator_catches():
     verdict = validate_stre_output(req, zero_frames)
     names = _failed_names(verdict)
     assert 'frame_content' in names, 'all-zero frame must fail content'
-    assert 'all-zero' in [c for c in verdict['checks']
-                          if c['name'] == 'frame_content'][0]['detail']
+    assert 'all-zero' in [c for c in verdict['checks'] if c['name'] == 'frame_content'][0]['detail']
     print('  OK   an all-zero (degenerate) frame: frame_content fails')
 
     none_frames = list(good)
@@ -446,8 +418,7 @@ def check_validator_catches():
 
 def check_rule7_audit():
     print('=== 5. section 15.12 rule 7: chains can never claim joint ===')
-    from realesrgan.video_stre import STREngine, ChainedSTREBaseline, \
-        audit_joint_claim
+    from realesrgan.video_stre import ChainedSTREBaseline, STREngine, audit_joint_claim
 
     engine = ChainedSTREBaseline(enhancer=_identity)
     assert engine.is_joint is False, 'baseline flag'
@@ -535,8 +506,7 @@ def check_docstring_citations():
     from realesrgan.video_stre import ChainedSTREBaseline
 
     module_doc = stre_mod.__doc__ or ''
-    for token in ('STARnet', 'VideoINR', 'MoTIF', 'BF-STVSR', 'V3',
-                  'Video Fourier Fields', 'GS-STVSR'):
+    for token in ('STARnet', 'VideoINR', 'MoTIF', 'BF-STVSR', 'V3', 'Video Fourier Fields', 'GS-STVSR'):
         assert token in module_doc, f'section 15.6.2 candidate missing: {token}'
     assert 'section 15.6.2' in module_doc and 'section 15.9' in module_doc
     print('  OK   module docstring cites the section 15.6.2 candidates '

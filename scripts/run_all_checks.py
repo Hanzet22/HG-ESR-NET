@@ -38,7 +38,7 @@ import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
-TAIL_LINES = 3        # streamed per suite on completion
+TAIL_LINES = 3  # streamed per suite on completion
 FAIL_TAIL_LINES = 15  # recorded + printed for a failing suite
 
 # Ordered manifest: (name, args, needs_network, needs_ffmpeg, timeout_seconds).
@@ -46,73 +46,73 @@ FAIL_TAIL_LINES = 15  # recorded + printed for a failing suite
 # next, the network-dependent downloads and the long stress/integration runs
 # last. The transport/validation suites marked [ffmpeg] also import PyAV.
 SUITES = [
-    ('test_telemetry',          ('test_telemetry.py',),          False, False, 300),
-    ('test_video_umrs',         ('test_video_umrs.py',),         False, False, 300),
-    ('test_video_metrics',      ('test_video_metrics.py',),      False, False, 300),
-    ('test_jax_math',           ('test_jax_math.py',),           False, False, 300),
-    ('test_jax_math_filters',   ('test_jax_math_filters.py',),   False, False, 300),
-    ('test_filter_resolver',    ('test_filter_resolver.py',),    False, False, 300),
-    ('test_image_modes',        ('test_image_modes.py',),        False, False, 300),
-    ('test_io_safe',            ('test_io_safe.py',),            False, False, 300),
-    ('test_video_vfi',          ('test_video_vfi.py',),          False, False, 300),
-    ('test_video_vfi_edges',    ('test_video_vfi_edges.py',),    False, False, 300),
-    ('test_universal_loader',   ('test_universal_loader.py',),   False, False, 300),
-    ('test_run_manifest',       ('test_run_manifest.py',),       False, False, 300),
-    ('test_onnx_path',          ('test_onnx_path.py',),          False, False, 300),
-    ('test_onnx_fp16',          ('test_onnx_fp16.py',),          False, False, 300),
-    ('test_onnx_conformance',   ('test_onnx_conformance.py',),   True,  False, 300),  # Ani4K .pth/.onnx parity
-    ('test_spandrel_archs',     ('test_spandrel_archs.py',),     False, False, 300),
-    ('test_jax_math_perf',      ('test_jax_math_perf.py',),      False, False, 600),  # 1080p benchmark tables
-    ('test_video_engine',       ('test_video_engine.py',),       False, True,  300),
-    ('test_video_engine_v2',    ('test_video_engine_v2.py',),    False, False, 600),  # pipelined + re-runs sequential
-    ('test_video_av_transport', ('test_video_av_transport.py',), False, True,  300),  # + PyAV
-    ('test_video_cli',          ('test_video_cli.py',),          False, False, 300),
-    ('test_video_cli_av',       ('test_video_cli_av.py',),       False, False, 300),  # + PyAV
-    ('test_video_validation',   ('test_video_validation.py',),   False, True,  300),  # + PyAV
-    ('test_video_vfi_rife',     ('test_video_vfi_rife.py',),     True,  False, 300),  # RIFE weights, self-SKIPs offline
-    ('test_video_vfi_film',     ('test_video_vfi_film.py',),     True,  False, 300),  # FILM weights, self-SKIPs offline
-    ('test_video_benchmark_vfi', ('test_video_benchmark_vfi.py',), True, False, 600),  # RIFE A/B selftest
-    ('test_video_stress',       ('test_video_stress.py',),       False, False, 600),
-    # exec engine cycle (ROADMAP 18 - contracts / policy / devices / dispatch / JIT / AOT / coordinator / precision / verification)
-    ('test_exec_api',           ('test_exec_api.py',),           False, False, 300),
-    ('test_exec_contracts',     ('test_exec_contracts.py',),     False, False, 300),
-    ('test_exec_policy',        ('test_exec_policy.py',),        False, False, 300),
-    ('test_exec_analysis',      ('test_exec_analysis.py',),      False, False, 300),
-    ('test_exec_devices',       ('test_exec_devices.py',),       False, False, 300),
-    ('test_exec_dispatch',      ('test_exec_dispatch.py',),      False, False, 300),
-    ('test_exec_jit_path',      ('test_exec_jit_path.py',),      False, False, 300),
-    ('test_exec_onnx_path',     ('test_exec_onnx_path.py',),     False, False, 300),
-    ('test_exec_boundary',      ('test_exec_boundary.py',),      False, False, 300),
-    ('test_exec_iobinding_tile', ('test_exec_iobinding_tile.py',), False, False, 300),
-    ('test_exec_maturation',    ('test_exec_maturation.py',),    False, False, 300),
-    ('test_exec_coordinator',   ('test_exec_coordinator.py',),   False, False, 600),  # Phase 4 coordinator loops
-    ('test_exec_precision',     ('test_exec_precision.py',),     False, False, 600),  # SPM-driven precision, fp16 AOT probes
-    ('test_exec_verification',  ('test_exec_verification.py',),  False, False, 600),  # sampled parity + integrity memo
+    ('test_telemetry', ('test_telemetry.py', ), False, False, 300),
+    ('test_video_umrs', ('test_video_umrs.py', ), False, False, 300),
+    ('test_video_metrics', ('test_video_metrics.py', ), False, False, 300),
+    ('test_jax_math', ('test_jax_math.py', ), False, False, 300),
+    ('test_jax_math_filters', ('test_jax_math_filters.py', ), False, False, 300),
+    ('test_filter_resolver', ('test_filter_resolver.py', ), False, False, 300),
+    ('test_image_modes', ('test_image_modes.py', ), False, False, 300),
+    ('test_io_safe', ('test_io_safe.py', ), False, False, 300),
+    ('test_video_vfi', ('test_video_vfi.py', ), False, False, 300),
+    ('test_video_vfi_edges', ('test_video_vfi_edges.py', ), False, False, 300),
+    ('test_universal_loader', ('test_universal_loader.py', ), False, False, 300),
+    ('test_run_manifest', ('test_run_manifest.py', ), False, False, 300),
+    ('test_onnx_path', ('test_onnx_path.py', ), False, False, 300),
+    ('test_onnx_fp16', ('test_onnx_fp16.py', ), False, False, 300),
+    ('test_onnx_conformance', ('test_onnx_conformance.py', ), True, False, 300),  # Ani4K .pth/.onnx parity
+    ('test_spandrel_archs', ('test_spandrel_archs.py', ), False, False, 300),
+    ('test_jax_math_perf', ('test_jax_math_perf.py', ), False, False, 600),  # 1080p benchmark tables
+    ('test_video_engine', ('test_video_engine.py', ), False, True, 300),
+    ('test_video_engine_v2', ('test_video_engine_v2.py', ), False, False, 600),  # pipelined + re-runs sequential
+    ('test_video_av_transport', ('test_video_av_transport.py', ), False, True, 300),  # + PyAV
+    ('test_video_cli', ('test_video_cli.py', ), False, False, 300),
+    ('test_video_cli_av', ('test_video_cli_av.py', ), False, False, 300),  # + PyAV
+    ('test_video_validation', ('test_video_validation.py', ), False, True, 300),  # + PyAV
+    ('test_video_vfi_rife', ('test_video_vfi_rife.py', ), True, False, 300),  # RIFE weights, self-SKIPs offline
+    ('test_video_vfi_film', ('test_video_vfi_film.py', ), True, False, 300),  # FILM weights, self-SKIPs offline
+    ('test_video_benchmark_vfi', ('test_video_benchmark_vfi.py', ), True, False, 600),  # RIFE A/B selftest
+    ('test_video_stress', ('test_video_stress.py', ), False, False, 600),
+    # exec engine cycle (ROADMAP 18 - contracts / policy / devices / dispatch / JIT / AOT / precision)
+    ('test_exec_api', ('test_exec_api.py', ), False, False, 300),
+    ('test_exec_contracts', ('test_exec_contracts.py', ), False, False, 300),
+    ('test_exec_policy', ('test_exec_policy.py', ), False, False, 300),
+    ('test_exec_analysis', ('test_exec_analysis.py', ), False, False, 300),
+    ('test_exec_devices', ('test_exec_devices.py', ), False, False, 300),
+    ('test_exec_dispatch', ('test_exec_dispatch.py', ), False, False, 300),
+    ('test_exec_jit_path', ('test_exec_jit_path.py', ), False, False, 300),
+    ('test_exec_onnx_path', ('test_exec_onnx_path.py', ), False, False, 300),
+    ('test_exec_boundary', ('test_exec_boundary.py', ), False, False, 300),
+    ('test_exec_iobinding_tile', ('test_exec_iobinding_tile.py', ), False, False, 300),
+    ('test_exec_maturation', ('test_exec_maturation.py', ), False, False, 300),
+    ('test_exec_coordinator', ('test_exec_coordinator.py', ), False, False, 600),  # Phase 4 coordinator loops
+    ('test_exec_precision', ('test_exec_precision.py', ), False, False, 600),  # SPM-driven precision, fp16 AOT probes
+    ('test_exec_verification', ('test_exec_verification.py', ), False, False, 600),  # sampled parity + integrity memo
     # deliverable gates (BOTTLENECK-ANALYSIS doc gate, Colab notebook gate)
-    ('test_bottleneck_analysis', ('test_bottleneck_analysis.py',), False, False, 300),
-    ('test_colab_notebook',     ('test_colab_notebook.py',),     False, False, 300),
+    ('test_bottleneck_analysis', ('test_bottleneck_analysis.py', ), False, False, 300),
+    ('test_colab_notebook', ('test_colab_notebook.py', ), False, False, 300),
     # multi-backend cycle (SPM / TF / Flax / Diffusion / coverage / cross-framework)
-    ('test_spm_capability',     ('test_spm_capability.py',),     False, False, 300),
-    ('test_spm_formats',        ('test_spm_formats.py',),        False, False, 300),
-    ('test_spm_methods',        ('test_spm_methods.py',),        False, False, 300),
-    ('test_spm_resolver',       ('test_spm_resolver.py',),       False, False, 300),
-    ('test_spm_validation',     ('test_spm_validation.py',),     False, False, 300),
-    ('test_cli_precision',      ('test_cli_precision.py',),      False, False, 300),
-    ('test_spm_efficiency',     ('test_spm_efficiency.py',),     False, False, 300),
-    ('test_spm_hardware',       ('test_spm_hardware.py',),       False, False, 300),
-    ('test_spm_cli',            ('test_spm_cli.py',),            False, False, 300),
-    ('test_tf_backend',         ('test_tf_backend.py',),         False, False, 300),
-    ('test_flax_backend',       ('test_flax_backend.py',),       False, False, 300),
-    ('test_diffusion',          ('test_diffusion.py',),          False, False, 300),
-    ('test_diffusion_cli',      ('test_diffusion_cli.py',),      False, False, 300),
-    ('test_cross_framework',    ('test_cross_framework.py',),    False, False, 600),
-    ('test_transformer_archs',  ('test_transformer_archs.py',),  True,  False, 600),  # 600-frame long clip
-    ('test_video_integration',  ('test_video_integration.py',),  False, True,  600),  # + PyAV
+    ('test_spm_capability', ('test_spm_capability.py', ), False, False, 300),
+    ('test_spm_formats', ('test_spm_formats.py', ), False, False, 300),
+    ('test_spm_methods', ('test_spm_methods.py', ), False, False, 300),
+    ('test_spm_resolver', ('test_spm_resolver.py', ), False, False, 300),
+    ('test_spm_validation', ('test_spm_validation.py', ), False, False, 300),
+    ('test_cli_precision', ('test_cli_precision.py', ), False, False, 300),
+    ('test_spm_efficiency', ('test_spm_efficiency.py', ), False, False, 300),
+    ('test_spm_hardware', ('test_spm_hardware.py', ), False, False, 300),
+    ('test_spm_cli', ('test_spm_cli.py', ), False, False, 300),
+    ('test_tf_backend', ('test_tf_backend.py', ), False, False, 300),
+    ('test_flax_backend', ('test_flax_backend.py', ), False, False, 300),
+    ('test_diffusion', ('test_diffusion.py', ), False, False, 300),
+    ('test_diffusion_cli', ('test_diffusion_cli.py', ), False, False, 300),
+    ('test_cross_framework', ('test_cross_framework.py', ), False, False, 600),
+    ('test_transformer_archs', ('test_transformer_archs.py', ), True, False, 600),  # 600-frame long clip
+    ('test_video_integration', ('test_video_integration.py', ), False, True, 600),  # + PyAV
 ]
 
 # Extra args appended to a suite's command in --no-network mode.
 OFFLINE_EXTRA_ARGS = {
-    'test_onnx_conformance': ('--skip-download',),
+    'test_onnx_conformance': ('--skip-download', ),
 }
 
 
@@ -129,9 +129,14 @@ def run_suite(name, cmd_args, timeout):
     per-suite timeout fired, 'interrupted' when Ctrl+C stopped the suite.
     """
     env = dict(os.environ, PYTHONUNBUFFERED='1')
-    proc = subprocess.Popen([sys.executable] + cmd_args, cwd=ROOT,
-                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                            text=True, errors='replace', env=env)
+    proc = subprocess.Popen(
+        [sys.executable] + cmd_args,
+        cwd=ROOT,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        errors='replace',
+        env=env)
     try:
         output, _ = proc.communicate(timeout=timeout)
         return proc.returncode, output or '', None
@@ -198,8 +203,8 @@ def main():
     parser.add_argument('--list', action='store_true', help='print the manifest and exit')
     parser.add_argument('--only', default='', help='comma-separated substrings: run only matching suites')
     parser.add_argument('--skip', default='', help='comma-separated substrings: skip matching suites')
-    parser.add_argument('--no-network', action='store_true',
-                        help='run network suites in their SKIP-safe/offline invocation')
+    parser.add_argument(
+        '--no-network', action='store_true', help='run network suites in their SKIP-safe/offline invocation')
     parser.add_argument('--fail-fast', action='store_true', help='stop at the first FAIL')
     args = parser.parse_args()
 

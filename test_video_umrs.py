@@ -44,14 +44,13 @@ Usage
 """
 
 import logging
+import numpy as np
 import os
 import queue
 import subprocess
 import sys
 import threading
 import time
-
-import numpy as np
 
 
 class _CaptureHandler(logging.Handler):
@@ -79,19 +78,16 @@ def _capture_logger(name):
 
 def check_module_purity():
     print('=== 0. video_umrs loads with no numpy/cv2/torch ===')
-    code = (
-        'import sys, importlib.util\n'
-        'spec = importlib.util.spec_from_file_location("video_umrs_pure", sys.argv[1])\n'
-        'module = importlib.util.module_from_spec(spec)\n'
-        'spec.loader.exec_module(module)\n'
-        'assert module.DEFAULT_MAX_INFLIGHT_BYTES == 256 << 20\n'
-        'heavy = [name for name in ("numpy", "cv2", "torch") if name in sys.modules]\n'
-        'assert not heavy, f"heavy imports at module load: {heavy}"\n'
-        'print("clean")\n'
-    )
+    code = ('import sys, importlib.util\n'
+            'spec = importlib.util.spec_from_file_location("video_umrs_pure", sys.argv[1])\n'
+            'module = importlib.util.module_from_spec(spec)\n'
+            'spec.loader.exec_module(module)\n'
+            'assert module.DEFAULT_MAX_INFLIGHT_BYTES == 256 << 20\n'
+            'heavy = [name for name in ("numpy", "cv2", "torch") if name in sys.modules]\n'
+            'assert not heavy, f"heavy imports at module load: {heavy}"\n'
+            'print("clean")\n')
     module_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'realesrgan', 'video_umrs.py')
-    proc = subprocess.run([sys.executable, '-I', '-c', code, module_path],
-                          capture_output=True, text=True, timeout=120)
+    proc = subprocess.run([sys.executable, '-I', '-c', code, module_path], capture_output=True, text=True, timeout=120)
     assert proc.returncode == 0, f'subprocess failed:\n{proc.stdout}\n{proc.stderr}'
     assert 'clean' in proc.stdout, proc.stdout
     print('  OK   module loads standalone without importing numpy/cv2/torch')
@@ -128,8 +124,8 @@ def check_channel_accounting_and_close():
     ch = BoundedChannel(maxsize=4)
     assert ch.max_bytes == 268435456, ch.max_bytes
     assert ch.qsize_bytes() == 0
-    t1 = FrameTask(index=0, frame=np.zeros((4, 3, 3), dtype=np.uint8), pts_seconds=0.033,
-                   metadata={'stream': 'v:0'})  # 36 B
+    t1 = FrameTask(
+        index=0, frame=np.zeros((4, 3, 3), dtype=np.uint8), pts_seconds=0.033, metadata={'stream': 'v:0'})  # 36 B
     t2 = FrameTask(index=1, frame=np.zeros((4, 3, 3), dtype=np.uint16))  # 72 B
     ch.put(t1)
     assert ch.qsize_bytes() == 36, ch.qsize_bytes()
@@ -248,7 +244,7 @@ def check_backpressure_byte_bound():
 
 def check_cancellation_and_timeouts():
     print('=== 5. Cancel wakes blocked put/get promptly; timeout semantics ===')
-    from realesrgan.video_umrs import BoundedChannel, CancelledError, CancellationToken, FrameTask
+    from realesrgan.video_umrs import BoundedChannel, CancellationToken, CancelledError, FrameTask
 
     tiny = np.zeros((1, 1, 3), dtype=np.uint8)
 
@@ -305,8 +301,7 @@ def check_cancellation_and_timeouts():
     dead = CancellationToken()
     dead.cancel('upfront')
     started = time.perf_counter()
-    for call in (lambda: ch2.put(FrameTask(index=0, frame=tiny), token=dead),
-                 lambda: ch2.get(token=dead)):
+    for call in (lambda: ch2.put(FrameTask(index=0, frame=tiny), token=dead), lambda: ch2.get(token=dead)):
         try:
             call()
             raise AssertionError('pre-cancelled token must make put/get raise CancelledError')
@@ -338,7 +333,7 @@ def check_cancellation_and_timeouts():
 
 def check_cancellation_token():
     print('=== 6. CancellationToken semantics ===')
-    from realesrgan.video_umrs import CancelledError, CancellationToken
+    from realesrgan.video_umrs import CancellationToken, CancelledError
 
     token = CancellationToken()
     assert not token.cancelled and token.reason == ''
@@ -453,13 +448,20 @@ def check_memory_ledger():
     print('  OK   peaks monotonic (150 survives a -500 delta); decode/encode pools independent')
 
     snapshot = ledger.snapshot()
-    assert snapshot == {'current': {'decode': -380, 'encode': 64},
-                        'peak': {'decode': 150, 'encode': 64}}, snapshot
+    assert snapshot == {'current': {'decode': -380, 'encode': 64}, 'peak': {'decode': 150, 'encode': 64}}, snapshot
     snapshot['current']['decode'] = 999
     snapshot['peak']['encode'] = 999
     snapshot['current']['injected'] = 1
-    assert ledger.snapshot() == {'current': {'decode': -380, 'encode': 64},
-                                 'peak': {'decode': 150, 'encode': 64}}, 'snapshot must be a copy'
+    assert ledger.snapshot() == {
+        'current': {
+            'decode': -380,
+            'encode': 64
+        },
+        'peak': {
+            'decode': 150,
+            'encode': 64
+        }
+    }, 'snapshot must be a copy'
     print('  OK   snapshot is an isolated copy: mutating it cannot corrupt the ledger')
 
 
@@ -565,8 +567,8 @@ def check_oom_guard():
 
 def check_end_to_end_smoke():
     print('=== 10. E2E smoke: producer -> bounded channel -> consumer (200 frames) ===')
-    from realesrgan.video_umrs import (AdaptiveScheduler, BoundedChannel, CancellationToken, ChannelClosed,
-                                      CancelledError, FrameTask, MemoryLedger)
+    from realesrgan.video_umrs import (AdaptiveScheduler, BoundedChannel, CancellationToken, CancelledError,
+                                       ChannelClosed, FrameTask, MemoryLedger)
 
     n_frames = 200
     token = CancellationToken()
@@ -661,10 +663,11 @@ def check_end_to_end_smoke():
 
 
 def main():
-    checks = [check_module_purity, check_frame_task, check_channel_accounting_and_close,
-              check_backpressure_count_bound, check_backpressure_byte_bound,
-              check_cancellation_and_timeouts, check_cancellation_token, check_adaptive_scheduler,
-              check_memory_ledger, check_oom_guard, check_end_to_end_smoke]
+    checks = [
+        check_module_purity, check_frame_task, check_channel_accounting_and_close, check_backpressure_count_bound,
+        check_backpressure_byte_bound, check_cancellation_and_timeouts, check_cancellation_token,
+        check_adaptive_scheduler, check_memory_ledger, check_oom_guard, check_end_to_end_smoke
+    ]
     failed = False
     for check in checks:
         try:

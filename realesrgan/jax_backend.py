@@ -49,10 +49,9 @@ that model and its authors.
 
 import importlib.util
 import logging
+import numpy as np
 import os
 import sys
-
-import numpy as np
 import torch
 
 logger = logging.getLogger('realesrgan.jax_backend')
@@ -70,7 +69,7 @@ _MSGPACK_PROBE_LIMIT = 1 << 20
 #   - 'checkpoint_<step>' files     same helper with step-prefixed saves
 #   - 'params.msgpack'              the hand-rolled convention
 #   - '_CHECKPOINT_METADATA'        orbax checkpointing layout
-_FLAX_DIR_MARKERS = ('_CHECKPOINT_METADATA',)
+_FLAX_DIR_MARKERS = ('_CHECKPOINT_METADATA', )
 _FLAX_DIR_FILENAMES = ('checkpoint', 'params.msgpack')
 
 
@@ -235,11 +234,11 @@ def _import_flax_module(module_path, class_name):
     if not os.path.isfile(module_path):
         raise ValueError(f'module_path= {module_path} is not a file - it must be the .py file '
                          'that defines the flax.linen Module this checkpoint belongs to.')
-    logger.warning('[jax_backend] importing model code from %s - this EXECUTES ARBITRARY PYTHON '
-                   'CODE from that file, equivalent to torch.load(..., weights_only=False). Only do '
-                   'this for model-definition files from a source you trust.', module_path)
-    spec = importlib.util.spec_from_file_location(f'realesrgan_jax_backend_user_model_{id(class_name)}',
-                                                  module_path)
+    logger.warning(
+        '[jax_backend] importing model code from %s - this EXECUTES ARBITRARY PYTHON '
+        'CODE from that file, equivalent to torch.load(..., weights_only=False). Only do '
+        'this for model-definition files from a source you trust.', module_path)
+    spec = importlib.util.spec_from_file_location(f'realesrgan_jax_backend_user_model_{id(class_name)}', module_path)
     py_mod = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = py_mod  # registered first: dataclasses/pickling expect it
     spec.loader.exec_module(py_mod)  # <- model code executes here (the opt-in moment)

@@ -73,13 +73,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import cv2  # noqa: E402  (path shim must run first)
 import numpy as np  # noqa: E402
 
-from realesrgan.video_metrics import (  # noqa: E402
-    PSNR_CAP,
-    benchmark_clip,
-    motion_intensity,
-    ssim_frames,
-    temporal_stability,
-)
+from realesrgan.video_metrics import PSNR_CAP, benchmark_clip, motion_intensity, temporal_stability  # noqa: E402
 
 SCOPE_NOTES = [
     'OUT OF SCOPE, not measured here: LPIPS, DISTS, VMAF, and any other neural/external '
@@ -230,57 +224,53 @@ def run_compare(args):
 
     extra_notes = []
     if not metrics['frame_count_match']:
-        extra_notes.append(
-            "FRAME COUNT MISMATCH reported, not averaged away: compared only "
-            f"{metrics['frames_compared']} aligned pairs of ref={metrics['frames_ref']} / "
-            f"test={metrics['frames_test']} decoded frames (surplus frames fed only the "
-            'temporal proxies).')
+        extra_notes.append('FRAME COUNT MISMATCH reported, not averaged away: compared only '
+                           f"{metrics['frames_compared']} aligned pairs of ref={metrics['frames_ref']} / "
+                           f"test={metrics['frames_test']} decoded frames (surplus frames fed only the "
+                           'temporal proxies).')
     if ref_state['truncated'] and test_state['truncated']:
-        extra_notes.append(
-            'Both streams were truncated by --max-frames '
-            f'({args.max_frames}); unbounded stream lengths were NOT measured - '
-            'container metadata counts below are metadata, not ground truth.')
+        extra_notes.append('Both streams were truncated by --max-frames '
+                           f'({args.max_frames}); unbounded stream lengths were NOT measured - '
+                           'container metadata counts below are metadata, not ground truth.')
     if metrics['ref_resampled']:
-        extra_notes.append(
-            f"Reference was RESAMPLED to the test geometry {metrics['ref_size']} -> "
-            f"{metrics['test_size']} (recorded preprocessing per section 15.9; "
-            'PSNR/SSIM numbers include that resample).')
+        extra_notes.append(f"Reference was RESAMPLED to the test geometry {metrics['ref_size']} -> "
+                           f"{metrics['test_size']} (recorded preprocessing per section 15.9; "
+                           'PSNR/SSIM numbers include that resample).')
 
-    _print_table(
-        '## Source inventory (section 15.9: record the source)',
-        ['field', 'ref', 'test'],
+    _print_table('## Source inventory (section 15.9: record the source)', ['field', 'ref', 'test'], [
+        ['path', ref_meta['path'], test_meta['path']],
+        ['resolution', f"{ref_meta['width']}x{ref_meta['height']}", f"{test_meta['width']}x{test_meta['height']}"],
+        ['fps (container avg)', f"{ref_meta['fps']:g}", f"{test_meta['fps']:g}"],
+        ['codec fourcc', ref_meta['fourcc'], test_meta['fourcc']],
         [
-            ['path', ref_meta['path'], test_meta['path']],
-            ['resolution', f"{ref_meta['width']}x{ref_meta['height']}",
-             f"{test_meta['width']}x{test_meta['height']}"],
-            ['fps (container avg)', f"{ref_meta['fps']:g}", f"{test_meta['fps']:g}"],
-            ['codec fourcc', ref_meta['fourcc'], test_meta['fourcc']],
-            ['container frame count (metadata, not ground truth)',
-             ref_meta['container_frames_metadata'], test_meta['container_frames_metadata']],
-            [f'frames decoded (bounded to {args.max_frames})',
-             ref_state['decoded'], test_state['decoded']],
-            ['truncated by --max-frames',
-             'yes' if ref_state['truncated'] else 'no',
-             'yes' if test_state['truncated'] else 'no'],
-        ])
+            'container frame count (metadata, not ground truth)', ref_meta['container_frames_metadata'],
+            test_meta['container_frames_metadata']
+        ],
+        [f'frames decoded (bounded to {args.max_frames})', ref_state['decoded'], test_state['decoded']],
+        [
+            'truncated by --max-frames', 'yes' if ref_state['truncated'] else 'no',
+            'yes' if test_state['truncated'] else 'no'
+        ],
+    ])
     print()
 
-    _print_table(
-        f"## Metrics: {args.ref} (ref) vs {args.test} (test)",
-        ['metric', 'value'],
-        [
-            ['frames_ref (decoded)', metrics['frames_ref']],
-            ['frames_test (decoded)', metrics['frames_test']],
-            ['frames_compared (aligned pairs)', metrics['frames_compared']],
-            ['frame_count_match', 'yes' if metrics['frame_count_match'] else 'NO - reported, not averaged'],
-            ['psnr_mean (dB, cap {:.0f})'.format(PSNR_CAP), _fmt(metrics['psnr_mean'], '.4f')],
-            ['psnr_min (dB)', _fmt(metrics['psnr_min'], '.4f')],
-            ['ssim_mean (single-scale, not MS-SSIM)', _fmt(metrics['ssim_mean'], '.6f')],
-            ['ssim_min', _fmt(metrics['ssim_min'], '.6f')],
-            ['temporal_stability (test stream, 0-255 MAD)', _fmt(metrics['temporal_stability'], '.4f')],
-            ['motion_intensity (ref stream, 0-255 MAD)', _fmt(metrics['motion_intensity'], '.4f')],
-            ['ref_resampled', 'yes' if metrics['ref_resampled'] else 'no'],
-        ])
+    _print_table(f"## Metrics: {args.ref} (ref) vs {args.test} (test)", ['metric', 'value'], [
+        ['frames_ref (decoded)', metrics['frames_ref']],
+        ['frames_test (decoded)', metrics['frames_test']],
+        ['frames_compared (aligned pairs)', metrics['frames_compared']],
+        ['frame_count_match', 'yes' if metrics['frame_count_match'] else 'NO - reported, not averaged'],
+        ['psnr_mean (dB, cap {:.0f})'.format(PSNR_CAP),
+         _fmt(metrics['psnr_mean'], '.4f')],
+        ['psnr_min (dB)', _fmt(metrics['psnr_min'], '.4f')],
+        ['ssim_mean (single-scale, not MS-SSIM)',
+         _fmt(metrics['ssim_mean'], '.6f')],
+        ['ssim_min', _fmt(metrics['ssim_min'], '.6f')],
+        ['temporal_stability (test stream, 0-255 MAD)',
+         _fmt(metrics['temporal_stability'], '.4f')],
+        ['motion_intensity (ref stream, 0-255 MAD)',
+         _fmt(metrics['motion_intensity'], '.4f')],
+        ['ref_resampled', 'yes' if metrics['ref_resampled'] else 'no'],
+    ])
 
     _print_notes(SCOPE_NOTES + extra_notes)
 
@@ -325,13 +315,11 @@ def _consume_to_file(frames_iter, out_path, fps):
     count = 0
     started = time.perf_counter()
     for frame in frames_iter:
-        if not (isinstance(frame, np.ndarray) and frame.ndim == 3
-                and frame.shape[2] == 3 and frame.dtype == np.uint8):
+        if not (isinstance(frame, np.ndarray) and frame.ndim == 3 and frame.shape[2] == 3 and frame.dtype == np.uint8):
             _fail(f'pipeline produced a non-uint8 HxWx3 frame: {type(frame).__name__} '
                   f'dtype {getattr(frame, "dtype", None)} shape {getattr(frame, "shape", None)}.')
         if writer is None:
-            writer = cv2.VideoWriter(out_path, cv2.VideoWriter_fourcc(*'mp4v'), fps,
-                                     (frame.shape[1], frame.shape[0]))
+            writer = cv2.VideoWriter(out_path, cv2.VideoWriter_fourcc(*'mp4v'), fps, (frame.shape[1], frame.shape[0]))
             if not writer.isOpened():
                 _fail(f'cv2.VideoWriter could not open {out_path}.')
         writer.write(frame)
@@ -369,8 +357,18 @@ def _export_tiny_onnx(path):
             path,
             input_names=['input'],
             output_names=['output'],
-            dynamic_axes={'input': {0: 'batch', 2: 'height', 3: 'width'},
-                          'output': {0: 'batch', 2: 'height', 3: 'width'}},
+            dynamic_axes={
+                'input': {
+                    0: 'batch',
+                    2: 'height',
+                    3: 'width'
+                },
+                'output': {
+                    0: 'batch',
+                    2: 'height',
+                    3: 'width'
+                }
+            },
             opset_version=17,
             dynamo=False,
         )
@@ -382,8 +380,18 @@ def _export_tiny_onnx(path):
             path,
             input_names=['input'],
             output_names=['output'],
-            dynamic_axes={'input': {0: 'batch', 2: 'height', 3: 'width'},
-                          'output': {0: 'batch', 2: 'height', 3: 'width'}},
+            dynamic_axes={
+                'input': {
+                    0: 'batch',
+                    2: 'height',
+                    3: 'width'
+                },
+                'output': {
+                    0: 'batch',
+                    2: 'height',
+                    3: 'width'
+                }
+            },
             opset_version=17,
         )
 
@@ -448,16 +456,14 @@ def run_selftest(args):
     input_motion = motion_intensity(input_frames)
 
     _export_tiny_onnx(os.path.join(work_dir, 'tiny_2x.onnx'))
-    upsampler = RealESRGANer(scale=2, model_path=os.path.join(work_dir, 'tiny_2x.onnx'),
-                             tile=0, pre_pad=0)
+    upsampler = RealESRGANer(scale=2, model_path=os.path.join(work_dir, 'tiny_2x.onnx'), tile=0, pre_pad=0)
 
     rows = []
 
     # (a) baseline: framewise SR through the engine's process_video
     # contract (decode -> enhance per frame -> encode), output to /tmp.
     out_a = os.path.join(work_dir, 'config_a_framewise_sr.mp4')
-    result_a = process_video(upsampler, trimmed_path, out_a, outscale=outscale,
-                             progress_every=0)
+    result_a = process_video(upsampler, trimmed_path, out_a, outscale=outscale, progress_every=0)
     if result_a['status'] != 'completed':
         _fail(f"config (a) failed: {result_a.get('error', result_a['status'])}")
     frames_a, _ = _decode_list(out_a, args.max_frames * factor)  # bounded decode-verify
@@ -473,9 +479,7 @@ def run_selftest(args):
 
     # (b) vfi-then-sr: LinearBlendVFI factor=2 over the source frames,
     # then framewise SR on the doubled stream (SR runs on 2N-1 frames).
-    vfi_b = interpolate_stream(LinearBlendVFI(),
-                               ((f, None) for f in iter(input_frames)),
-                               factor=factor)
+    vfi_b = interpolate_stream(LinearBlendVFI(), ((f, None) for f in iter(input_frames)), factor=factor)
     sr_b = _framewise_sr((f for f, _ in vfi_b), upsampler, outscale)
     out_b = os.path.join(work_dir, 'config_b_vfi_then_sr.mp4')
     count_b, wall_b = _consume_to_file(sr_b, out_b, fps=fps_eff * factor)
@@ -493,9 +497,7 @@ def run_selftest(args):
     # (c) sr-then-vfi: framewise SR on the source frames first (SR runs
     # on N frames), then LinearBlendVFI factor=2 on the SR stream.
     sr_c = _framewise_sr(iter(input_frames), upsampler, outscale)
-    vfi_c = interpolate_stream(LinearBlendVFI(),
-                               ((f, None) for f in sr_c),
-                               factor=factor)
+    vfi_c = interpolate_stream(LinearBlendVFI(), ((f, None) for f in sr_c), factor=factor)
     out_c = os.path.join(work_dir, 'config_c_sr_then_vfi.mp4')
     count_c, wall_c = _consume_to_file((f for f, _ in vfi_c), out_c, fps=fps_eff * factor)
     frames_c, _ = _decode_list(out_c, args.max_frames * factor)
@@ -536,8 +538,7 @@ def run_selftest(args):
         # (d) vfi-rife-then-sr: the neural engine interpolates the source
         # frames factor-fold BEFORE SR (SR runs on (N-1)*factor+1 frames) -
         # the exact mirror of row (b) with RifeOnnxVFI.
-        vfi_d = interpolate_stream(rife, ((f, None) for f in iter(input_frames)),
-                                   factor=factor)
+        vfi_d = interpolate_stream(rife, ((f, None) for f in iter(input_frames)), factor=factor)
         sr_d = _framewise_sr((f for f, _ in vfi_d), upsampler, outscale)
         out_d = os.path.join(work_dir, 'config_d_vfi_rife_then_sr.mp4')
         count_d, wall_d = _consume_to_file(sr_d, out_d, fps=fps_eff * factor)
@@ -571,17 +572,15 @@ def run_selftest(args):
         })
         # honest scope for the neural rows: MEASURED behavior on this clip,
         # the quality itself is the model's own (ROADMAP 15.9 / 15.4.2)
-        extra_notes.append(
-            f'Rows (d)/(e) use the neural RifeOnnxVFI engine ({rife_model_path}): the '
-            "synthesis QUALITY is the model's own - this table MEASURES pipeline behavior "
-            '(frame counts, wall time, throughput, the temporal_stability/motion_intensity '
-            'MAD pair) on THIS synthetic clip and makes NO general quality claim '
-            "(ROADMAP 15.9: measuring RIFE quality is this benchmark's job, not a claim).")
-        extra_notes.append(
-            'Rows (b)/(c) (LinearBlendVFI) are kept alongside (d)/(e) deliberately - same '
-            'decoded pixels, same factor, only the VFI engine differs; that is the A/B. '
-            'RIFE wall time includes per-frame network inference (inputs padded to /32 '
-            'internally), so throughput stays NOT directly comparable across rows.')
+        extra_notes.append(f'Rows (d)/(e) use the neural RifeOnnxVFI engine ({rife_model_path}): the '
+                           "synthesis QUALITY is the model's own - this table MEASURES pipeline behavior "
+                           '(frame counts, wall time, throughput, the temporal_stability/motion_intensity '
+                           'MAD pair) on THIS synthetic clip and makes NO general quality claim '
+                           "(ROADMAP 15.9: measuring RIFE quality is this benchmark's job, not a claim).")
+        extra_notes.append('Rows (b)/(c) (LinearBlendVFI) are kept alongside (d)/(e) deliberately - same '
+                           'decoded pixels, same factor, only the VFI engine differs; that is the A/B. '
+                           'RIFE wall time includes per-frame network inference (inputs padded to /32 '
+                           'internally), so throughput stays NOT directly comparable across rows.')
 
     engine_desc = f'LinearBlendVFI factor={factor}'
     if rife is not None:
@@ -594,18 +593,15 @@ def run_selftest(args):
     print(f'input: {len(input_frames)} decoded frames from a bounded trim of the source '
           f'(bound --max-frames {args.max_frames}); work dir {work_dir}')
     print()
-    _print_table(
-        '## Pipeline comparison (temporal proxies only - see notes)',
-        ['config', 'frames_out', 'wall_s', 'throughput_fps', 'temporal_stability',
-         'motion_intensity'],
-        [[
-            r['config'],
-            r['frames_out'],
-            f"{r['wall_s']:.3f}",
-            f"{r['throughput_fps']:.1f}",
-            f"{r['temporal_stability']:.4f}",
-            f"{r['motion_intensity']:.4f}",
-        ] for r in rows])
+    _print_table('## Pipeline comparison (temporal proxies only - see notes)',
+                 ['config', 'frames_out', 'wall_s', 'throughput_fps', 'temporal_stability', 'motion_intensity'], [[
+                     r['config'],
+                     r['frames_out'],
+                     f"{r['wall_s']:.3f}",
+                     f"{r['throughput_fps']:.1f}",
+                     f"{r['temporal_stability']:.4f}",
+                     f"{r['motion_intensity']:.4f}",
+                 ] for r in rows])
     _print_notes(SCOPE_NOTES + list(SELFTEST_NOTES) + extra_notes)
 
     return {
@@ -626,44 +622,62 @@ def run_selftest(args):
 def main(argv=None):
     parser = argparse.ArgumentParser(
         description='Video benchmark harness for ROADMAP section 15.9 '
-                    '(PSNR/SSIM + temporal-stability proxies; honest scope, '
-                    'no neural metrics).',
+        '(PSNR/SSIM + temporal-stability proxies; honest scope, '
+        'no neural metrics).',
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog='examples:\n'
-               '  python3 scripts/video_benchmark.py --ref gt.mp4 --test out.mp4 '
-               '--max-frames 240 --json bench.json\n'
-               '  python3 scripts/video_benchmark.py --selftest clip.mp4 --max-frames 48\n'
-               '  python3 scripts/video_benchmark.py --selftest clip.mp4 --max-frames 48 '
-               '--vfi_engine rife --vfi_model /path/rife-v4.17-lite.onnx\n')
+        '  python3 scripts/video_benchmark.py --ref gt.mp4 --test out.mp4 '
+        '--max-frames 240 --json bench.json\n'
+        '  python3 scripts/video_benchmark.py --selftest clip.mp4 --max-frames 48\n'
+        '  python3 scripts/video_benchmark.py --selftest clip.mp4 --max-frames 48 '
+        '--vfi_engine rife --vfi_model /path/rife-v4.17-lite.onnx\n')
     mode = parser.add_mutually_exclusive_group(required=True)
-    mode.add_argument('--selftest', metavar='PATH',
-                      help='run the three pipeline configurations over this clip '
-                           '(tiny built-in 2x ONNX model; no GT-based scores)')
+    mode.add_argument(
+        '--selftest',
+        metavar='PATH',
+        help='run the three pipeline configurations over this clip '
+        '(tiny built-in 2x ONNX model; no GT-based scores)')
     mode.add_argument('--ref', metavar='PATH', help='reference video (with --test)')
     parser.add_argument('--test', metavar='PATH', help='candidate video (with --ref)')
-    parser.add_argument('--max-frames', type=int, default=240,
-                        help='bound on frames decoded per stream (default 240; '
-                             'bounded runs are a section 15.9 protocol requirement)')
+    parser.add_argument(
+        '--max-frames',
+        type=int,
+        default=240,
+        help='bound on frames decoded per stream (default 240; '
+        'bounded runs are a section 15.9 protocol requirement)')
     parser.add_argument('--json', metavar='OUT.json', help='write the full result dict as JSON')
-    parser.add_argument('--table', dest='table', action='store_true', default=True,
-                        help='print the metric table (default: on)')
-    parser.add_argument('--no-table', dest='table', action='store_false',
-                        help='suppress the printed tables (e.g. for --json-only runs)')
-    parser.add_argument('--resample-ref', action='store_true',
-                        help='resize reference frames to the test geometry when they '
-                             'differ (recorded in the output; refused otherwise)')
-    parser.add_argument('--vfi_engine', choices=['linear-blend', 'rife'],
-                        default='linear-blend',
-                        help='VFI engine for the --selftest interpolation rows '
-                             '(default: linear-blend). rife adds rows (d)/(e) with the '
-                             'neural RifeOnnxVFI adapter next to the blend rows and '
-                             'requires --vfi_model')
-    parser.add_argument('--vfi_model', metavar='PATH_OR_URL', default=None,
-                        help='RIFE ONNX export for --vfi_engine rife (local path, or a '
-                             'URL resolved+cached like --model_url); --selftest only')
-    parser.add_argument('--vfi_factor', type=int, default=2,
-                        help='interpolation factor used by the --selftest VFI rows '
-                             '(default 2: N source frames -> (N-1)*FACTOR+1 outputs)')
+    parser.add_argument(
+        '--table', dest='table', action='store_true', default=True, help='print the metric table (default: on)')
+    parser.add_argument(
+        '--no-table',
+        dest='table',
+        action='store_false',
+        help='suppress the printed tables (e.g. for --json-only runs)')
+    parser.add_argument(
+        '--resample-ref',
+        action='store_true',
+        help='resize reference frames to the test geometry when they '
+        'differ (recorded in the output; refused otherwise)')
+    parser.add_argument(
+        '--vfi_engine',
+        choices=['linear-blend', 'rife'],
+        default='linear-blend',
+        help='VFI engine for the --selftest interpolation rows '
+        '(default: linear-blend). rife adds rows (d)/(e) with the '
+        'neural RifeOnnxVFI adapter next to the blend rows and '
+        'requires --vfi_model')
+    parser.add_argument(
+        '--vfi_model',
+        metavar='PATH_OR_URL',
+        default=None,
+        help='RIFE ONNX export for --vfi_engine rife (local path, or a '
+        'URL resolved+cached like --model_url); --selftest only')
+    parser.add_argument(
+        '--vfi_factor',
+        type=int,
+        default=2,
+        help='interpolation factor used by the --selftest VFI rows '
+        '(default 2: N source frames -> (N-1)*FACTOR+1 outputs)')
     args = parser.parse_args(argv)
 
     if args.selftest is None and (args.ref is None or args.test is None):

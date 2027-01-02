@@ -42,10 +42,9 @@ quoted away):
     provides; a temporal-warping-error or tLPIPS replacement it is not).
 """
 
+import cv2
 import logging
 import math
-
-import cv2
 import numpy as np
 
 logger = logging.getLogger('realesrgan.video_metrics')
@@ -93,10 +92,9 @@ def psnr_frames(ref, test, data_range=None):
     ref_arr = np.asarray(ref)
     test_arr = np.asarray(test)
     if ref_arr.shape != test_arr.shape:
-        raise ValueError(
-            f'psnr_frames needs aligned frames (same shape), got {ref_arr.shape} '
-            f'vs {test_arr.shape}. Resize/resample upstream and report it - '
-            'do not let a PSNR be computed across geometries.')
+        raise ValueError(f'psnr_frames needs aligned frames (same shape), got {ref_arr.shape} '
+                         f'vs {test_arr.shape}. Resize/resample upstream and report it - '
+                         'do not let a PSNR be computed across geometries.')
     if data_range is None:
         if np.issubdtype(ref_arr.dtype, np.integer):
             data_range = float(np.iinfo(ref_arr.dtype).max)
@@ -120,9 +118,8 @@ def _luma_float(frame, label):
         code = cv2.COLOR_BGR2GRAY if arr.shape[2] == 3 else cv2.COLOR_BGRA2GRAY
         img = cv2.cvtColor(arr, code)
     else:
-        raise ValueError(
-            f'{label} must be an HxWx3/HxWx4 (BGR/A) or HxW frame, got ndim='
-            f'{arr.ndim} with shape {arr.shape}.')
+        raise ValueError(f'{label} must be an HxWx3/HxWx4 (BGR/A) or HxW frame, got ndim='
+                         f'{arr.ndim} with shape {arr.shape}.')
     return img.astype(np.float32)
 
 
@@ -155,9 +152,8 @@ def ssim_frames(ref, test):
     a = _luma_float(ref, 'ref')
     b = _luma_float(test, 'test')
     if a.shape != b.shape:
-        raise ValueError(
-            f'ssim_frames needs aligned frames (same geometry), got {a.shape} '
-            f'vs {b.shape} after luminance conversion.')
+        raise ValueError(f'ssim_frames needs aligned frames (same geometry), got {a.shape} '
+                         f'vs {b.shape} after luminance conversion.')
 
     mu_a = cv2.GaussianBlur(a, SSIM_WINDOW, SSIM_SIGMA)
     mu_b = cv2.GaussianBlur(b, SSIM_WINDOW, SSIM_SIGMA)
@@ -193,9 +189,8 @@ class _ConsecutiveMad:
         arr = np.asarray(frame)
         if self.prev is not None:
             if arr.shape != self.prev.shape:
-                raise ValueError(
-                    f'consecutive frames must share one shape, got '
-                    f'{self.prev.shape} vs {arr.shape}.')
+                raise ValueError(f'consecutive frames must share one shape, got '
+                                 f'{self.prev.shape} vs {arr.shape}.')
             diff = arr.astype(np.float32) - self.prev.astype(np.float32)
             self.total += float(np.mean(np.abs(diff)))
             self.pairs += 1
@@ -359,12 +354,11 @@ def benchmark_clip(ref_frames_iter, test_frames_iter, resample_ref=False):
         cmp_ref = ref_arr
         if cmp_ref.shape != test_arr.shape:
             if not resample_ref:
-                raise ValueError(
-                    f'reference geometry {ref_arr.shape} != test geometry '
-                    f'{test_arr.shape} at compared frame {len(psnr_per_frame)}: '
-                    'PSNR/SSIM are undefined across geometries. Pass '
-                    'resample_ref=True to resize the reference (recorded in '
-                    'the result) or align the streams upstream.')
+                raise ValueError(f'reference geometry {ref_arr.shape} != test geometry '
+                                 f'{test_arr.shape} at compared frame {len(psnr_per_frame)}: '
+                                 'PSNR/SSIM are undefined across geometries. Pass '
+                                 'resample_ref=True to resize the reference (recorded in '
+                                 'the result) or align the streams upstream.')
             cmp_ref = _resize_to(cmp_ref, test_arr.shape[:2])
             ref_resampled = True
         psnr_per_frame.append(psnr_frames(cmp_ref, test_arr))
@@ -436,15 +430,13 @@ def _twe_frame_array(frame, label):
     reports."""
     arr = np.asarray(frame)
     if arr.ndim != 2 and not (arr.ndim == 3 and arr.shape[2] in (3, 4)):
-        raise ValueError(
-            f'{label} must be an HxW or HxWx3/HxWx4 (BGR/A) frame, got ndim='
-            f'{arr.ndim} with shape {arr.shape}.')
+        raise ValueError(f'{label} must be an HxW or HxWx3/HxWx4 (BGR/A) frame, got ndim='
+                         f'{arr.ndim} with shape {arr.shape}.')
     if arr.dtype not in (np.uint8, np.float32):
-        raise ValueError(
-            f'{label} must be uint8 or float32 (this module is validated on '
-            f'the uint8 BGR frames cv2.VideoCapture yields), got {arr.dtype}. '
-            'Rescale upstream and record it (section 15.9: report all '
-            'preprocessing).')
+        raise ValueError(f'{label} must be uint8 or float32 (this module is validated on '
+                         f'the uint8 BGR frames cv2.VideoCapture yields), got {arr.dtype}. '
+                         'Rescale upstream and record it (section 15.9: report all '
+                         'preprocessing).')
     return np.ascontiguousarray(arr)
 
 
@@ -464,8 +456,7 @@ def _farneback_flow(gray_prev, gray_next):
     names (pyr_scale 0.5, levels 3, winsize 15, iterations 3, poly_n 5,
     poly_sigma 1.2, flags 0). Deterministic and weight-free (OpenCV,
     Apache-2.0 - license-clean per the note, no extra model weights)."""
-    return cv2.calcOpticalFlowFarneback(
-        gray_prev, gray_next, None, 0.5, 3, 15, 3, 5, 1.2, 0)
+    return cv2.calcOpticalFlowFarneback(gray_prev, gray_next, None, 0.5, 3, 15, 3, 5, 1.2, 0)
 
 
 def _segment_pair_ranges(cut_pairs, n_pairs):
@@ -587,10 +578,16 @@ def temporal_warping_error(frames, flow_fn=None):
     prev = next(it, sentinel)
     if prev is sentinel:
         return {
-            'twe_mean': None, 'twe_per_frame': [], 'max_twe': None,
-            'flow_magnitude_mean': None, 'flow_magnitude_per_frame': [],
-            'scene_cuts': [], 'segments': [],
-            'pairs_total': 0, 'pairs_used': 0, 'pairs_cut_excluded': 0,
+            'twe_mean': None,
+            'twe_per_frame': [],
+            'max_twe': None,
+            'flow_magnitude_mean': None,
+            'flow_magnitude_per_frame': [],
+            'scene_cuts': [],
+            'segments': [],
+            'pairs_total': 0,
+            'pairs_used': 0,
+            'pairs_cut_excluded': 0,
         }
     prev = _twe_frame_array(prev, 'frames[0]')
     prev_gray = _twe_gray(prev)
@@ -607,27 +604,22 @@ def temporal_warping_error(frames, flow_fn=None):
             break
         cur = _twe_frame_array(cur, 'frame')
         if cur.shape != prev.shape:
-            raise ValueError(
-                f'consecutive frames must share one shape, got '
-                f'{prev.shape} vs {cur.shape}.')
+            raise ValueError(f'consecutive frames must share one shape, got '
+                             f'{prev.shape} vs {cur.shape}.')
         h, w = prev.shape[:2]
         if grid_x is None or grid_x.shape != (h, w):
-            grid_x, grid_y = np.meshgrid(
-                np.arange(w, dtype=np.float32), np.arange(h, dtype=np.float32))
+            grid_x, grid_y = np.meshgrid(np.arange(w, dtype=np.float32), np.arange(h, dtype=np.float32))
 
         flow = np.asarray(flow_fn(prev_gray, _twe_gray(cur)), dtype=np.float32)
         if flow.shape != (h, w, 2):
-            raise ValueError(
-                f'flow_fn must return an HxWx2 flow array for ({h}, {w}) '
-                f'frames, got shape {flow.shape}.')
+            raise ValueError(f'flow_fn must return an HxWx2 flow array for ({h}, {w}) '
+                             f'frames, got shape {flow.shape}.')
         map_x = grid_x + flow[..., 0]
         map_y = grid_y + flow[..., 1]
-        warped = cv2.remap(cur, map_x, map_y, interpolation=cv2.INTER_LINEAR,
-                           borderMode=cv2.BORDER_REFLECT)
+        warped = cv2.remap(cur, map_x, map_y, interpolation=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REFLECT)
         diff = warped.astype(np.float32) - prev.astype(np.float32)
         twe_per_frame.append(float(np.mean(np.abs(diff))))
-        flow_mag_per_frame.append(
-            float(np.mean(np.sqrt(flow[..., 0] ** 2 + flow[..., 1] ** 2))))
+        flow_mag_per_frame.append(float(np.mean(np.sqrt(flow[..., 0]**2 + flow[..., 1]**2))))
         if detector.is_cut(prev, cur):
             cut_pairs.append(len(twe_per_frame) - 1)
 
@@ -640,10 +632,11 @@ def temporal_warping_error(frames, flow_fn=None):
     cut_set = set(cut_pairs)
     kept = [v for t, v in enumerate(twe_per_frame) if t not in cut_set]
     kept_mag = [v for t, v in enumerate(flow_mag_per_frame) if t not in cut_set]
-    segments = [
-        {'start': start, 'end': end,
-         'twe_mean': float(np.mean(twe_per_frame[start:end + 1]))}
-        for start, end in _segment_pair_ranges(cut_pairs, n_pairs)]
+    segments = [{
+        'start': start,
+        'end': end,
+        'twe_mean': float(np.mean(twe_per_frame[start:end + 1]))
+    } for start, end in _segment_pair_ranges(cut_pairs, n_pairs)]
     return {
         'twe_mean': float(np.mean(kept)) if kept else None,
         'twe_per_frame': twe_per_frame,
@@ -719,9 +712,13 @@ def segmented_temporal_stability(frames, scene_cut_threshold=28.0):
     prev = next(it, sentinel)
     if prev is sentinel:
         return {
-            'temporal_stability': 0.0, 'motion_intensity': 0.0,
-            'segments': [], 'cuts': [],
-            'pairs_total': 0, 'pairs_used': 0, 'pairs_cut_excluded': 0,
+            'temporal_stability': 0.0,
+            'motion_intensity': 0.0,
+            'segments': [],
+            'cuts': [],
+            'pairs_total': 0,
+            'pairs_used': 0,
+            'pairs_cut_excluded': 0,
             'scene_cut_threshold': float(scene_cut_threshold),
         }
     prev = _twe_frame_array(prev, 'frames[0]')
@@ -734,9 +731,8 @@ def segmented_temporal_stability(frames, scene_cut_threshold=28.0):
             break
         cur = _twe_frame_array(cur, 'frame')
         if cur.shape != prev.shape:
-            raise ValueError(
-                f'consecutive frames must share one shape, got '
-                f'{prev.shape} vs {cur.shape}.')
+            raise ValueError(f'consecutive frames must share one shape, got '
+                             f'{prev.shape} vs {cur.shape}.')
         # Same expression _ConsecutiveMad.push accumulates, kept per pair
         # so segments can re-aggregate it without re-reading frames.
         diff = cur.astype(np.float32) - prev.astype(np.float32)
@@ -759,7 +755,8 @@ def segmented_temporal_stability(frames, scene_cut_threshold=28.0):
         values = per_pair_mad[start:end + 1]
         segment_mean = sum(values) / len(values)
         segments.append({
-            'start': start, 'end': end,
+            'start': start,
+            'end': end,
             'temporal_stability': segment_mean,
             'motion_intensity': segment_mean,
         })
@@ -781,8 +778,7 @@ def segmented_temporal_stability(frames, scene_cut_threshold=28.0):
 # The 15.9 benchmark (TWE + segmented MAD) is the measurement tool.)
 
 
-def temporal_stabilize(frames, strength=0.3, scene_cut_threshold=28.0,
-                       flow_fn=None):
+def temporal_stabilize(frames, strength=0.3, scene_cut_threshold=28.0, flow_fn=None):
     """Reduce framewise flicker by blending each frame with a warped
     version of the previous ENHANCED frame (V4 approach (a) prototype).
 
@@ -842,14 +838,11 @@ def temporal_stabilize(frames, strength=0.3, scene_cut_threshold=28.0,
             else cv2.calcOpticalFlowFarneback(
                 prev_gray, gray, None, 0.5, 3, 15, 3, 5, 1.2, 0)
         h, w = frame.shape[:2]
-        grid = np.meshgrid(np.arange(w, dtype=np.float32),
-                           np.arange(h, dtype=np.float32))
+        grid = np.meshgrid(np.arange(w, dtype=np.float32), np.arange(h, dtype=np.float32))
         map_x = grid[0] - flow[:, :, 0]
         map_y = grid[1] - flow[:, :, 1]
-        warped_prev = cv2.remap(frames[i - 1], map_x, map_y,
-                                cv2.INTER_LINEAR, borderMode=cv2.BORDER_REFLECT)
-        blended = ((1.0 - strength) * frame.astype(np.float32)
-                   + strength * warped_prev.astype(np.float32))
+        warped_prev = cv2.remap(frames[i - 1], map_x, map_y, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REFLECT)
+        blended = ((1.0 - strength) * frame.astype(np.float32) + strength * warped_prev.astype(np.float32))
         if np.issubdtype(frame.dtype, np.floating):
             out.append(blended.astype(frame.dtype, copy=False))
         else:

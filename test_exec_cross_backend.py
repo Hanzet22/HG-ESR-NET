@@ -55,12 +55,11 @@ Usage
 
 import argparse
 import logging
+import numpy as np
 import os
 import shutil
 import sys
 import tempfile
-
-import numpy as np
 import torch
 import torch.nn as nn
 
@@ -68,7 +67,6 @@ import torch.nn as nn
 # _import_tensorflow() applies the numpy>=2.6 shim (the "numpy pairing bug")
 # before the tensorflow import happens.
 import realesrgan.tf_backend  # noqa: F401
-
 # The frozen exec surface - everything the exec engine is driven with below
 # comes from this star import (plus the AOT helpers it re-exports).
 from realesrgan.exec.api import *  # noqa: F401,F403
@@ -76,17 +74,17 @@ from realesrgan.utils import RealESRGANer, _finalize_tensor_to_numpy, normalize_
 
 logging.getLogger('realesrgan').setLevel(logging.ERROR)
 
-TMP_DIR = tempfile.mkdtemp(prefix='exec_cross_backend_test_', dir='/tmp')
+TMP_DIR = tempfile.mkdtemp(prefix='exec_cross_backend_test_')
 CACHE_DIR = os.path.join(TMP_DIR, 'aot_cache')
 
-ROWS = {}         # label -> {'output': np.ndarray, 'backend': str, 'ups': RealESRGANer}
+ROWS = {}  # label -> {'output': np.ndarray, 'backend': str, 'ups': RealESRGANer}
 AOT_RESULTS = {}  # label -> {'uint8': np.ndarray, 'drift': float, 'how': str} for backends with AOT support
 AOT_REJECTIONS = {}  # label -> measured refusal text for backends without AOT support
-SKIPPED = []      # human-readable skip notes
-FAILURES = []     # collected fail messages; nonzero exit at the end if non-empty
+SKIPPED = []  # human-readable skip notes
+FAILURES = []  # collected fail messages; nonzero exit at the end if non-empty
 
 TILE = 20  # 32x48 with tile=20 -> tiles of 20x20, 12x20 and 20x8: exercises the
-           # dynamic-shape artifact on interior AND edge tile shapes (finding B4)
+# dynamic-shape artifact on interior AND edge tile shapes (finding B4)
 
 
 def check(cond, ok_msg, fail_msg):
@@ -124,8 +122,7 @@ _TORCH_IDENT[:, :, 1, 1] = torch.eye(3)
 
 def build_torch_tiny():
     """The reference implementation: nearest 2x upsample + identity conv."""
-    m = nn.Sequential(nn.Upsample(scale_factor=2, mode='nearest'),
-                      nn.Conv2d(3, 3, 3, padding=1, bias=False))
+    m = nn.Sequential(nn.Upsample(scale_factor=2, mode='nearest'), nn.Conv2d(3, 3, 3, padding=1, bias=False))
     with torch.no_grad():
         m[1].weight.zero_()
         m[1].weight[:, :, 1, 1] = torch.eye(3)
@@ -147,23 +144,29 @@ def _spandrel_detect(state_dict):
 def register_tiny_arch_with_spandrel():
     """Register the tiny model with spandrel's MAIN_REGISTRY so the universal
     loader (the production torch path) can auto-detect and load the .pth."""
-    from spandrel import Architecture, ArchSupport, ImageModelDescriptor, MAIN_REGISTRY
+    from spandrel import MAIN_REGISTRY, Architecture, ArchSupport, ImageModelDescriptor
 
     class TinyCrossFrameworkSR(Architecture):
+
         def __init__(self):
-            super().__init__(id='tiny_cross_framework_sr', name='TinyCrossFrameworkSR',
-                             detect=_spandrel_detect)
+            super().__init__(id='tiny_cross_framework_sr', name='TinyCrossFrameworkSR', detect=_spandrel_detect)
 
         def load(self, state_dict):
             model = build_torch_tiny()
             model.load_state_dict(state_dict)
             return ImageModelDescriptor(
-                model, state_dict, architecture=self,
-                purpose='SR', tags=[], supports_half=True, supports_bfloat16=True,
-                scale=2, input_channels=3, output_channels=3)
+                model,
+                state_dict,
+                architecture=self,
+                purpose='SR',
+                tags=[],
+                supports_half=True,
+                supports_bfloat16=True,
+                scale=2,
+                input_channels=3,
+                output_channels=3)
 
-    MAIN_REGISTRY.add(ArchSupport.from_architecture(TinyCrossFrameworkSR()),
-                      ignore_duplicates=True)
+    MAIN_REGISTRY.add(ArchSupport.from_architecture(TinyCrossFrameworkSR()), ignore_duplicates=True)
 
 
 def _canonical_input():
@@ -182,8 +185,7 @@ def _run_row(label, upsampler, img):
     """Run one row end-to-end through RealESRGANer.enhance (native eager) and
     record it."""
     out, _mode = upsampler.enhance(img, outscale=2)
-    ROWS[label] = {'output': out, 'backend': upsampler._load_meta.get('backend'),
-                   'ups': upsampler}
+    ROWS[label] = {'output': out, 'backend': upsampler._load_meta.get('backend'), 'ups': upsampler}
     return out
 
 
@@ -196,7 +198,7 @@ def check_api_surface():
     print('=== 1. frozen exec API surface: `from realesrgan.exec.api import *` ===')
     import realesrgan.exec.api as api_module
     star_ns = {}
-    exec('from realesrgan.exec.api import *', star_ns)  # noqa: S102 - a static import, not user data
+    exec('from realesrgan.exec.api import *', star_ns)  # nosec B102 - a static import, not user data
     exported = sorted(name for name in star_ns if not name.startswith('_'))
 
     try:
@@ -210,20 +212,21 @@ def check_api_surface():
     check(api_module.EXEC_API_VERSION == 1 and star_ns.get('EXEC_API_VERSION') == 1,
           f'EXEC_API_VERSION = {api_module.EXEC_API_VERSION}',
           f'EXEC_API_VERSION = {api_module.EXEC_API_VERSION}, expected 1')
-    check(set(exported) == set(frozen),
-          f'star import exposes exactly the frozen surface: {len(exported)} symbols '
-          f'(pin: {pin_source})',
-          f'star import surface ({len(exported)} symbols) != frozen pin ({len(frozen)} symbols): '
-          f'missing={sorted(set(frozen) - set(exported))[:5]}, extra={sorted(set(exported) - set(frozen))[:5]}')
+    check(
+        set(exported) == set(frozen), f'star import exposes exactly the frozen surface: {len(exported)} symbols '
+        f'(pin: {pin_source})', f'star import surface ({len(exported)} symbols) != frozen pin ({len(frozen)} symbols): '
+        f'missing={sorted(set(frozen) - set(exported))[:5]}, extra={sorted(set(exported) - set(frozen))[:5]}')
     nones = [name for name in frozen if star_ns.get(name) is None]
     check(not nones, 'every frozen symbol is importable and non-None', f'None-valued symbols: {nones}')
-    check(all(star_ns.get(name) is not None for name in
-              ('prepare_aot_region', 'execute_aot_region', 'open_session', 'CooperativeExecutor',
-               'ArtifactRegistry', 'ExecutionPath', 'DEFAULT_DRIFT_TOLERANCE', 'ONNX_OPSET',
-               'invoke_stats', 'session_cache_stats')),
-          'the AOT-driving symbols are exposed and USABLE: the whole AOT story below is '
-          'driven exclusively through the star-imported frozen surface',
-          'AOT-driving symbols missing from the frozen surface')
+    check(
+        all(
+            star_ns.get(name) is not None
+            for name in ('prepare_aot_region', 'execute_aot_region', 'open_session', 'CooperativeExecutor',
+                         'ArtifactRegistry', 'ExecutionPath', 'DEFAULT_DRIFT_TOLERANCE', 'ONNX_OPSET', 'invoke_stats',
+                         'session_cache_stats')),
+        'the AOT-driving symbols are exposed and USABLE: the whole AOT story below is '
+        'driven exclusively through the star-imported frozen surface',
+        'AOT-driving symbols missing from the frozen surface')
     return frozen
 
 
@@ -249,17 +252,27 @@ def run_onnx_row(img, torch_model):
     print('=== 2b. onnx .onnx: torch.onnx.export of the same module -> RealESRGANer ONNX path ===')
     onnx_path = os.path.join(TMP_DIR, 'tiny_sr_2x.onnx')
     example = torch.rand(1, 3, 16, 16, generator=torch.Generator().manual_seed(0))
-    axes = {'input': {0: 'batch', 2: 'h', 3: 'w'},
-            'output': {0: 'batch', 2: 'h', 3: 'w'}}
+    axes = {'input': {0: 'batch', 2: 'h', 3: 'w'}, 'output': {0: 'batch', 2: 'h', 3: 'w'}}
     try:
-        torch.onnx.export(torch_model.eval(), example, onnx_path,
-                          input_names=['input'], output_names=['output'],
-                          dynamic_axes=axes, opset_version=17, dynamo=False)
+        torch.onnx.export(
+            torch_model.eval(),
+            example,
+            onnx_path,
+            input_names=['input'],
+            output_names=['output'],
+            dynamic_axes=axes,
+            opset_version=17,
+            dynamo=False)
     except TypeError:
         # older torch builds without the dynamo kwarg
-        torch.onnx.export(torch_model.eval(), example, onnx_path,
-                          input_names=['input'], output_names=['output'],
-                          dynamic_axes=axes, opset_version=17)
+        torch.onnx.export(
+            torch_model.eval(),
+            example,
+            onnx_path,
+            input_names=['input'],
+            output_names=['output'],
+            dynamic_axes=axes,
+            opset_version=17)
     ups = RealESRGANer(scale=None, model_path=onnx_path, tile=0, tile_pad=4, pre_pad=0)
     _run_row('onnx', ups, img)
     print(f'  OK   ONNXRuntime routing: backend={ups._load_meta["backend"]}, '
@@ -300,11 +313,11 @@ def run_flax_row(img):
     """Flax row - skipped cleanly when jax/flax is missing."""
     print('=== 2d. flax .flax: direct instance trust path -> RealESRGANer Flax path ===')
     try:
-        import jax
-        import jax.numpy as jnp
         import flax
         import flax.linen as flax_nn
         import flax.serialization
+        import jax
+        import jax.numpy as jnp
     except ImportError as e:
         SKIPPED.append(f'flax row skipped: jax/flax unavailable ({type(e).__name__}: {str(e)[:100]})')
         print(f'  SKIP jax/flax unavailable: {type(e).__name__}: {str(e)[:100]}')
@@ -315,8 +328,7 @@ def run_flax_row(img):
         # HWIO: only the center tap of each in/out channel pair is 1
         k = jnp.zeros(shape, dtype)
         c = min(shape[2], shape[3])
-        return k.at[shape[0] // 2, shape[1] // 2,
-                    jnp.arange(c), jnp.arange(c)].set(jnp.asarray(1.0, dtype))
+        return k.at[shape[0] // 2, shape[1] // 2, jnp.arange(c), jnp.arange(c)].set(jnp.asarray(1.0, dtype))
 
     class TinyFlaxSR(flax_nn.Module):
         """Nearest-2x via jnp.repeat, then an identity 3x3 conv (HWIO)."""
@@ -324,8 +336,14 @@ def run_flax_row(img):
         @flax_nn.compact
         def __call__(self, x):
             x = jnp.repeat(jnp.repeat(x, 2, axis=1), 2, axis=2)
-            return flax_nn.Conv(features=3, kernel_size=(3, 3), padding='SAME', use_bias=False,
-                                kernel_init=identity_kernel, name='conv')(x)
+            return flax_nn.Conv(
+                features=3,
+                kernel_size=(3, 3),
+                padding='SAME',
+                use_bias=False,
+                kernel_init=identity_kernel,
+                name='conv')(
+                    x)
 
     params = TinyFlaxSR().init(jax.random.PRNGKey(0), jnp.zeros((1, 4, 4, 3), jnp.float32))
     flax_path = os.path.join(TMP_DIR, 'tiny_sr_2x.flax')
@@ -335,8 +353,7 @@ def run_flax_row(img):
     # option (b): the pre-built Module instance handed to RealESRGANer directly
     # (the safe "direct instance trust path"); RealESRGANer loads the parameter
     # tree from the .flax checkpoint itself
-    ups = RealESRGANer(scale=2, model_path=flax_path, model=TinyFlaxSR(),
-                       tile=0, tile_pad=4, pre_pad=0)
+    ups = RealESRGANer(scale=2, model_path=flax_path, model=TinyFlaxSR(), tile=0, tile_pad=4, pre_pad=0)
     _run_row('flax', ups, img)
     print(f'  OK   flax (direct instance): backend={ups._load_meta["backend"]}, '
           f'arch={ups._load_meta["arch"]}')
@@ -360,41 +377,45 @@ def _preprocessed_tensor(ups, img):
 def aot_torch_via_executor(torch_model, tensor, native_t, max_range, out_dtype):
     print('=== 4a. torch .pth through CooperativeExecutor tile AOT (mixed_jit=False) ===')
     registry = ArtifactRegistry(cache_dir=CACHE_DIR)
-    executor = CooperativeExecutor(torch_model, registry, CACHE_DIR,
-                                   graph_id='tiny_2x_tiled',
-                                   arch_name='TinyCrossFrameworkSR',
-                                   tile=TILE, max_workers=2, mixed_jit=False)
+    executor = CooperativeExecutor(
+        torch_model,
+        registry,
+        CACHE_DIR,
+        graph_id='tiny_2x_tiled',
+        arch_name='TinyCrossFrameworkSR',
+        tile=TILE,
+        max_workers=2,
+        mixed_jit=False)
     aot_t, telemetry = executor.run(tensor)
 
-    check(tuple(aot_t.shape) == (1, 3, 64, 96),
-          f'executor output shape {tuple(aot_t.shape)}',
-          f'executor output shape {tuple(aot_t.shape)}, expected (1, 3, 64, 96)')
+    check(
+        tuple(aot_t.shape) == (1, 3, 64, 96), f'executor output shape {tuple(aot_t.shape)}',
+        f'executor output shape {tuple(aot_t.shape)}, expected (1, 3, 64, 96)')
     decision = telemetry['decisions'][0]
     check(decision.path == ExecutionPath.AOT,
           f'prepare decision path = {decision.path.value} (reason: {decision.reason[:70]})',
           f'prepare decision path = {decision.path}, expected aot')
     tile_paths = telemetry['tile_paths']
-    check(bool(tile_paths) and all(p == 'aot' for p in tile_paths),
-          f'all {len(tile_paths)} tiles executed on the AOT path (tile={TILE}, '
-          f'no JIT substitution: mixed_jit=False)',
-          f'tile_paths = {tile_paths} - some tiles did NOT run AOT')
-    check(telemetry['aot_tiles'] == len(tile_paths) and telemetry['jit_tiles'] == 0,
-          f'aot_tiles={telemetry["aot_tiles"]}, jit_tiles={telemetry["jit_tiles"]}, '
-          f'coordinator_backend={telemetry["coordinator_backend"]}',
-          f'unexpected tile split: aot={telemetry["aot_tiles"]}, jit={telemetry["jit_tiles"]}')
-    check(telemetry['error_kinds'] == [],
-          'no classified errors during tile execution',
+    check(
+        bool(tile_paths) and all(p == 'aot' for p in tile_paths),
+        f'all {len(tile_paths)} tiles executed on the AOT path (tile={TILE}, '
+        f'no JIT substitution: mixed_jit=False)', f'tile_paths = {tile_paths} - some tiles did NOT run AOT')
+    check(
+        telemetry['aot_tiles'] == len(tile_paths) and telemetry['jit_tiles'] == 0,
+        f'aot_tiles={telemetry["aot_tiles"]}, jit_tiles={telemetry["jit_tiles"]}, '
+        f'coordinator_backend={telemetry["coordinator_backend"]}',
+        f'unexpected tile split: aot={telemetry["aot_tiles"]}, jit={telemetry["jit_tiles"]}')
+    check(telemetry['error_kinds'] == [], 'no classified errors during tile execution',
           f'error_kinds = {telemetry["error_kinds"]}')
     drift_tile = telemetry['drift_max']
-    check(drift_tile <= DEFAULT_DRIFT_TOLERANCE,
-          f'executor per-tile parity gate: drift_max = {drift_tile:.3g} '
-          f'(tolerance {DEFAULT_DRIFT_TOLERANCE}; {telemetry["parity_verified_tiles"]} tiles verified)',
-          f'executor drift_max = {drift_tile} exceeds tolerance {DEFAULT_DRIFT_TOLERANCE}')
+    check(
+        drift_tile <= DEFAULT_DRIFT_TOLERANCE, f'executor per-tile parity gate: drift_max = {drift_tile:.3g} '
+        f'(tolerance {DEFAULT_DRIFT_TOLERANCE}; {telemetry["parity_verified_tiles"]} tiles verified)',
+        f'executor drift_max = {drift_tile} exceeds tolerance {DEFAULT_DRIFT_TOLERANCE}')
 
     aot_uint8 = _finalize_tensor_to_numpy(aot_t, out_dtype, max_range)
     d = maxdiff(aot_uint8, ROWS['torch']['output'])
-    check(d <= 1,
-          f'executor AOT vs native-eager (torch .pth): max|diff| = {d} uint8 LSB',
+    check(d <= 1, f'executor AOT vs native-eager (torch .pth): max|diff| = {d} uint8 LSB',
           f'executor AOT output deviates from native by {d} LSB (> 1)')
     print(f'  OK   coordinator backend: {telemetry["coordinator_backend"]}, '
           f'parity_verified_tiles={telemetry["parity_verified_tiles"]}, '
@@ -402,59 +423,68 @@ def aot_torch_via_executor(torch_model, tensor, native_t, max_range, out_dtype):
     drift_whole = fp32_drift(native_t, aot_t)
     print(f'  OK   fp32 drift, whole stitched AOT output vs the full-image native eager '
           f'forward: {drift_whole:.6g}')
-    AOT_RESULTS['torch'] = {'uint8': aot_uint8, 'drift': max(drift_tile, drift_whole),
-                            'how': f'CooperativeExecutor tile-AOT (tile={TILE}, {len(tile_paths)} tiles, '
-                                   f'coordinator={telemetry["coordinator_backend"]})'}
+    AOT_RESULTS['torch'] = {
+        'uint8':
+        aot_uint8,
+        'drift':
+        max(drift_tile, drift_whole),
+        'how':
+        f'CooperativeExecutor tile-AOT (tile={TILE}, {len(tile_paths)} tiles, '
+        f'coordinator={telemetry["coordinator_backend"]})'
+    }
 
 
 def aot_torch_direct(torch_model, tensor, native_t, max_range, out_dtype):
     print('=== 4b. torch .pth through prepare_aot_region + execute_aot_region (whole image) ===')
     registry = ArtifactRegistry(cache_dir=CACHE_DIR)
-    session, record, decision = prepare_aot_region(torch_model, tensor, 'tiny_2x_full',
-                                                   'TinyCrossFrameworkSR', registry, CACHE_DIR)
+    session, record, decision = prepare_aot_region(torch_model, tensor, 'tiny_2x_full', 'TinyCrossFrameworkSR',
+                                                   registry, CACHE_DIR)
     artifact_name = os.path.basename(record.artifact_path) if record is not None else '?'
     check(decision.path == ExecutionPath.AOT and 'cold' in decision.reason,
           f'AOT artifact exported with dynamic axes and registered (cold): {artifact_name}',
           f'unexpected prepare decision: {decision.path.value} / {decision.reason}')
-    aot_t, error_kind, drift = execute_aot_region(session, tensor, native_output=native_t,
-                                                  drift_tolerance=DEFAULT_DRIFT_TOLERANCE)
-    check(error_kind is None,
-          f'execute_aot_region: no classified error, measured drift {drift:.6g}',
+    aot_t, error_kind, drift = execute_aot_region(
+        session, tensor, native_output=native_t, drift_tolerance=DEFAULT_DRIFT_TOLERANCE)
+    check(error_kind is None, f'execute_aot_region: no classified error, measured drift {drift:.6g}',
           f'execute_aot_region classified {error_kind} (drift {drift})')
     aot_uint8 = _finalize_tensor_to_numpy(aot_t, out_dtype, max_range)
     d = maxdiff(aot_uint8, ROWS['torch']['output'])
-    check(d <= 1,
-          f'direct AOT vs native-eager (torch .pth): max|diff| = {d} uint8 LSB',
+    check(d <= 1, f'direct AOT vs native-eager (torch .pth): max|diff| = {d} uint8 LSB',
           f'direct AOT output deviates from native by {d} LSB (> 1)')
     print(f'  OK   dynamic-shape artifact accepts the full 32x48 input in one shot '
           f'(no tiling needed; ONNX_OPSET={ONNX_OPSET})')
-    AOT_RESULTS['torch-direct'] = {'uint8': aot_uint8, 'drift': drift,
-                                   'how': 'prepare_aot_region + execute_aot_region (whole image)'}
+    AOT_RESULTS['torch-direct'] = {
+        'uint8': aot_uint8,
+        'drift': drift,
+        'how': 'prepare_aot_region + execute_aot_region (whole image)'
+    }
 
 
 def aot_onnx_via_session(onnx_path, tensor, native_t, max_range, out_dtype):
     print('=== 4c. onnx .onnx through open_session + execute_aot_region '
           '(the checkpoint IS the AOT artifact) ===')
     session = open_session(onnx_path)
-    aot_t, error_kind, drift = execute_aot_region(session, tensor, native_output=native_t,
-                                                  drift_tolerance=DEFAULT_DRIFT_TOLERANCE)
-    check(error_kind is None,
-          f'execute_aot_region on the universal-loader artifact: no classified error, '
-          f'measured drift {drift:.6g}',
-          f'ONNX-artifact execute_aot_region classified {error_kind} (drift {drift})')
+    aot_t, error_kind, drift = execute_aot_region(
+        session, tensor, native_output=native_t, drift_tolerance=DEFAULT_DRIFT_TOLERANCE)
+    check(error_kind is None, f'execute_aot_region on the universal-loader artifact: no classified error, '
+          f'measured drift {drift:.6g}', f'ONNX-artifact execute_aot_region classified {error_kind} (drift {drift})')
     aot_uint8 = _finalize_tensor_to_numpy(aot_t, out_dtype, max_range)
     d = maxdiff(aot_uint8, ROWS['onnx']['output'])
-    check(d <= 1,
-          f'AOT session vs native ONNXRuntime routing: max|diff| = {d} uint8 LSB',
+    check(d <= 1, f'AOT session vs native ONNXRuntime routing: max|diff| = {d} uint8 LSB',
           f'AOT session output deviates from the ONNX native path by {d} LSB (> 1)')
     d_cross = maxdiff(aot_uint8, ROWS['torch']['output'])
-    check(d_cross <= 1,
-          f'AOT session (onnx artifact) vs native torch .pth: max|diff| = {d_cross} uint8 LSB',
+    check(d_cross <= 1, f'AOT session (onnx artifact) vs native torch .pth: max|diff| = {d_cross} uint8 LSB',
           f'AOT onnx artifact deviates from the torch native path by {d_cross} LSB (> 1)')
-    AOT_RESULTS['onnx'] = {'uint8': aot_uint8, 'drift': drift,
-                           'how': 'open_session + execute_aot_region on the same .onnx the '
-                                  'universal loader routed (session stage; re-export undefined for '
-                                  'an already-exported artifact)'}
+    AOT_RESULTS['onnx'] = {
+        'uint8':
+        aot_uint8,
+        'drift':
+        drift,
+        'how':
+        'open_session + execute_aot_region on the same .onnx the '
+        'universal loader routed (session stage; re-export undefined for '
+        'an already-exported artifact)'
+    }
 
 
 def aot_support_evidence():
@@ -486,8 +516,9 @@ def aot_support_evidence():
             print(f'  OK   {label}: prepare_aot_region correctly refuses the non-torch model '
                   f'({error_text})')
         else:
-            check(False, '', f'{label}: prepare_aot_region unexpectedly SUCCEEDED on a non-torch '
-                             f'runtime adapter - AOT scope leak, inspect')
+            check(
+                False, '', f'{label}: prepare_aot_region unexpectedly SUCCEEDED on a non-torch '
+                f'runtime adapter - AOT scope leak, inspect')
     print('  OK   torch .pth: the only representation with a torch nn.Module at '
           'RealESRGANer.model - full AOT path applies; the onnx artifact enters at the session '
           'stage; TF/Flax adapters are outside the AOT path (torch.onnx.export has nothing '
@@ -503,13 +534,12 @@ def check_native_rows(expected):
     print('=== 5. native-eager shape/dtype contract + nearest-2x reference on every row ===')
     for label, row in ROWS.items():
         out = row['output']
-        check(tuple(out.shape) == (64, 96, 3) and out.dtype == np.uint8,
-              f'{label:<8} output {out.shape} {out.dtype}',
-              f'{label}: wrong output shape/dtype {out.shape} {out.dtype}')
+        check(
+            tuple(out.shape) == (64, 96, 3) and out.dtype == np.uint8, f'{label:<8} output {out.shape} {out.dtype}',
+            f'{label}: wrong output shape/dtype {out.shape} {out.dtype}')
         d = maxdiff(out, expected)
         note = 'bit-identical' if d == 0 else f'within the <=1 LSB relaxation (measured {d})'
-        check(d <= 1,
-              f'{label:<8} vs nearest-2x reference: max|diff| = {d} ({note})',
+        check(d <= 1, f'{label:<8} vs nearest-2x reference: max|diff| = {d} ({note})',
               f'{label}: deviates from the nearest-2x reference by {d} LSB (> 1)')
 
 
@@ -520,8 +550,8 @@ def check_native_parity():
         FAILURES.append('native parity needs at least 2 rows')
         print('  FAIL fewer than 2 native rows ran')
         return
-    col_w = max(9, *(len(l) for l in labels)) + 1
-    print(' ' * col_w + ''.join(f'{l:>{col_w}}' for l in labels))
+    col_w = max(9, *(len(lbl) for lbl in labels)) + 1
+    print(' ' * col_w + ''.join(f'{lbl:>{col_w}}' for lbl in labels))
     for a in labels:
         cells = []
         for b in labels:
@@ -547,25 +577,23 @@ def check_native_parity():
     for a, b, d in violations:
         check(False, '', f'native parity pair ({a}, {b}) differs by {d} LSB (> 1) - runtimes disagree')
     if bit_identical and not tolerance and not violations:
-        print(f'  OK   all {len(bit_identical)} native pairs bit-identical (max|diff| = 0): '
-              + ', '.join(f'({a}, {b})' for a, b in bit_identical))
+        print(f'  OK   all {len(bit_identical)} native pairs bit-identical (max|diff| = 0): ' +
+              ', '.join(f'({a}, {b})' for a, b in bit_identical))
 
 
 def check_backend_labels():
     print('=== 7. backend labels via RealESRGANer._load_meta ===')
     expected_backend = {
         'torch': ('spandrel', 'archs2'),
-        'onnx': ('onnxruntime',),
-        'tf-h5': ('tensorflow',),
-        'flax': ('flax',),
+        'onnx': ('onnxruntime', ),
+        'tf-h5': ('tensorflow', ),
+        'flax': ('flax', ),
     }
     for label, row in ROWS.items():
         allowed = expected_backend[label]
-        check(row['backend'] in allowed,
-              f'{label:<8} _load_meta["backend"] = {row["backend"]!r}',
+        check(row['backend'] in allowed, f'{label:<8} _load_meta["backend"] = {row["backend"]!r}',
               f'{label}: _load_meta["backend"] = {row["backend"]!r}, expected one of {allowed}')
-        check(row['ups'].scale == 2,
-              f'{label:<8} RealESRGANer.scale = {row["ups"].scale}',
+        check(row['ups'].scale == 2, f'{label:<8} RealESRGANer.scale = {row["ups"].scale}',
               f'{label}: RealESRGANer.scale = {row["ups"].scale}, expected 2')
 
 
@@ -601,9 +629,8 @@ def print_final_matrix(expected):
 
 def main():
     parser = argparse.ArgumentParser(description='Native-vs-AOT exec parity across the '
-                                                 'torch/onnx/tf/flax multi-backend loaders.')
-    parser.add_argument('--keep_tmp', action='store_true',
-                        help='Keep the built artifacts (printed on exit).')
+                                     'torch/onnx/tf/flax multi-backend loaders.')
+    parser.add_argument('--keep_tmp', action='store_true', help='Keep the built artifacts (printed on exit).')
     args = parser.parse_args()
 
     img = _canonical_input()
@@ -630,17 +657,17 @@ def main():
     tensor, max_range, out_dtype = _preprocessed_tensor(ups_torch, img)
     ups_onnx = ROWS['onnx']['ups']
     ups_onnx.pre_process(normalize_to_unit_float(img)[0][:, :, [2, 1, 0]])
-    check(torch.equal(ups_onnx.img, tensor),
-          'every backend is fed the BIT-IDENTICAL preprocessed tensor (1, 3, 32, 48) '
-          'built through the real pre_process',
-          'preprocessed tensors differ between backend instances')
+    check(
+        torch.equal(ups_onnx.img, tensor), 'every backend is fed the BIT-IDENTICAL preprocessed tensor (1, 3, 32, 48) '
+        'built through the real pre_process', 'preprocessed tensors differ between backend instances')
     with torch.no_grad():
         native_t = ups_torch.model(tensor)
     ups_torch.output = native_t
     native_uint8 = _finalize_tensor_to_numpy(ups_torch.post_process(), out_dtype, max_range)
-    check(maxdiff(native_uint8, ROWS['torch']['output']) == 0,
-          'tensor-level native replication == full enhance() output (pipeline replication is exact)',
-          'tensor-level native replication differs from the full enhance() output')
+    check(
+        maxdiff(native_uint8, ROWS['torch']['output']) == 0,
+        'tensor-level native replication == full enhance() output (pipeline replication is exact)',
+        'tensor-level native replication differs from the full enhance() output')
 
     aot_torch_via_executor(ups_torch.model, tensor, native_t, max_range, out_dtype)
     print()
@@ -661,7 +688,7 @@ def main():
 
     kept = None
     if args.keep_tmp:
-        kept = tempfile.mkdtemp(prefix='exec_cross_backend_test_kept_', dir='/tmp')
+        kept = tempfile.mkdtemp(prefix='exec_cross_backend_test_kept_')
         for p in (pth_path, onnx_path, h5_path, flax_path):
             if p and os.path.isfile(p):
                 shutil.copy2(p, kept)

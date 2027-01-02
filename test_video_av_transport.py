@@ -32,12 +32,11 @@ Usage
 """
 
 import logging
+import numpy as np
 import os
 import subprocess
 import sys
 import tempfile
-
-import numpy as np
 import torch
 
 FFMPEG_BIN = '/usr/bin/ffmpeg'
@@ -48,8 +47,7 @@ try:
 except ImportError:
     AV_AVAILABLE = False
 
-MODULE_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                           'realesrgan', 'video_av_transport.py')
+MODULE_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'realesrgan', 'video_av_transport.py')
 
 
 def _tiny_sr_torch():
@@ -75,8 +73,18 @@ def _export_tiny_onnx(path):
             path,
             input_names=['input'],
             output_names=['output'],
-            dynamic_axes={'input': {0: 'batch', 2: 'height', 3: 'width'},
-                          'output': {0: 'batch', 2: 'height', 3: 'width'}},
+            dynamic_axes={
+                'input': {
+                    0: 'batch',
+                    2: 'height',
+                    3: 'width'
+                },
+                'output': {
+                    0: 'batch',
+                    2: 'height',
+                    3: 'width'
+                }
+            },
             opset_version=17,
             dynamo=False,
         )
@@ -88,8 +96,18 @@ def _export_tiny_onnx(path):
             path,
             input_names=['input'],
             output_names=['output'],
-            dynamic_axes={'input': {0: 'batch', 2: 'height', 3: 'width'},
-                          'output': {0: 'batch', 2: 'height', 3: 'width'}},
+            dynamic_axes={
+                'input': {
+                    0: 'batch',
+                    2: 'height',
+                    3: 'width'
+                },
+                'output': {
+                    0: 'batch',
+                    2: 'height',
+                    3: 'width'
+                }
+            },
             opset_version=17,
         )
 
@@ -121,16 +139,17 @@ class _FailAfterUpsampler:
 def _generate_clips(tmp):
     """Build the ffmpeg source clips; returns (cfr_audio, vfr, rotated) paths."""
     cfr = os.path.join(tmp, 'cfr_audio.mp4')
-    ok = _ffmpeg(['-f', 'lavfi', '-i', 'testsrc=duration=1:size=64x48:rate=12',
-                  '-f', 'lavfi', '-i', 'sine=frequency=440:duration=1',
-                  '-c:v', 'libx264', '-c:a', 'aac', '-shortest',
-                  '-pix_fmt', 'yuv420p', cfr, '-y'])
+    ok = _ffmpeg([
+        '-f', 'lavfi', '-i', 'testsrc=duration=1:size=64x48:rate=12', '-f', 'lavfi', '-i',
+        'sine=frequency=440:duration=1', '-c:v', 'libx264', '-c:a', 'aac', '-shortest', '-pix_fmt', 'yuv420p', cfr, '-y'
+    ])
     assert ok, 'ffmpeg could not build the CFR h264 + audio clip'
 
     vfr = os.path.join(tmp, 'vfr.mp4')
-    ok = _ffmpeg(['-f', 'lavfi', '-i', 'testsrc=duration=1:size=64x48:rate=12',
-                  '-vf', "setpts='if(lt(N,6),N,(5+(N-5)*3))/12/TB'",
-                  '-frames:v', '12', '-pix_fmt', 'yuv420p', vfr, '-y'])
+    ok = _ffmpeg([
+        '-f', 'lavfi', '-i', 'testsrc=duration=1:size=64x48:rate=12', '-vf', "setpts='if(lt(N,6),N,(5+(N-5)*3))/12/TB'",
+        '-frames:v', '12', '-pix_fmt', 'yuv420p', vfr, '-y'
+    ])
     assert ok, 'ffmpeg could not build the VFR clip'
 
     rotated = os.path.join(tmp, 'rotated.mp4')
@@ -159,7 +178,7 @@ def check_tiny_upsampler(tmp):
 
 def check_probe(tmp):
     print('=== 2. Source clips (ffmpeg) + probe_media inventory ===')
-    from realesrgan.video_av_transport import probe_media, decode_frames
+    from realesrgan.video_av_transport import decode_frames, probe_media
 
     cfr, vfr, rotated = _generate_clips(tmp)
 
@@ -224,7 +243,7 @@ def check_probe(tmp):
 
 def check_cfr_audio_end_to_end(upsampler, cfr, tmp):
     print('=== 3. process_video_av end-to-end, CFR h264 + audio (stream copy) ===')
-    from realesrgan.video_av_transport import process_video_av, probe_media
+    from realesrgan.video_av_transport import probe_media, process_video_av
 
     dst = os.path.join(tmp, 'out_cfr.mp4')
     result = process_video_av(upsampler, cfr, dst, outscale=2, progress_every=6)
@@ -306,8 +325,7 @@ def check_partial(upsampler, cfr, tmp):
     from realesrgan.video_av_transport import process_video_av
 
     dst = os.path.join(tmp, 'partial.mp4')
-    result = process_video_av(_FailAfterUpsampler(upsampler, 7, KeyboardInterrupt()),
-                              cfr, dst, outscale=2)
+    result = process_video_av(_FailAfterUpsampler(upsampler, 7, KeyboardInterrupt()), cfr, dst, outscale=2)
     assert result['status'] == 'partial', f'status: {result}'
     assert result['frames_read'] == 7, f'frames_read: {result}'
     assert result['frames_written'] == 6, f'frames_written: {result}'
@@ -322,14 +340,12 @@ def check_partial(upsampler, cfr, tmp):
 
 def check_import_discipline():
     print('=== 6. Import discipline: no torch, no av at module load ===')
-    code = (
-        'import sys, importlib.util\n'
-        f'spec = importlib.util.spec_from_file_location("vat", {MODULE_PATH!r})\n'
-        'm = importlib.util.module_from_spec(spec)\n'
-        'spec.loader.exec_module(m)\n'
-        'bad = [name for name in ("torch", "av") if name in sys.modules]\n'
-        'sys.exit(0 if not bad else "loaded: " + ",".join(bad))\n'
-    )
+    code = ('import sys, importlib.util\n'
+            f'spec = importlib.util.spec_from_file_location("vat", {MODULE_PATH!r})\n'
+            'm = importlib.util.module_from_spec(spec)\n'
+            'spec.loader.exec_module(m)\n'
+            'bad = [name for name in ("torch", "av") if name in sys.modules]\n'
+            'sys.exit(0 if not bad else "loaded: " + ",".join(bad))\n')
     proc = subprocess.run([sys.executable, '-c', code], capture_output=True, text=True)
     assert proc.returncode == 0, \
         f'module load pulled in heavy deps: rc={proc.returncode} {proc.stdout}{proc.stderr}'
@@ -339,14 +355,12 @@ def check_import_discipline():
 
 def check_without_av(cfr, tmp):
     print('=== 7. Without av: clear RuntimeError from every entry point ===')
-    from realesrgan.video_av_transport import (probe_media, decode_frames,
-                                               encode_frames, process_video_av)
+    from realesrgan.video_av_transport import decode_frames, encode_frames, probe_media, process_video_av
 
     saved = sys.modules.get('av')
     sys.modules['av'] = None  # `import av` now raises ImportError
     try:
-        for fn, args in ((probe_media, (cfr,)),
-                         (decode_frames, (cfr,)),
+        for fn, args in ((probe_media, (cfr, )), (decode_frames, (cfr, )),
                          (process_video_av, (None, cfr, os.path.join(tmp, 'never.mp4')))):
             try:
                 fn(*args)

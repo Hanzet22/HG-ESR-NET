@@ -25,12 +25,11 @@ Usage
 """
 
 import json
+import numpy as np
 import os
 import subprocess
 import sys
 import tempfile
-
-import numpy as np
 
 _OK = 0
 
@@ -52,6 +51,7 @@ def _export_tiny(tmp):
     import torch
 
     class _Tiny(torch.nn.Module):
+
         def __init__(self):
             super().__init__()
             self.u = torch.nn.Upsample(scale_factor=2, mode='nearest')
@@ -65,15 +65,32 @@ def _export_tiny(tmp):
 
     onnx_path = os.path.join(tmp, 'tiny.onnx')
     try:
-        torch.onnx.export(_Tiny().eval(), torch.rand(1, 3, 16, 16), onnx_path,
-                          input_names=['input'], output_names=['output'],
-                          dynamic_axes={'input': {0: 'b', 2: 'h', 3: 'w'}},
-                          opset_version=17, dynamo=False)
+        torch.onnx.export(
+            _Tiny().eval(),
+            torch.rand(1, 3, 16, 16),
+            onnx_path,
+            input_names=['input'],
+            output_names=['output'],
+            dynamic_axes={'input': {
+                0: 'b',
+                2: 'h',
+                3: 'w'
+            }},
+            opset_version=17,
+            dynamo=False)
     except TypeError:
-        torch.onnx.export(_Tiny().eval(), torch.rand(1, 3, 16, 16), onnx_path,
-                          input_names=['input'], output_names=['output'],
-                          dynamic_axes={'input': {0: 'b', 2: 'h', 3: 'w'}},
-                          opset_version=17)
+        torch.onnx.export(
+            _Tiny().eval(),
+            torch.rand(1, 3, 16, 16),
+            onnx_path,
+            input_names=['input'],
+            output_names=['output'],
+            dynamic_axes={'input': {
+                0: 'b',
+                2: 'h',
+                3: 'w'
+            }},
+            opset_version=17)
     pth_path = os.path.join(tmp, 'tiny_rrdbnet.pth')
     from realesrgan.archs2.rrdbnet_arch import RRDBNet
     rrdb = RRDBNet(num_feat=4, num_block=1, num_grow_ch=4, scale=2)
@@ -96,9 +113,10 @@ def check_precision_onnx(tmp, onnx_path, img):
     print('=== 2. --precision fp32 + tiny ONNX ===')
     outdir = os.path.join(tmp, 'out_onnx')
     manifest = os.path.join(tmp, 'm_onnx.json')
-    out = _run_cli(['-i', img, '-o', outdir, '--model_path', onnx_path,
-                    '-t', '0', '-s', '2', '--fp32', '--suffix', 'vout',
-                    '--precision', 'fp32', '--run_manifest', manifest])
+    out = _run_cli([
+        '-i', img, '-o', outdir, '--model_path', onnx_path, '-t', '0', '-s', '2', '--fp32', '--suffix', 'vout',
+        '--precision', 'fp32', '--run_manifest', manifest
+    ])
     data = json.load(open(manifest))
     assert data['precision'] == 'fp32', data.get('precision')
     sp = data['spm_precision']
@@ -114,9 +132,10 @@ def check_precision_torch_cpu_fallback(tmp, pth_path, img):
     print('=== 3. --precision fp16 + torch .pth: resolved and disclosed ===')
     outdir = os.path.join(tmp, 'out_pth')
     manifest = os.path.join(tmp, 'm_pth.json')
-    out = _run_cli(['-i', img, '-o', outdir, '--model_path', pth_path,
-                    '-t', '0', '-s', '2', '--suffix', 'vout',
-                    '--precision', 'fp16', '--run_manifest', manifest])
+    _run_cli([
+        '-i', img, '-o', outdir, '--model_path', pth_path, '-t', '0', '-s', '2', '--suffix', 'vout', '--precision',
+        'fp16', '--run_manifest', manifest
+    ])
     data = json.load(open(manifest))
     sp = data['spm_precision']
     # the CLI's contract: the REQUEST is recorded, the resolver discloses the
@@ -138,9 +157,10 @@ def check_no_flag_identity(tmp, onnx_path, img):
     print('=== 4. no-flag run keeps the legacy fp16/fp32 switch working ===')
     outdir = os.path.join(tmp, 'out_none')
     manifest = os.path.join(tmp, 'm_none.json')
-    _run_cli(['-i', img, '-o', outdir, '--model_path', onnx_path,
-              '-t', '0', '-s', '2', '--fp32', '--suffix', 'vout',
-              '--run_manifest', manifest])
+    _run_cli([
+        '-i', img, '-o', outdir, '--model_path', onnx_path, '-t', '0', '-s', '2', '--fp32', '--suffix', 'vout',
+        '--run_manifest', manifest
+    ])
     data = json.load(open(manifest))
     assert data['precision'] == 'fp32', data['precision']
     sp = data['spm_precision']
@@ -150,7 +170,7 @@ def check_no_flag_identity(tmp, onnx_path, img):
 
 def main():
     print('=== 0. fixtures: tiny ONNX + tiny RRDBNet .pth + input ===')
-    with tempfile.TemporaryDirectory(dir='/tmp') as tmp:
+    with tempfile.TemporaryDirectory() as tmp:
         onnx_path, pth_path, img = _export_tiny(tmp)
         ok('fixtures ready')
         check_spm_report()

@@ -48,10 +48,10 @@ import urllib.request
 REPO = os.path.dirname(os.path.abspath(__file__))
 BENCHMARK = os.path.join(REPO, 'scripts', 'video_benchmark.py')
 RIFE_URL = 'https://huggingface.co/archgod94/tellcue-models/resolve/main/rife-v4.17-lite.onnx'
-RIFE_CACHE = '/tmp/rife.onnx'
+RIFE_CACHE = os.path.join(tempfile.gettempdir(), 'rife.onnx')
 # test_video_vfi_rife.py's cache location - reused so the two suites share
 # one download of the same weights
-RIFE_ALT_CACHE = '/tmp/rife_v417_lite.onnx'
+RIFE_ALT_CACHE = os.path.join(tempfile.gettempdir(), 'rife_v417_lite.onnx')
 
 CLIP_FRAMES = 24
 CLIP_FPS = 24
@@ -105,8 +105,7 @@ def _write_moving_square_clip(path):
     import cv2
     import numpy as np
 
-    writer = cv2.VideoWriter(path, cv2.VideoWriter_fourcc(*'mp4v'), CLIP_FPS,
-                             (CLIP_WIDTH, CLIP_HEIGHT))
+    writer = cv2.VideoWriter(path, cv2.VideoWriter_fourcc(*'mp4v'), CLIP_FPS, (CLIP_WIDTH, CLIP_HEIGHT))
     assert writer.isOpened(), f'cv2.VideoWriter could not open {path}'
     for i in range(CLIP_FRAMES):
         frame = np.zeros((CLIP_HEIGHT, CLIP_WIDTH, 3), dtype=np.uint8)
@@ -138,7 +137,7 @@ def _acquire_model(path=None):
             return RIFE_ALT_CACHE, 'cached'
     try:
         print('  ... downloading RIFE v4.17-lite ONNX (~10 MB, MIT) from HuggingFace')
-        urllib.request.urlretrieve(RIFE_URL, RIFE_CACHE)
+        urllib.request.urlretrieve(RIFE_URL, RIFE_CACHE)  # nosec B310 - pinned HuggingFace id
         return RIFE_CACHE, 'downloaded'
     except Exception as e:  # any network failure means SKIP, not FAIL
         print(f'  SKIP network failure ({type(e).__name__}: {e}) - the RIFE A/B rows need '
@@ -166,9 +165,10 @@ def _load_rows(json_path):
 def check_selftest_with_rife(tmp, clip, model):
     print('=== 3. benchmark --selftest --vfi_engine rife (5-row A/B) ===')
     json_path = os.path.join(tmp, 'bench_rife.json')
-    proc = _run_benchmark(['--selftest', clip, '--max-frames', str(CLIP_FRAMES),
-                           '--vfi_engine', 'rife', '--vfi_model', model,
-                           '--json', json_path], 'rife selftest')
+    proc = _run_benchmark([
+        '--selftest', clip, '--max-frames',
+        str(CLIP_FRAMES), '--vfi_engine', 'rife', '--vfi_model', model, '--json', json_path
+    ], 'rife selftest')
     bench, rows = _load_rows(json_path)
     assert len(rows) == 5, f'expected 5 pipeline rows (a..e), got {len(rows)}: ' \
                            f'{[r["config"] for r in rows]}'
@@ -177,8 +177,7 @@ def check_selftest_with_rife(tmp, clip, model):
     ok('five pipeline rows (a)..(e), in order - the three baseline rows are kept '
        'for the A/B against the RIFE rows')
 
-    metric_keys = {'config', 'frames_out', 'wall_s', 'throughput_fps',
-                   'temporal_stability', 'motion_intensity'}
+    metric_keys = {'config', 'frames_out', 'wall_s', 'throughput_fps', 'temporal_stability', 'motion_intensity'}
     for row in rows:
         missing = metric_keys - set(row)
         assert not missing, f'row {row["config"]!r} misses metric keys {missing}'
@@ -217,8 +216,7 @@ def check_selftest_with_rife(tmp, clip, model):
 def check_baseline_only(tmp, clip):
     print('=== 4. baseline-only invocation (default path unchanged) ===')
     json_path = os.path.join(tmp, 'bench_baseline.json')
-    _run_benchmark(['--selftest', clip, '--max-frames', str(CLIP_FRAMES),
-                    '--json', json_path], 'baseline selftest')
+    _run_benchmark(['--selftest', clip, '--max-frames', str(CLIP_FRAMES), '--json', json_path], 'baseline selftest')
     bench, rows = _load_rows(json_path)
     assert len(rows) == 3, f'expected the historical 3 rows, got {len(rows)}: ' \
                            f'{[r["config"] for r in rows]}'
@@ -237,12 +235,11 @@ def check_baseline_only(tmp, clip):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument('--model', type=str, default=None,
-                        help='local RIFE ONNX export (skips the download)')
+    parser.add_argument('--model', type=str, default=None, help='local RIFE ONNX export (skips the download)')
     args = parser.parse_args()
 
     model = None
-    with tempfile.TemporaryDirectory(dir='/tmp') as tmp:
+    with tempfile.TemporaryDirectory() as tmp:
         check_tiny_onnx(tmp)
         clip = _write_moving_square_clip(os.path.join(tmp, 'moving_square.mp4'))
         ok(f'synthetic clip: {CLIP_FRAMES} frames, {CLIP_WIDTH}x{CLIP_HEIGHT} @ '

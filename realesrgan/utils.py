@@ -319,10 +319,13 @@ class RealESRGANer():
                     # the forward call for ONNXRuntime. Sets self.model/self.scale
                     # and returns early; torch .eval()/.to()/.half() below would
                     # be wrong for a session-backed model.
-                    self._init_onnx_model(model_path, scale, gpu_id,
-                                          onnx_providers=onnx_providers,
-                                          onnx_threads=onnx_threads,
-                                          onnx_graph_opt=onnx_graph_opt)
+                    self._init_onnx_model(
+                        model_path,
+                        scale,
+                        gpu_id,
+                        onnx_providers=onnx_providers,
+                        onnx_threads=onnx_threads,
+                        onnx_graph_opt=onnx_graph_opt)
                     return
                 from .jax_backend import is_flax_checkpoint
                 if is_flax_checkpoint(model_path):
@@ -357,8 +360,7 @@ class RealESRGANer():
         if self.half:
             self.model = self.model.half()
 
-    def _init_onnx_model(self, model_path, scale, gpu_id, onnx_providers=None, onnx_threads=None,
-                         onnx_graph_opt=None):
+    def _init_onnx_model(self, model_path, scale, gpu_id, onnx_providers=None, onnx_threads=None, onnx_graph_opt=None):
         """Route a .onnx checkpoint through ONNXRuntime instead of torch.
 
         The universal loader (spandrel / archs2) only consumes PyTorch
@@ -381,25 +383,26 @@ class RealESRGANer():
             requested = [onnx_providers] if isinstance(onnx_providers, str) else list(onnx_providers)
             if 'CUDAExecutionProvider' in requested:
                 # put device_id exactly where the caller asked for it, aligned per provider
-                provider_options = [{'device_id': int(gpu_id)} if p == 'CUDAExecutionProvider' else {}
-                                    for p in requested]
+                provider_options = [{
+                    'device_id': int(gpu_id)
+                } if p == 'CUDAExecutionProvider' else {} for p in requested]
 
         try:
-            session, meta = load_onnx_model(model_path, providers=onnx_providers,
-                                            session_options=session_options or None,
-                                            provider_options=provider_options)
+            session, meta = load_onnx_model(
+                model_path,
+                providers=onnx_providers,
+                session_options=session_options or None,
+                provider_options=provider_options)
         except ImportError as e:
-            raise ValueError(
-                'ONNX models need the onnxruntime package, which is not installed. '
-                'Install it with: pip install onnxruntime (CPU) or onnxruntime-gpu (CUDA). '
-                f'Original import error: {e}') from e
+            raise ValueError('ONNX models need the onnxruntime package, which is not installed. '
+                             'Install it with: pip install onnxruntime (CPU) or onnxruntime-gpu (CUDA). '
+                             f'Original import error: {e}') from e
 
         if scale is None:
             if not meta.get('scale'):
-                raise ValueError(
-                    f'Could not infer the upscale factor from {model_path} (the ONNX graph uses '
-                    f'dynamic dimensions and the probe run failed). Pass it explicitly with '
-                    f'--scale / scale=. Note: --outscale only controls the final image size.')
+                raise ValueError(f'Could not infer the upscale factor from {model_path} (the ONNX graph uses '
+                                 f'dynamic dimensions and the probe run failed). Pass it explicitly with '
+                                 f'--scale / scale=. Note: --outscale only controls the final image size.')
             scale = meta['scale']
         self.scale = scale
         # ONNXRuntime picks its own device via providers; self.device stays a
@@ -431,19 +434,17 @@ class RealESRGANer():
         try:
             wrapper = load_tf_sr_model(model_path)
         except ImportError as e:
-            raise ValueError(
-                'Keras/TF models need the tensorflow package, which is not installed. '
-                'Install it with: pip install tensorflow-cpu (CPU) or tensorflow (GPU). '
-                f'Original import error: {e}') from e
+            raise ValueError('Keras/TF models need the tensorflow package, which is not installed. '
+                             'Install it with: pip install tensorflow-cpu (CPU) or tensorflow (GPU). '
+                             f'Original import error: {e}') from e
 
         meta = wrapper.meta
         if scale is None:
             if not meta.get('scale'):
-                raise ValueError(
-                    f'Could not infer the upscale factor from {model_path} (a Keras/TF graph does '
-                    f'not expose a trustworthy input/output size pair - the declared shape is the '
-                    f'author\'s sample spec, not a size contract). Pass it explicitly with '
-                    f'--scale / scale=. Note: --outscale only controls the final image size.')
+                raise ValueError(f'Could not infer the upscale factor from {model_path} (a Keras/TF graph does '
+                                 f'not expose a trustworthy input/output size pair - the declared shape is the '
+                                 f'author\'s sample spec, not a size contract). Pass it explicitly with '
+                                 f'--scale / scale=. Note: --outscale only controls the final image size.')
             scale = meta['scale']
         self.scale = scale
         self.device = torch.device('cpu')
@@ -476,7 +477,7 @@ class RealESRGANer():
         class, and self.half is pinned False - the model's precision is
         whatever dtypes its parameters carry, not a torch flag.
         """
-        from .jax_backend import load_flax_sr_model, FlaxSRModelAdapter
+        from .jax_backend import FlaxSRModelAdapter, load_flax_sr_model
 
         if isinstance(model_path, list):
             raise ValueError('dni (a list model_path) is not supported for Flax checkpoints - '
@@ -484,11 +485,10 @@ class RealESRGANer():
                              'without the model code, and dni cannot verify it here.')
 
         if scale is None:
-            raise ValueError(
-                f'Could not infer the upscale factor from {model_path} (a Flax checkpoint stores '
-                f'parameter trees only - there is no graph to probe and no static shape to read). '
-                f'Pass it explicitly with --scale / scale=. Note: --outscale only controls the '
-                f'final image size.')
+            raise ValueError(f'Could not infer the upscale factor from {model_path} (a Flax checkpoint stores '
+                             f'parameter trees only - there is no graph to probe and no static shape to read). '
+                             f'Pass it explicitly with --scale / scale=. Note: --outscale only controls the '
+                             f'final image size.')
 
         if isinstance(module, FlaxSRModelAdapter):
             # pre-built via load_flax_sr_model (option (a) already imported its
@@ -499,23 +499,21 @@ class RealESRGANer():
             # path; this backend imports no model code from disk
             adapter = load_flax_sr_model(module=module, params_path=model_path)
         else:
-            raise ValueError(
-                f'{model_path} is a Flax checkpoint (parameter tree only - no executable graph, '
-                f'unlike ONNX or Keras files). It cannot run without the model\'s Python code; '
-                f'pass EITHER model=<a pre-built flax.linen Module instance> (the safe path) OR '
-                f'load it explicitly with realesrgan.jax_backend.load_flax_sr_model('
-                f'module_path=<.py file defining the Module>, class_name=..., params_path=...) '
-                f'- the latter executes that file\'s code, equivalent to '
-                f'torch.load(..., weights_only=False), and is opt-in by design.')
+            raise ValueError(f'{model_path} is a Flax checkpoint (parameter tree only - no executable graph, '
+                             f'unlike ONNX or Keras files). It cannot run without the model\'s Python code; '
+                             f'pass EITHER model=<a pre-built flax.linen Module instance> (the safe path) OR '
+                             f'load it explicitly with realesrgan.jax_backend.load_flax_sr_model('
+                             f'module_path=<.py file defining the Module>, class_name=..., params_path=...) '
+                             f'- the latter executes that file\'s code, equivalent to '
+                             f'torch.load(..., weights_only=False), and is opt-in by design.')
 
         adapter.scale = scale
         self.scale = scale
         self.device = torch.device('cpu')
         self.half = False  # precision is fixed by the params' dtypes; half is a torch flag
         self.model = adapter
-        self._load_meta = dict(backend='flax', scale=scale,
-                               arch=type(adapter.module).__name__,
-                               module_source=adapter.module_source)
+        self._load_meta = dict(
+            backend='flax', scale=scale, arch=type(adapter.module).__name__, module_source=adapter.module_source)
         logger.info(f'[RealESRGANer] Flax model loaded via JAX: scale={self.scale}, '
                     f'module={self._load_meta["arch"]}, source={adapter.module_source}')
 

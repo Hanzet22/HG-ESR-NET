@@ -28,14 +28,13 @@ Usage
     python test_exec_video.py
 """
 
+import cv2
 import json
+import numpy as np
 import os
 import subprocess
 import sys
 import tempfile
-
-import cv2
-import numpy as np
 import torch
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
@@ -61,8 +60,18 @@ def _export_tiny_onnx(path):
             path,
             input_names=['input'],
             output_names=['output'],
-            dynamic_axes={'input': {0: 'batch', 2: 'height', 3: 'width'},
-                          'output': {0: 'batch', 2: 'height', 3: 'width'}},
+            dynamic_axes={
+                'input': {
+                    0: 'batch',
+                    2: 'height',
+                    3: 'width'
+                },
+                'output': {
+                    0: 'batch',
+                    2: 'height',
+                    3: 'width'
+                }
+            },
             opset_version=17,
             dynamo=False,
         )
@@ -74,8 +83,18 @@ def _export_tiny_onnx(path):
             path,
             input_names=['input'],
             output_names=['output'],
-            dynamic_axes={'input': {0: 'batch', 2: 'height', 3: 'width'},
-                          'output': {0: 'batch', 2: 'height', 3: 'width'}},
+            dynamic_axes={
+                'input': {
+                    0: 'batch',
+                    2: 'height',
+                    3: 'width'
+                },
+                'output': {
+                    0: 'batch',
+                    2: 'height',
+                    3: 'width'
+                }
+            },
             opset_version=17,
         )
 
@@ -94,8 +113,7 @@ def _write_ramp_clip(path, fps=24, frames=12, width=64, height=48):
 
 def _run_cli(args, label):
     """Run the real CLI as a subprocess; fail loudly (nonzero exit) on rc != 0."""
-    result = subprocess.run([sys.executable, CLI] + args, cwd=ROOT,
-                            capture_output=True, text=True)
+    result = subprocess.run([sys.executable, CLI] + args, cwd=ROOT, capture_output=True, text=True)
     if result.returncode != 0:
         print(f'  FAIL {label}: CLI exited {result.returncode}')
         print('--- stdout tail ---')
@@ -147,8 +165,10 @@ def check_assets(tmp):
 def check_exec_run(tmp, onnx_path, src):
     print('=== 2. --exec run: cooperative engine (--video --exec -t 32 -s 2) ===')
     outdir = os.path.join(tmp, 'out_exec')
-    out = _run_cli(['-i', src, '-o', outdir, '--video', '--exec', '--model_path', onnx_path,
-                    '-t', '32', '-s', '2', '--fp32', '--suffix', 'vout'], 'exec')
+    out = _run_cli([
+        '-i', src, '-o', outdir, '--video', '--exec', '--model_path', onnx_path, '-t', '32', '-s', '2', '--fp32',
+        '--suffix', 'vout'
+    ], 'exec')
     dst = os.path.join(outdir, 'clip_vout.mp4')
     assert os.path.isfile(dst), f'{dst} was not written'
     n, width, height, fps, _ = _decode(dst)
@@ -165,15 +185,16 @@ def check_exec_run(tmp, onnx_path, src):
 def check_parity(tmp, onnx_path, src, exec_dst):
     print('=== 3. Parity: native run (same command without --exec) max|diff| == 0 ===')
     outdir = os.path.join(tmp, 'out_native')
-    _run_cli(['-i', src, '-o', outdir, '--video', '--model_path', onnx_path,
-              '-t', '32', '-s', '2', '--fp32', '--suffix', 'vout'], 'native')
+    _run_cli([
+        '-i', src, '-o', outdir, '--video', '--model_path', onnx_path, '-t', '32', '-s', '2', '--fp32', '--suffix',
+        'vout'
+    ], 'native')
     native_dst = os.path.join(outdir, 'clip_vout.mp4')
     assert os.path.isfile(native_dst), f'{native_dst} was not written'
     _, _, _, _, exec_frames = _decode(exec_dst)
     n, width, height, _, native_frames = _decode(native_dst)
     assert n == 12 and (width, height) == (128, 96), f'native run: {n} frames {width}x{height}'
-    diffs = [int(np.abs(a.astype(np.int16) - b.astype(np.int16)).max())
-             for a, b in zip(native_frames, exec_frames)]
+    diffs = [int(np.abs(a.astype(np.int16) - b.astype(np.int16)).max()) for a, b in zip(native_frames, exec_frames)]
     assert len(diffs) == 12, f'frame count mismatch between runs: {len(diffs)}'
     max_diff = max(diffs)
     assert max_diff == 0, f'exec vs native parity broken: max abs diff {max_diff}'
@@ -185,9 +206,10 @@ def check_manifest_exec(tmp, onnx_path, src):
     print('=== 4. Manifest: --exec --run_manifest -> record has exec_mode True ===')
     outdir = os.path.join(tmp, 'out_manifest_exec')
     manifest_path = os.path.join(tmp, 'manifest_exec.json')
-    _run_cli(['-i', src, '-o', outdir, '--video', '--exec', '--model_path', onnx_path,
-              '-t', '32', '-s', '2', '--fp32', '--suffix', 'vout',
-              '--run_manifest', manifest_path], 'manifest-exec')
+    _run_cli([
+        '-i', src, '-o', outdir, '--video', '--exec', '--model_path', onnx_path, '-t', '32', '-s', '2', '--fp32',
+        '--suffix', 'vout', '--run_manifest', manifest_path
+    ], 'manifest-exec')
     records = _load_video_records(manifest_path)
     assert len(records) == 1, f'expected exactly 1 video record: {records}'
     rec = records[0]
@@ -203,9 +225,10 @@ def check_manifest_native(tmp, onnx_path, src):
     print('=== 5. Manifest: no --exec -> native record has NO exec_mode key ===')
     outdir = os.path.join(tmp, 'out_manifest_native')
     manifest_path = os.path.join(tmp, 'manifest_native.json')
-    _run_cli(['-i', src, '-o', outdir, '--video', '--model_path', onnx_path,
-              '-t', '32', '-s', '2', '--fp32', '--suffix', 'vout',
-              '--run_manifest', manifest_path], 'manifest-native')
+    _run_cli([
+        '-i', src, '-o', outdir, '--video', '--model_path', onnx_path, '-t', '32', '-s', '2', '--fp32', '--suffix',
+        'vout', '--run_manifest', manifest_path
+    ], 'manifest-native')
     records = _load_video_records(manifest_path)
     assert len(records) == 1, f'expected exactly 1 video record: {records}'
     rec = records[0]
@@ -219,8 +242,10 @@ def check_manifest_native(tmp, onnx_path, src):
 def check_exec_vfi(tmp, onnx_path, src):
     print('=== 6. --exec + --vfi: warning fires, VFI output stays correct ===')
     outdir = os.path.join(tmp, 'out_exec_vfi')
-    out = _run_cli(['-i', src, '-o', outdir, '--video', '--exec', '--model_path', onnx_path,
-                    '-t', '32', '-s', '2', '--fp32', '--suffix', 'vout', '--vfi', '2'], 'exec-vfi')
+    out = _run_cli([
+        '-i', src, '-o', outdir, '--video', '--exec', '--model_path', onnx_path, '-t', '32', '-s', '2', '--fp32',
+        '--suffix', 'vout', '--vfi', '2'
+    ], 'exec-vfi')
     assert '--exec does not apply to --vfi runs' in out, \
         'the --exec + --vfi warning was missing (VFI happens BEFORE the exec engine)'
     dst = os.path.join(outdir, 'clip_vout.mp4')

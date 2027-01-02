@@ -78,17 +78,11 @@ import torch  # noqa: E402
 try:
     import av
 except ImportError as e:  # the av-transport scenarios are the point of this suite
-    raise SystemExit(
-        'test_video_integration: PyAV (av) is required for the transport '
-        'scenarios - install it with `pip install av`.') from e
+    raise SystemExit('test_video_integration: PyAV (av) is required for the transport '
+                     'scenarios - install it with `pip install av`.') from e
 
-from realesrgan.video_validation import (  # noqa: E402
-    check_av_sync,
-    check_monotonic_timestamps,
-    check_scene_integrity,
-    failed,
-    validate_video,
-)
+from realesrgan.video_validation import check_scene_integrity  # noqa: E402
+from realesrgan.video_validation import check_av_sync, failed, validate_video  # noqa: E402
 
 
 def _tiny_sr_torch():
@@ -110,8 +104,18 @@ def _export_tiny_onnx(path):
             path,
             input_names=['input'],
             output_names=['output'],
-            dynamic_axes={'input': {0: 'batch', 2: 'height', 3: 'width'},
-                          'output': {0: 'batch', 2: 'height', 3: 'width'}},
+            dynamic_axes={
+                'input': {
+                    0: 'batch',
+                    2: 'height',
+                    3: 'width'
+                },
+                'output': {
+                    0: 'batch',
+                    2: 'height',
+                    3: 'width'
+                }
+            },
             opset_version=17,
             dynamo=False,
         )
@@ -123,8 +127,18 @@ def _export_tiny_onnx(path):
             path,
             input_names=['input'],
             output_names=['output'],
-            dynamic_axes={'input': {0: 'batch', 2: 'height', 3: 'width'},
-                          'output': {0: 'batch', 2: 'height', 3: 'width'}},
+            dynamic_axes={
+                'input': {
+                    0: 'batch',
+                    2: 'height',
+                    3: 'width'
+                },
+                'output': {
+                    0: 'batch',
+                    2: 'height',
+                    3: 'width'
+                }
+            },
             opset_version=17,
         )
 
@@ -157,8 +171,7 @@ def _ffmpeg(args):
 
 def _run_cli(args, label):
     """Run the real CLI as a subprocess; fail loudly (nonzero exit) on rc != 0."""
-    result = subprocess.run([sys.executable, CLI] + args, cwd=ROOT,
-                            capture_output=True, text=True)
+    result = subprocess.run([sys.executable, CLI] + args, cwd=ROOT, capture_output=True, text=True)
     if result.returncode != 0:
         print(f'  FAIL {label}: CLI exited {result.returncode}')
         print('--- stdout tail ---')
@@ -171,8 +184,7 @@ def _run_cli(args, label):
 
 def _run_script(script, args, label):
     """Run a repo script as a subprocess; fail loudly (nonzero exit) on rc != 0."""
-    result = subprocess.run([sys.executable, script] + args, cwd=ROOT,
-                            capture_output=True, text=True)
+    result = subprocess.run([sys.executable, script] + args, cwd=ROOT, capture_output=True, text=True)
     if result.returncode != 0:
         print(f'  FAIL {label}: exited {result.returncode}')
         print('--- stdout tail ---')
@@ -221,10 +233,11 @@ def check_assets(tmp):
           'parity flips every frame')
 
     cfr_audio = os.path.join(tmp, 'cfr_audio.mp4')
-    _ffmpeg(['-f', 'lavfi', '-i', 'testsrc=duration=1:size=64x48:rate=24',
-             '-f', 'lavfi', '-i', 'sine=frequency=440:duration=1',
-             '-c:v', 'libx264', '-c:a', 'aac', '-shortest',
-             '-pix_fmt', 'yuv420p', cfr_audio, '-y'])
+    _ffmpeg([
+        '-f', 'lavfi', '-i', 'testsrc=duration=1:size=64x48:rate=24', '-f', 'lavfi', '-i',
+        'sine=frequency=440:duration=1', '-c:v', 'libx264', '-c:a', 'aac', '-shortest', '-pix_fmt', 'yuv420p',
+        cfr_audio, '-y'
+    ])
     n, width, height, _, _ = _decode(cfr_audio)
     assert n == 24 and (width, height) == (64, 48), \
         f'h264+audio clip: {n} frames {width}x{height}'
@@ -234,9 +247,10 @@ def check_assets(tmp):
     # rate=48 input: (N + 0.5*mod(N,2))/24 s lands on integer 1/48-tb ticks
     # for every N (2N + mod(N,2)), so the deltas are 3 ticks then 1 tick -
     # alternating, with no PTS collision for the muxer to resolve by dropping
-    _ffmpeg(['-f', 'lavfi', '-i', 'testsrc=duration=1:size=64x48:rate=48',
-             '-vf', "setpts='(N+0.5*mod(N,2))/24/TB'",
-             '-frames:v', '16', '-pix_fmt', 'yuv420p', vfr, '-y'])
+    _ffmpeg([
+        '-f', 'lavfi', '-i', 'testsrc=duration=1:size=64x48:rate=48', '-vf', "setpts='(N+0.5*mod(N,2))/24/TB'",
+        '-frames:v', '16', '-pix_fmt', 'yuv420p', vfr, '-y'
+    ])
     n, _, _, _, _ = _decode(vfr)
     assert n == 16, f'VFR clip decoded {n} frames, expected 16'
     src_deltas = np.diff(_av_frame_times(vfr))
@@ -259,8 +273,10 @@ def check_scenario1_baseline_fidelity(tmp, onnx_path, checker):
     print('=== 2. Scenario 1: baseline fidelity (CLI --video -> validate_video + '
           'scene_integrity vs source) ===')
     outdir = os.path.join(tmp, 'out_s1')
-    _run_cli(['-i', checker, '-o', outdir, '--video', '--model_path', onnx_path,
-              '-t', '0', '--fp32', '--outscale', '2', '--suffix', 'vout'], 'scenario1')
+    _run_cli([
+        '-i', checker, '-o', outdir, '--video', '--model_path', onnx_path, '-t', '0', '--fp32', '--outscale', '2',
+        '--suffix', 'vout'
+    ], 'scenario1')
     dst = os.path.join(outdir, 'checker_vout.mp4')
     assert os.path.isfile(dst), f'{dst} was not written'
 
@@ -286,8 +302,10 @@ def check_scenario2_vfr(tmp, onnx_path, vfr, upsampler):
     started = time.monotonic()
     print('=== 3. Scenario 2: VFR through the cv2 CLI, then through process_video_av ===')
     outdir = os.path.join(tmp, 'out_s2')
-    _run_cli(['-i', vfr, '-o', outdir, '--video', '--model_path', onnx_path,
-              '-t', '0', '--fp32', '--outscale', '2', '--suffix', 'vout'], 'scenario2-cli')
+    _run_cli([
+        '-i', vfr, '-o', outdir, '--video', '--model_path', onnx_path, '-t', '0', '--fp32', '--outscale', '2',
+        '--suffix', 'vout'
+    ], 'scenario2-cli')
     dst = os.path.join(outdir, 'vfr_vout.mp4')
     assert os.path.isfile(dst), f'{dst} was not written'
 
@@ -363,8 +381,10 @@ def check_scenario3_audio(tmp, onnx_path, cfr_audio, upsampler):
     # 'no audio stream'), never fail and never drop it silently.
     started = time.monotonic()
     outdir = os.path.join(tmp, 'out_s3_cli')
-    _run_cli(['-i', cfr_audio, '-o', outdir, '--video', '--model_path', onnx_path,
-              '-t', '0', '--fp32', '--outscale', '2', '--suffix', 'vout'], 'scenario3-cli')
+    _run_cli([
+        '-i', cfr_audio, '-o', outdir, '--video', '--model_path', onnx_path, '-t', '0', '--fp32', '--outscale', '2',
+        '--suffix', 'vout'
+    ], 'scenario3-cli')
     dst_cli = os.path.join(outdir, 'cfr_audio_vout.mp4')
     assert os.path.isfile(dst_cli), f'{dst_cli} was not written'
     sync = check_av_sync(dst_cli)
@@ -382,15 +402,13 @@ def check_scenario4_benchmark(tmp, checker):
     started = time.monotonic()
     print('=== 5. Scenario 4: benchmark sanity (--selftest, JSON contract) ===')
     json_path = os.path.join(tmp, 'bench_selftest.json')
-    _run_script(BENCHMARK, ['--selftest', checker, '--max-frames', '16',
-                            '--json', json_path], 'scenario4')
+    _run_script(BENCHMARK, ['--selftest', checker, '--max-frames', '16', '--json', json_path], 'scenario4')
     assert os.path.isfile(json_path), 'the benchmark JSON was not written'
     with open(json_path, encoding='utf-8') as f:
         bench = json.load(f)
     assert bench['mode'] == 'selftest', f"mode: {bench['mode']}"
     assert bench['input_frames'] == 16, f"input_frames: {bench['input_frames']}"
-    metric_keys = {'config', 'frames_out', 'wall_s', 'throughput_fps',
-                   'temporal_stability', 'motion_intensity'}
+    metric_keys = {'config', 'frames_out', 'wall_s', 'throughput_fps', 'temporal_stability', 'motion_intensity'}
     rows = bench['configs']
     assert len(rows) == 3, f'expected 3 selftest rows: {rows}'
     for row in rows:
@@ -420,14 +438,16 @@ def check_scenario5_manifest(tmp, onnx_path, checker):
     print('=== 6. Scenario 5: full-stack manifest (CLI --video --vfi 2 --run_manifest) ===')
     outdir = os.path.join(tmp, 'out_s5')
     manifest_path = os.path.join(tmp, 'manifest_vfi.json')
-    _run_cli(['-i', checker, '-o', outdir, '--video', '--model_path', onnx_path,
-              '-t', '0', '--fp32', '--outscale', '2', '--suffix', 'vout',
-              '--vfi', '2', '--run_manifest', manifest_path], 'scenario5')
+    _run_cli([
+        '-i', checker, '-o', outdir, '--video', '--model_path', onnx_path, '-t', '0', '--fp32', '--outscale', '2',
+        '--suffix', 'vout', '--vfi', '2', '--run_manifest', manifest_path
+    ], 'scenario5')
     assert os.path.isfile(manifest_path), 'the run manifest was not written'
     with open(manifest_path, encoding='utf-8') as f:
         manifest = json.load(f)
-    video_records = [r for r in manifest['records'] if r.get('status') == 'completed'
-                     and r.get('frames_read') is not None]
+    video_records = [
+        r for r in manifest['records'] if r.get('status') == 'completed' and r.get('frames_read') is not None
+    ]
     assert len(video_records) == 1, \
         f'expected exactly 1 completed video record: {manifest["records"]}'
     rec = video_records[0]

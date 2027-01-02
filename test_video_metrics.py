@@ -22,18 +22,11 @@ Usage
 """
 
 import math
+import numpy as np
 import sys
 
-import numpy as np
-
-from realesrgan.video_metrics import (
-    PSNR_CAP,
-    benchmark_clip,
-    motion_intensity,
-    psnr_frames,
-    ssim_frames,
-    temporal_stability,
-)
+from realesrgan.video_metrics import (PSNR_CAP, benchmark_clip, motion_intensity, psnr_frames, ssim_frames,
+                                      temporal_stability)
 
 
 def _frame(value, h=32, w=48):
@@ -61,7 +54,7 @@ def check_psnr():
     test = ref.copy()
     test[:, ::2, :] += 10
     test[:, 1::2, :] -= 10
-    expected = 10.0 * math.log10(255.0 ** 2 / 100.0)
+    expected = 10.0 * math.log10(255.0**2 / 100.0)
     got = psnr_frames(ref, test)
     assert abs(got - expected) < 1e-6, \
         f'PSNR of the known pattern should be {expected:.6f} dB (MSE 100), got {got:.6f}'
@@ -171,8 +164,8 @@ def check_benchmark_clip():
     assert mismatch['frames_ref'] == 5 and mismatch['frames_test'] == 7
     assert mismatch['frames_compared'] == 5 and mismatch['frame_count_match'] is False
     assert len(mismatch['psnr_per_frame']) == 5
-    print("  OK   5-vs-7 streams -> frames_ref=5 frames_test=7 frames_compared=5, "
-          "frame_count_match=False (mismatch is a reported metric, section 15.9)")
+    print('  OK   5-vs-7 streams -> frames_ref=5 frames_test=7 frames_compared=5, '
+          'frame_count_match=False (mismatch is a reported metric, section 15.9)')
 
     # geometry mismatch refused without resample_ref
     small = [_frame(50, 24, 36) for _ in range(4)]

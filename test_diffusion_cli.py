@@ -37,13 +37,12 @@ import contextlib
 import io
 import json
 import logging
+import numpy as np
 import os
 import subprocess
 import sys
 import tempfile
 import unittest.mock
-
-import numpy as np
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, ROOT)
@@ -82,8 +81,7 @@ class _FakeDiffusionUpsampler():
 
     instances = []
 
-    def __init__(self, pipeline_id_or_path, prompt='', num_inference_steps=20,
-                 guidance_scale=None, **extra):
+    def __init__(self, pipeline_id_or_path, prompt='', num_inference_steps=20, guidance_scale=None, **extra):
         self.pipeline_id_or_path = str(pipeline_id_or_path)
         self.prompt = '' if prompt is None else str(prompt)
         self.num_inference_steps = int(num_inference_steps)
@@ -104,8 +102,8 @@ class _FakeDiffusionUpsampler():
         elif out.ndim == 3 and out.shape[2] == 4:
             out = out[:, :, :3]
         if outscale is not None:
-            out = cv2.resize(out, (int(out.shape[1] * outscale), int(out.shape[0] * outscale)),
-                             interpolation=cv2.INTER_NEAREST)
+            out = cv2.resize(
+                out, (int(out.shape[1] * outscale), int(out.shape[0] * outscale)), interpolation=cv2.INTER_NEAREST)
         return np.ascontiguousarray(out.astype(np.uint8)), 'RGB'
 
 
@@ -148,12 +146,12 @@ def _expect_parser_error(argv, needle):
 
 def check_help():
     print('=== 1. --help exposes the diffusion flags ===')
-    result = subprocess.run(
-        [sys.executable, os.path.join(ROOT, 'inference_realesrgan.py'), '--help'],
-        cwd=ROOT, capture_output=True, text=True)
+    result = subprocess.run([sys.executable, os.path.join(ROOT, 'inference_realesrgan.py'), '--help'],
+                            cwd=ROOT,
+                            capture_output=True,
+                            text=True)
     assert result.returncode == 0, result.stderr[-500:]
-    for flag in ('--diffusion', '--diffusion_model', '--diffusion_prompt',
-                 '--diffusion_steps', '--diffusion_guidance'):
+    for flag in ('--diffusion', '--diffusion_model', '--diffusion_prompt', '--diffusion_steps', '--diffusion_guidance'):
         assert flag in result.stdout, f'{flag} missing from --help'
     assert 'diffusers' in result.stdout, '--diffusion help does not name the diffusers stack'
     ok('all five flags listed in --help, and the --diffusion help names the '
@@ -174,12 +172,12 @@ def check_happy_path():
         cv2.imwrite(img_path, img)
         manifest_path = os.path.join(tmp, 'manifest.json')
 
-        argv = ['-i', indir, '-o', outdir, '--diffusion', '--diffusion_prompt', 'a test prompt',
-                '--diffusion_steps', '3', '--diffusion_guidance', '7.5',
-                '--suffix', 'out', '--run_manifest', manifest_path]
+        argv = [
+            '-i', indir, '-o', outdir, '--diffusion', '--diffusion_prompt', 'a test prompt', '--diffusion_steps', '3',
+            '--diffusion_guidance', '7.5', '--suffix', 'out', '--run_manifest', manifest_path
+        ]
         _FakeDiffusionUpsampler.instances = []
-        with unittest.mock.patch.object(diffusion_module, 'DiffusionUpsampler',
-                                        _FakeDiffusionUpsampler):
+        with unittest.mock.patch.object(diffusion_module, 'DiffusionUpsampler', _FakeDiffusionUpsampler):
             _drive_main(argv)
 
         assert len(_FakeDiffusionUpsampler.instances) == 1, _FakeDiffusionUpsampler.instances
@@ -206,10 +204,12 @@ def check_happy_path():
             manifest = json.load(f)
         assert manifest['backend'] == 'diffusion', manifest['backend']
         assert manifest['model_source'] == DEFAULT_DIFFUSION_MODEL, manifest['model_source']
-        assert manifest['diffusion'] == {'model': DEFAULT_DIFFUSION_MODEL,
-                                         'prompt': 'a test prompt',
-                                         'num_inference_steps': 3,
-                                         'guidance_scale': 7.5}, manifest.get('diffusion')
+        assert manifest['diffusion'] == {
+            'model': DEFAULT_DIFFUSION_MODEL,
+            'prompt': 'a test prompt',
+            'num_inference_steps': 3,
+            'guidance_scale': 7.5
+        }, manifest.get('diffusion')
         ok("manifest: backend 'diffusion', model_source + run-level diffusion params recorded")
         completed = [rec for rec in manifest['records'] if rec['status'] == 'completed']
         assert len(completed) == 1 and completed[0]['output'] == save_path, manifest['records']
@@ -220,10 +220,8 @@ def check_happy_path():
 def check_parser_errors():
     print('=== 3/4. mutually exclusive combos parser.error ===')
     with tempfile.TemporaryDirectory() as tmp:
-        _expect_parser_error(['-i', tmp, '--diffusion', '--video'],
-                             '--diffusion and --video are mutually exclusive')
-        _expect_parser_error(['-i', tmp, '--diffusion', '-n', 'RealESRGAN_x4plus'],
-                             'names a torch checkpoint')
+        _expect_parser_error(['-i', tmp, '--diffusion', '--video'], '--diffusion and --video are mutually exclusive')
+        _expect_parser_error(['-i', tmp, '--diffusion', '-n', 'RealESRGAN_x4plus'], 'names a torch checkpoint')
 
 
 def check_ignore_note():
@@ -235,10 +233,9 @@ def check_ignore_note():
 
         cv2.imwrite(os.path.join(indir, 'tiny.png'), np.full((8, 8, 3), 90, np.uint8))
         _FakeDiffusionUpsampler.instances = []
-        with unittest.mock.patch.object(diffusion_module, 'DiffusionUpsampler',
-                                        _FakeDiffusionUpsampler):
-            messages = _drive_main(['-i', indir, '-o', outdir, '--diffusion',
-                                    '--fp32', '--tile', '16', '--face_enhance'])
+        with unittest.mock.patch.object(diffusion_module, 'DiffusionUpsampler', _FakeDiffusionUpsampler):
+            messages = _drive_main(
+                ['-i', indir, '-o', outdir, '--diffusion', '--fp32', '--tile', '16', '--face_enhance'])
         assert _FakeDiffusionUpsampler.instances, 'diffusion backend was not constructed'
         note = [m for m in messages if '--diffusion ignores' in m]
         assert note, f'ignore note not logged: {messages}'
@@ -274,8 +271,18 @@ def check_no_flag_regression():
                 onnx_path,
                 input_names=['input'],
                 output_names=['output'],
-                dynamic_axes={'input': {0: 'batch', 2: 'height', 3: 'width'},
-                              'output': {0: 'batch', 2: 'height', 3: 'width'}},
+                dynamic_axes={
+                    'input': {
+                        0: 'batch',
+                        2: 'height',
+                        3: 'width'
+                    },
+                    'output': {
+                        0: 'batch',
+                        2: 'height',
+                        3: 'width'
+                    }
+                },
                 opset_version=17,
                 dynamo=False,
             )
@@ -286,16 +293,29 @@ def check_no_flag_regression():
                 onnx_path,
                 input_names=['input'],
                 output_names=['output'],
-                dynamic_axes={'input': {0: 'batch', 2: 'height', 3: 'width'},
-                              'output': {0: 'batch', 2: 'height', 3: 'width'}},
+                dynamic_axes={
+                    'input': {
+                        0: 'batch',
+                        2: 'height',
+                        3: 'width'
+                    },
+                    'output': {
+                        0: 'batch',
+                        2: 'height',
+                        3: 'width'
+                    }
+                },
                 opset_version=17,
             )
         manifest_path = os.path.join(tmp, 'manifest.json')
-        result = subprocess.run(
-            [sys.executable, os.path.join(ROOT, 'inference_realesrgan.py'),
-             '-i', indir, '-o', outdir, '--model_path', onnx_path, '-s', '2', '--fp32',
-             '--suffix', 'out', '--run_manifest', manifest_path],
-            cwd=ROOT, capture_output=True, text=True)
+        result = subprocess.run([
+            sys.executable,
+            os.path.join(ROOT, 'inference_realesrgan.py'), '-i', indir, '-o', outdir, '--model_path', onnx_path, '-s',
+            '2', '--fp32', '--suffix', 'out', '--run_manifest', manifest_path
+        ],
+                                cwd=ROOT,
+                                capture_output=True,
+                                text=True)
         assert result.returncode == 0, f'CLI exited {result.returncode}:\n{result.stderr[-2000:]}'
         out_img = cv2.imread(os.path.join(outdir, 'tiny_out.png'))
         assert out_img is not None and out_img.shape == (32, 32, 3), out_img

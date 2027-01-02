@@ -48,16 +48,16 @@ Usage
     TRANSFORMER_CKPT_DIR=/some/dir python test_transformer_archs.py  (cache dir)
 """
 
+import numpy as np
 import os
 import sys
+import tempfile
 import urllib.error
 import urllib.request
 
-import numpy as np
-
-CKPT_DIR = os.environ.get('TRANSFORMER_CKPT_DIR', '/tmp/transformer_ckpts')
+CKPT_DIR = os.environ.get('TRANSFORMER_CKPT_DIR', os.path.join(tempfile.gettempdir(), 'transformer_ckpts'))
 MAX_BYTES = 100 * 1024 * 1024  # CI size guard: skip anything larger
-HEAD_TIMEOUT = 60              # seconds, per network operation
+HEAD_TIMEOUT = 60  # seconds, per network operation
 
 # Families that MUST be registered in this spandrel build (verified present in
 # the installed snapshot; these back the checkpoint checks below too).
@@ -74,13 +74,13 @@ CHECKPOINTS = (
     {
         'family': 'SwinIR',
         'url': 'https://github.com/JingyunLiang/SwinIR/releases/download/'
-               'v0.0/001_classicalSR_DF2K_s64w8_SwinIR-M_x2.pth',
+        'v0.0/001_classicalSR_DF2K_s64w8_SwinIR-M_x2.pth',
         'expected_scale': 2,
     },
     {
         'family': 'Swin2SR',
         'url': 'https://github.com/mv-lab/swin2sr/releases/download/'
-               'v0.0.1/Swin2SR_ClassicalSR_X2_64.pth',
+        'v0.0.1/Swin2SR_ClassicalSR_X2_64.pth',
         'expected_scale': 2,
     },
 )
@@ -94,7 +94,7 @@ def head_size(url):
     """
     try:
         req = urllib.request.Request(url, method='HEAD')
-        with urllib.request.urlopen(req, timeout=HEAD_TIMEOUT) as resp:
+        with urllib.request.urlopen(req, timeout=HEAD_TIMEOUT) as resp:  # nosec B310 - https from the model manifest
             length = resp.headers.get('Content-Length')
             return 'ok', int(length) if length is not None else None
     except urllib.error.HTTPError as e:
@@ -108,7 +108,7 @@ def ensure_downloaded(spec):
 
     Returns (path, size_bytes, note) on success or (None, None, skip_reason).
     """
-    family, url = spec['family'], spec['url']
+    url = spec['url']
     os.makedirs(CKPT_DIR, exist_ok=True)
     local = os.path.join(CKPT_DIR, os.path.basename(url))
 
@@ -128,7 +128,9 @@ def ensure_downloaded(spec):
 
     req = urllib.request.Request(url)
     try:
-        with urllib.request.urlopen(req, timeout=HEAD_TIMEOUT) as resp, open(local, 'wb') as f:
+        with urllib.request.urlopen(
+                req, timeout=HEAD_TIMEOUT) as resp, open(local,
+                                                         'wb') as f:  # nosec B310 - https from the model manifest
             n = 0
             while True:
                 chunk = resp.read(1024 * 1024)
@@ -160,11 +162,9 @@ def ahash(img, size=8):
 def test_image(height=48, width=32):
     """Deterministic structured input: gradient ramps plus bright/dark patches."""
     yy, xx = np.mgrid[0:height, 0:width]
-    img = np.stack([(xx * 255 / max(width - 1, 1)),
-                    (yy * 255 / max(height - 1, 1)),
-                    ((xx + yy) / 2)], axis=-1)
-    img[10:20, 5:12] = 255.0   # bright patch
-    img[30:40, 20:28] = 0.0    # dark patch
+    img = np.stack([(xx * 255 / max(width - 1, 1)), (yy * 255 / max(height - 1, 1)), ((xx + yy) / 2)], axis=-1)
+    img[10:20, 5:12] = 255.0  # bright patch
+    img[30:40, 20:28] = 0.0  # dark patch
     return np.clip(img, 0, 255).astype('uint8')
 
 
@@ -188,8 +188,7 @@ def run_checkpoint(spec, path, size_bytes):
     # enhance() reads self.device.type. The loader path inside __init__ always
     # maps the model to CPU here (no CUDA in CI), matching the fp16 note above.
     from realesrgan.utils import RealESRGANer
-    upsampler = RealESRGANer(scale=meta['scale'], model_path=path, tile=0,
-                             show_tile_progress=False)
+    upsampler = RealESRGANer(scale=meta['scale'], model_path=path, tile=0, show_tile_progress=False)
 
     img = test_image()
     out1, _ = upsampler.enhance(img)
@@ -273,7 +272,8 @@ def main():
         print('\ntransformer SR verification FAILED')
         sys.exit(1)
     if skipped_weights:
-        print('\nTransformer registry checks PASSED; weight checks SKIPPED (network unavailable or assets out of guard).')
+        print('\nTransformer registry checks PASSED; weight checks SKIPPED '
+              '(network unavailable or assets out of guard).')
     else:
         print('\nAll transformer SR load-and-run checks PASSED.')
 

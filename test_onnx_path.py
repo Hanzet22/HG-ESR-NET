@@ -27,12 +27,11 @@ Usage
 """
 
 import argparse
+import numpy as np
 import os
 import shutil
 import sys
 import tempfile
-
-import numpy as np
 import torch
 
 ONNX_HEADER = b'\x08\x08\x12\x07pytorch\x1a\x052.2'  # real pytorch export prefix
@@ -41,8 +40,8 @@ ONNX_HEADER = b'\x08\x08\x12\x07pytorch\x1a\x052.2'  # real pytorch export prefi
 def _tiny_sr_torch():
     """A deterministic 2x SR model for the end-to-end check: nearest-2x then
     identity conv, so the ONNX output can be compared against torch exactly."""
-    return torch.nn.Sequential(torch.nn.Upsample(scale_factor=2, mode='nearest'),
-                               torch.nn.Conv2d(3, 3, 3, padding=1, bias=False))
+    return torch.nn.Sequential(
+        torch.nn.Upsample(scale_factor=2, mode='nearest'), torch.nn.Conv2d(3, 3, 3, padding=1, bias=False))
 
 
 def check_format_detection():
@@ -164,11 +163,8 @@ def check_end_to_end(model_path=None):
 
         results = {}
         for tile in (0, 16):
-            upsampler = RealESRGANer(scale=None if model_path else scale,
-                                     model_path=onnx_path,
-                                     tile=tile,
-                                     tile_pad=4,
-                                     pre_pad=0)
+            upsampler = RealESRGANer(
+                scale=None if model_path else scale, model_path=onnx_path, tile=tile, tile_pad=4, pre_pad=0)
             out, img_mode = upsampler.enhance(img, outscale=scale)
             results[tile] = out
             assert out.shape == (48 * scale, 64 * scale, 3), f'tile={tile}: wrong output shape {out.shape}'
@@ -214,8 +210,18 @@ def _export_tiny_onnx(path):
             path,
             input_names=['input'],
             output_names=['output'],
-            dynamic_axes={'input': {0: 'batch', 2: 'height', 3: 'width'},
-                          'output': {0: 'batch', 2: 'height', 3: 'width'}},
+            dynamic_axes={
+                'input': {
+                    0: 'batch',
+                    2: 'height',
+                    3: 'width'
+                },
+                'output': {
+                    0: 'batch',
+                    2: 'height',
+                    3: 'width'
+                }
+            },
             opset_version=17,
             dynamo=False,
         )
@@ -227,18 +233,31 @@ def _export_tiny_onnx(path):
             path,
             input_names=['input'],
             output_names=['output'],
-            dynamic_axes={'input': {0: 'batch', 2: 'height', 3: 'width'},
-                          'output': {0: 'batch', 2: 'height', 3: 'width'}},
+            dynamic_axes={
+                'input': {
+                    0: 'batch',
+                    2: 'height',
+                    3: 'width'
+                },
+                'output': {
+                    0: 'batch',
+                    2: 'height',
+                    3: 'width'
+                }
+            },
             opset_version=17,
         )
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument('--model_dir', type=str, default=None,
-                        help='Directory with real checkpoints to also check (optional).')
-    parser.add_argument('--onnx_model', type=str, default=None,
-                        help='A real .onnx model to run through the full session path (optional).')
+    parser.add_argument(
+        '--model_dir', type=str, default=None, help='Directory with real checkpoints to also check (optional).')
+    parser.add_argument(
+        '--onnx_model',
+        type=str,
+        default=None,
+        help='A real .onnx model to run through the full session path (optional).')
     args = parser.parse_args()
 
     check_format_detection()

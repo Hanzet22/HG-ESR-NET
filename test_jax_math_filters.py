@@ -23,9 +23,8 @@ Usage
     python test_jax_math_filters.py
 """
 
-import sys
-
 import numpy as np
+import sys
 
 _OK = 0
 
@@ -37,8 +36,8 @@ def ok(msg):
 
 
 def _psnr(a, b):
-    mse = ((a.astype(np.float64) - b.astype(np.float64)) ** 2).mean()
-    return 100.0 if mse == 0 else 10.0 * np.log10(255.0 ** 2 / mse)
+    mse = ((a.astype(np.float64) - b.astype(np.float64))**2).mean()
+    return 100.0 if mse == 0 else 10.0 * np.log10(255.0**2 / mse)
 
 
 def _white(a):
@@ -108,10 +107,8 @@ def check_morphology():
             assert word in str(e), str(e)
         ok('unknown operation rejected with the valid list')
 
-    e1, e2 = (_white(morphology(sq, 'erode', iterations=1)),
-              _white(morphology(sq, 'erode', iterations=2)))
-    d1, d2 = (_white(morphology(sq, 'dilate', iterations=1)),
-              _white(morphology(sq, 'dilate', iterations=2)))
+    e1, e2 = (_white(morphology(sq, 'erode', iterations=1)), _white(morphology(sq, 'erode', iterations=2)))
+    d1, d2 = (_white(morphology(sq, 'dilate', iterations=1)), _white(morphology(sq, 'dilate', iterations=2)))
     assert e2 < e1 < base < d1 < d2, (e1, e2, base, d1, d2)
     ok(f'iterations=2 strictly stronger than 1 (erode {e2} < {e1} < {base} < '
        f'dilate {d1} < {d2} white px, monotone)')
@@ -170,6 +167,7 @@ def check_denoise():
 def check_unsharp():
     print('=== 3. section 8.1.3 unsharp ===')
     import cv2
+
     from realesrgan.jax_math import gradient_operators, unsharp
 
     # a sharp square, blurred by a KNOWN radius-2 gaussian = the unsharp input
@@ -219,8 +217,7 @@ def check_registry():
         assert '8.1.3' in spec.description, f'{name} description must cite section 8.1.3'
         ok(f'{name}: registered, cites section 8.1.3, kernel=None, params documented')
     assert 'BM3D' in FILTER_OPS['nlm'].description
-    assert ('8.1.3' in morphology.__doc__ and '8.1.3' in denoise.__doc__
-            and '8.1.3' in unsharp.__doc__)
+    assert ('8.1.3' in morphology.__doc__ and '8.1.3' in denoise.__doc__ and '8.1.3' in unsharp.__doc__)
     ok('all three functions carry section 8.1.3 docstrings; the NLM entry '
        'documents the BM3D gap')
 

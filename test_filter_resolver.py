@@ -28,9 +28,8 @@ Usage
     python test_filter_resolver.py
 """
 
-import sys
-
 import numpy as np
+import sys
 
 _OK = 0
 
@@ -51,12 +50,10 @@ SCENARIOS = [
     (64, 64, 128, 128, 'photo-fast', None, 'catmullrom', False, 'R9', ()),
     (128, 128, 96, 96, 'sharpen-down', None, 'catmullrom', True, 'R5', ()),
     (64, 64, 64, 64, 'general', None, 'nearest', False, 'R1', ()),
-    (128, 128, 48, 48, 'general', 0.8, 'triangle', True, 'R3',
-     ('denois', '8.1.3', 'ringing')),
-    (128, 128, 64, 64, 'general', 0.8, 'box', True, 'R2', ('denois',)),
-    (64, 64, 128, 128, 'general', 0.7, 'lanczos3', False, 'R10', ('8.1.3',)),
-    (64, 64, 128, 128, 'watercolor', None, 'lanczos3', False, 'R10',
-     ('not a registered intent',)),
+    (128, 128, 48, 48, 'general', 0.8, 'triangle', True, 'R3', ('denois', '8.1.3', 'ringing')),
+    (128, 128, 64, 64, 'general', 0.8, 'box', True, 'R2', ('denois', )),
+    (64, 64, 128, 128, 'general', 0.7, 'lanczos3', False, 'R10', ('8.1.3', )),
+    (64, 64, 128, 128, 'watercolor', None, 'lanczos3', False, 'R10', ('not a registered intent', )),
     (64, 64, 128, 32, 'general', None, 'lanczos3', True, 'R7', ()),
 ]
 
@@ -91,10 +88,8 @@ def check_rule_firing():
     from realesrgan.filter_resolver import recommend_filter
 
     fired = set()
-    for (w_in, h_in, w_out, h_out, purpose, noise,
-         method, antialias, rule, contains) in SCENARIOS:
-        rec = recommend_filter(w_in, h_in, w_out, h_out,
-                               purpose=purpose, noise_level=noise)
+    for (w_in, h_in, w_out, h_out, purpose, noise, method, antialias, rule, contains) in SCENARIOS:
+        rec = recommend_filter(w_in, h_in, w_out, h_out, purpose=purpose, noise_level=noise)
         assert set(rec) == {'method', 'reason', 'antialias', 'alternatives'}
         assert rec['method'] == method, (rule, rec['method'])
         assert rec['antialias'] is antialias, (rule, rec['antialias'])
@@ -179,10 +174,8 @@ def check_robustness():
             for w_out in (1, 3, 8, 64, 128, 300):
                 for h_out in (2, 8, 48, 96):
                     for purpose in ('general', 'preview', 'sharpen-down'):
-                        rec = recommend_filter(w_in, h_in, w_out, h_out,
-                                               purpose=purpose, noise_level=0.2)
-                        assert set(rec) == {'method', 'reason', 'antialias',
-                                            'alternatives'}
+                        rec = recommend_filter(w_in, h_in, w_out, h_out, purpose=purpose, noise_level=0.2)
+                        assert set(rec) == {'method', 'reason', 'antialias', 'alternatives'}
                         assert rec['method'] != 'gaussian'
                         if w_out < w_in or h_out < h_in:
                             assert rec['antialias'] is True

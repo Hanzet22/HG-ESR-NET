@@ -24,13 +24,12 @@ Usage
 
 import argparse
 import json
+import numpy as np
 import os
 import subprocess
 import sys
 import tempfile
 import urllib.request
-
-import numpy as np
 
 RIFE_URL = 'https://huggingface.co/archgod94/tellcue-models/resolve/main/rife-v4.17-lite.onnx'
 _OK = 0
@@ -59,12 +58,12 @@ def _com_x(frame):
 def _acquire_model(path):
     if path and os.path.isfile(path):
         return path, 'provided'
-    cached = '/tmp/rife_v417_lite.onnx'
+    cached = os.path.join(tempfile.gettempdir(), 'rife_v417_lite.onnx')
     if os.path.isfile(cached) and os.path.getsize(cached) > 1_000_000:
         return cached, 'cached'
     try:
-        print(f'  ... downloading RIFE v4.17-lite ONNX (~10 MB, MIT) from HuggingFace')
-        urllib.request.urlretrieve(RIFE_URL, cached)
+        print('  ... downloading RIFE v4.17-lite ONNX (~10 MB, MIT) from HuggingFace')
+        urllib.request.urlretrieve(RIFE_URL, cached)  # nosec B310 - pinned HuggingFace id
         return cached, 'downloaded'
     except Exception as e:
         print(f'  SKIP network failure ({type(e).__name__}: {e}) - the neural checks '
@@ -87,6 +86,7 @@ def check_signature_contract(tmp):
     import torch
 
     class _Tiny(torch.nn.Module):
+
         def __init__(self):
             super().__init__()
             self.u = torch.nn.Upsample(scale_factor=2, mode='nearest')
@@ -99,15 +99,32 @@ def check_signature_contract(tmp):
 
     path = os.path.join(tmp, 'sr_tiny.onnx')
     try:
-        torch.onnx.export(_Tiny().eval(), torch.rand(1, 3, 16, 16), path,
-                          input_names=['input'], output_names=['output'],
-                          dynamic_axes={'input': {0: 'b', 2: 'h', 3: 'w'}},
-                          opset_version=17, dynamo=False)
+        torch.onnx.export(
+            _Tiny().eval(),
+            torch.rand(1, 3, 16, 16),
+            path,
+            input_names=['input'],
+            output_names=['output'],
+            dynamic_axes={'input': {
+                0: 'b',
+                2: 'h',
+                3: 'w'
+            }},
+            opset_version=17,
+            dynamo=False)
     except TypeError:
-        torch.onnx.export(_Tiny().eval(), torch.rand(1, 3, 16, 16), path,
-                          input_names=['input'], output_names=['output'],
-                          dynamic_axes={'input': {0: 'b', 2: 'h', 3: 'w'}},
-                          opset_version=17)
+        torch.onnx.export(
+            _Tiny().eval(),
+            torch.rand(1, 3, 16, 16),
+            path,
+            input_names=['input'],
+            output_names=['output'],
+            dynamic_axes={'input': {
+                0: 'b',
+                2: 'h',
+                3: 'w'
+            }},
+            opset_version=17)
     try:
         RifeOnnxVFI(path)
         sys.exit('FAIL - single-input SR export accepted as VFI')
@@ -198,11 +215,11 @@ def check_cli_end_to_end(tmp, model_path):
 
     outdir = os.path.join(tmp, 'out')
     manifest = os.path.join(tmp, 'manifest.json')
-    cmd = [sys.executable, 'inference_realesrgan.py', '-i', clip,
-           '-o', outdir, '--video', '--model_path', os.path.join(tmp, 'tiny.onnx'),
-           '-t', '0', '--fp32', '--outscale', '2', '--suffix', 'vout', '--vfi', '2',
-           '--vfi_engine', 'rife', '--vfi_model', model_path,
-           '--run_manifest', manifest]
+    cmd = [
+        sys.executable, 'inference_realesrgan.py', '-i', clip, '-o', outdir, '--video', '--model_path',
+        os.path.join(tmp, 'tiny.onnx'), '-t', '0', '--fp32', '--outscale', '2', '--suffix', 'vout', '--vfi', '2',
+        '--vfi_engine', 'rife', '--vfi_model', model_path, '--run_manifest', manifest
+    ]
     result = subprocess.run(cmd, capture_output=True, text=True, timeout=600)
     assert result.returncode == 0, f'CLI failed:\n{result.stdout[-600:]}\n{result.stderr[-600:]}'
     data = json.load(open(manifest))
@@ -214,18 +231,17 @@ def check_cli_end_to_end(tmp, model_path):
     while cap.read()[0]:
         n += 1
     assert n == 23, f'expected (12-1)*2+1 = 23 frames, got {n}'
-    ok(f'CLI run completed: 23 frames @ 48 fps, record status completed')
+    ok('CLI run completed: 23 frames @ 48 fps, record status completed')
     assert 'rife-onnx' in result.stdout + result.stderr, 'VFI engine name not logged'
     ok('engine name logged in the CLI run')
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument('--model', type=str, default=None,
-                        help='local RIFE ONNX export (skips the download)')
+    parser.add_argument('--model', type=str, default=None, help='local RIFE ONNX export (skips the download)')
     args = parser.parse_args()
 
-    with tempfile.TemporaryDirectory(dir='/tmp') as tmp:
+    with tempfile.TemporaryDirectory() as tmp:
         check_signature_contract(tmp)
         model_path, how = _acquire_model(args.model)
         if model_path is None:
@@ -241,6 +257,7 @@ def main():
         import torch
 
         class _Tiny(torch.nn.Module):
+
             def __init__(self):
                 super().__init__()
                 self.u = torch.nn.Upsample(scale_factor=2, mode='nearest')
@@ -253,15 +270,32 @@ def main():
 
         path = os.path.join(tmp, 'tiny.onnx')
         try:
-            torch.onnx.export(_Tiny().eval(), torch.rand(1, 3, 16, 16), path,
-                              input_names=['input'], output_names=['output'],
-                              dynamic_axes={'input': {0: 'b', 2: 'h', 3: 'w'}},
-                              opset_version=17, dynamo=False)
+            torch.onnx.export(
+                _Tiny().eval(),
+                torch.rand(1, 3, 16, 16),
+                path,
+                input_names=['input'],
+                output_names=['output'],
+                dynamic_axes={'input': {
+                    0: 'b',
+                    2: 'h',
+                    3: 'w'
+                }},
+                opset_version=17,
+                dynamo=False)
         except TypeError:
-            torch.onnx.export(_Tiny().eval(), torch.rand(1, 3, 16, 16), path,
-                              input_names=['input'], output_names=['output'],
-                              dynamic_axes={'input': {0: 'b', 2: 'h', 3: 'w'}},
-                              opset_version=17)
+            torch.onnx.export(
+                _Tiny().eval(),
+                torch.rand(1, 3, 16, 16),
+                path,
+                input_names=['input'],
+                output_names=['output'],
+                dynamic_axes={'input': {
+                    0: 'b',
+                    2: 'h',
+                    3: 'w'
+                }},
+                opset_version=17)
         check_cli_end_to_end(tmp, model_path)
     print(f'\nALL RIFE VFI CHECKS PASSED ({_OK} checks)')
 

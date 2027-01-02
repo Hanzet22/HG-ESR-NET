@@ -42,13 +42,12 @@ Usage
     python test_video_vfi.py
 """
 
+import cv2
 import logging
+import numpy as np
 import os
 import sys
 import tempfile
-
-import cv2
-import numpy as np
 
 W, H, FPS, N_SRC = 96, 72, 24, 10
 BG, SQ, SQ_SIZE = 40, 200, 16
@@ -86,7 +85,7 @@ def check_linear_blend():
           'dtype preserved')
 
     # the documented rounding: IEEE-754 round-half-to-even (numpy.rint)
-    half_low = eng.interpolate(_solid(0), _solid(1), 0.5)   # 0.5 -> 0 (even)
+    half_low = eng.interpolate(_solid(0), _solid(1), 0.5)  # 0.5 -> 0 (even)
     half_high = eng.interpolate(_solid(1), _solid(2), 0.5)  # 1.5 -> 2 (even)
     assert half_low.ravel()[0] == 0 and half_high.ravel()[0] == 2, \
         f'round-half-to-even not honored: {half_low.ravel()[0]}, {half_high.ravel()[0]}'
@@ -124,10 +123,8 @@ def check_linear_blend():
 
     _expect_value_error(lambda: eng.interpolate(a, b, -0.1), 't=-0.1 out of range')
     _expect_value_error(lambda: eng.interpolate(a, b, 1.5), 't=1.5 out of range')
-    _expect_value_error(lambda: eng.interpolate(a, np.zeros((3, 3, 3), np.uint8), 0.5),
-                        'shape mismatch')
-    _expect_value_error(lambda: eng.interpolate(a, np.zeros((2, 2, 3), np.uint16), 0.5),
-                        'dtype mismatch')
+    _expect_value_error(lambda: eng.interpolate(a, np.zeros((3, 3, 3), np.uint8), 0.5), 'shape mismatch')
+    _expect_value_error(lambda: eng.interpolate(a, np.zeros((2, 2, 3), np.uint16), 0.5), 'dtype mismatch')
 
 
 def check_scene_cut_detector():
@@ -213,6 +210,7 @@ def check_interpolate_stream():
     records = []
 
     class _Capture(logging.Handler):
+
         def emit(self, record):
             records.append(record.getMessage())
 
@@ -254,6 +252,7 @@ def check_interpolate_stream():
     # laziness: a counting iterator - pulling 5 outputs at factor 4 must consume
     # exactly 2 inputs (f0, then f1 which covers 3 midpoints + f1 itself)
     class _Counting:
+
         def __init__(self, items):
             self._items = list(items)
             self._next_i = 0
@@ -281,10 +280,8 @@ def check_interpolate_stream():
     print('  OK   lazy: 5 outputs pulled -> exactly 2 inputs consumed (6th output -> 3), '
           'generator never pulls ahead of need')
 
-    _expect_value_error(lambda: list(interpolate_stream(eng, [], factor=0)),
-                        'factor=0')
-    _expect_value_error(lambda: list(interpolate_stream(eng, [], factor=2.5)),
-                        'factor=2.5 (non-integral)')
+    _expect_value_error(lambda: list(interpolate_stream(eng, [], factor=0)), 'factor=0')
+    _expect_value_error(lambda: list(interpolate_stream(eng, [], factor=2.5)), 'factor=2.5 (non-integral)')
     assert list(interpolate_stream(eng, [], factor=2)) == [], 'empty stream yields nothing'
     single = [(_solid(9), 0.0)]
     outs = list(interpolate_stream(eng, iter(single), factor=2))
@@ -375,8 +372,7 @@ def check_end_to_end(tmp):
     print(f'  OK   square right edge advances monotonically: {rights[0]} -> {rights[-1]} '
           '(1 px codec tolerance per step, net advance >= 24)')
 
-    diffs = [float(cv2.absdiff(decoded[i], decoded[i + 1]).mean())
-             for i in range(len(decoded) - 1)]
+    diffs = [float(cv2.absdiff(decoded[i], decoded[i + 1]).mean()) for i in range(len(decoded) - 1)]
     assert max(diffs) < 20.0, \
         f'crash-level flicker: max consecutive MAD {max(diffs):.2f}'
     print(f'  OK   consecutive decoded MADs bounded: max {max(diffs):.2f} < 20.0 '
@@ -384,7 +380,7 @@ def check_end_to_end(tmp):
 
 
 def main():
-    with tempfile.TemporaryDirectory(prefix='video_vfi_test_', dir='/tmp') as tmp:
+    with tempfile.TemporaryDirectory(prefix='video_vfi_test_') as tmp:
         check_linear_blend()
         check_scene_cut_detector()
         check_interpolate_stream()

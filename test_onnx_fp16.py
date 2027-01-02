@@ -63,13 +63,12 @@ Usage
     python test_onnx_fp16.py
 """
 
-import os
-import sys
-import tempfile
-
 import numpy as np
 import onnx
 import onnxruntime as ort
+import os
+import sys
+import tempfile
 import torch
 from onnx import TensorProto, numpy_helper
 
@@ -81,8 +80,8 @@ CTX = None
 def _tiny_sr_torch():
     """A deterministic 2x SR model for the end-to-end check: nearest-2x then
     identity conv, so the ONNX output can be compared against torch exactly."""
-    return torch.nn.Sequential(torch.nn.Upsample(scale_factor=2, mode='nearest'),
-                               torch.nn.Conv2d(3, 3, 3, padding=1, bias=False))
+    return torch.nn.Sequential(
+        torch.nn.Upsample(scale_factor=2, mode='nearest'), torch.nn.Conv2d(3, 3, 3, padding=1, bias=False))
 
 
 class _TinySrHalfInput(torch.nn.Module):
@@ -111,8 +110,18 @@ def _export_tiny_onnx(path, half=False):
     kwargs = dict(
         input_names=['input'],
         output_names=['output'],
-        dynamic_axes={'input': {0: 'batch', 2: 'height', 3: 'width'},
-                      'output': {0: 'batch', 2: 'height', 3: 'width'}},
+        dynamic_axes={
+            'input': {
+                0: 'batch',
+                2: 'height',
+                3: 'width'
+            },
+            'output': {
+                0: 'batch',
+                2: 'height',
+                3: 'width'
+            }
+        },
         opset_version=17,
     )
     try:
@@ -192,9 +201,11 @@ def check_fp16_conversion(tmp):
         ok, detail = _fp16_model_works(fp16_path)
         if ok:
             print(f'  OK   approach a) onnxruntime.transformers.float16 - {detail}')
-            return {'onnx_path': fp16_path,
-                    'approach': 'onnxruntime.transformers.float16.convert_float_to_float16',
-                    'fp32_session': fp32_session}
+            return {
+                'onnx_path': fp16_path,
+                'approach': 'onnxruntime.transformers.float16.convert_float_to_float16',
+                'fp32_session': fp32_session
+            }
         errors.append(f'a) onnxruntime.transformers: verification failed - {detail}')
     except Exception as e:
         errors.append(f'a) onnxruntime.transformers unavailable/failed: '
@@ -208,9 +219,11 @@ def check_fp16_conversion(tmp):
         ok, detail = _fp16_model_works(fp16_path)
         if ok:
             print(f'  OK   approach b) onnxconverter_common.float16 - {detail}')
-            return {'onnx_path': fp16_path,
-                    'approach': 'onnxconverter_common.float16.convert_float_to_float16',
-                    'fp32_session': fp32_session}
+            return {
+                'onnx_path': fp16_path,
+                'approach': 'onnxconverter_common.float16.convert_float_to_float16',
+                'fp32_session': fp32_session
+            }
         errors.append(f'b) onnxconverter_common: verification failed - {detail}')
     except Exception as e:
         errors.append(f'b) onnxconverter_common unavailable/failed: '
@@ -222,9 +235,11 @@ def check_fp16_conversion(tmp):
         ok, detail = _fp16_model_works(fp16_path)
         if ok:
             print(f'  OK   approach c) hand-rolled initializer cast - {detail}')
-            return {'onnx_path': fp16_path,
-                    'approach': 'hand-rolled float32-initializer cast to float16',
-                    'fp32_session': fp32_session}
+            return {
+                'onnx_path': fp16_path,
+                'approach': 'hand-rolled float32-initializer cast to float16',
+                'fp32_session': fp32_session
+            }
         errors.append(f'c) hand-roll rejected (unsafe for this graph): {detail}')
     except Exception as e:
         errors.append(f'c) hand-roll raised: {type(e).__name__}: {str(e)[:120]}')
@@ -235,9 +250,11 @@ def check_fp16_conversion(tmp):
         ok, detail = _fp16_model_works(fp16_path)
         if ok:
             print(f'  OK   approach d) direct half-precision torch export - {detail}')
-            return {'onnx_path': fp16_path,
-                    'approach': 'direct half-precision export (forward casts input to half)',
-                    'fp32_session': fp32_session}
+            return {
+                'onnx_path': fp16_path,
+                'approach': 'direct half-precision export (forward casts input to half)',
+                'fp32_session': fp32_session
+            }
         errors.append(f'd) direct half export: verification failed - {detail}')
     except Exception as e:
         errors.append(f'd) direct half export raised: {type(e).__name__}: {str(e)[:120]}')
@@ -335,12 +352,13 @@ def check_realesrganer(ctx):
 
     results = {}
     for tile in (0, 16):
-        upsampler = RealESRGANer(scale=None,  # trust the probe-inferred scale
-                                 model_path=ctx['onnx_path'],
-                                 tile=tile,
-                                 tile_pad=4,
-                                 pre_pad=0,
-                                 show_tile_progress=False)
+        upsampler = RealESRGANer(
+            scale=None,  # trust the probe-inferred scale
+            model_path=ctx['onnx_path'],
+            tile=tile,
+            tile_pad=4,
+            pre_pad=0,
+            show_tile_progress=False)
         assert isinstance(upsampler.model, ONNXSRModelAdapter), \
             'fp16 ONNX file was not routed to the ONNXRuntime adapter'
         assert upsampler._load_meta['backend'] == 'onnxruntime'
@@ -368,21 +386,16 @@ def check_half_kwarg_ignored(ctx):
     rng = np.random.default_rng(0)
     img = rng.integers(0, 256, (48, 64, 3), dtype=np.uint8)
 
-    upsampler = RealESRGANer(scale=None,
-                             model_path=ctx['onnx_path'],
-                             tile=0,
-                             tile_pad=4,
-                             pre_pad=0,
-                             half=True,
-                             show_tile_progress=False)
+    upsampler = RealESRGANer(
+        scale=None, model_path=ctx['onnx_path'], tile=0, tile_pad=4, pre_pad=0, half=True, show_tile_progress=False)
     assert upsampler.half is False, \
         f'ONNX path did not force self.half=False (got {upsampler.half})'
     assert isinstance(upsampler.model, ONNXSRModelAdapter)
     out, _ = upsampler.enhance(img, outscale=2)
     assert out.shape == (96, 128, 3) and out.dtype == np.uint8
 
-    baseline = RealESRGANer(scale=None, model_path=ctx['onnx_path'], tile=0,
-                            tile_pad=4, pre_pad=0, show_tile_progress=False)
+    baseline = RealESRGANer(
+        scale=None, model_path=ctx['onnx_path'], tile=0, tile_pad=4, pre_pad=0, show_tile_progress=False)
     out_default, _ = baseline.enhance(img, outscale=2)
     diff = np.abs(out.astype(np.int16) - out_default.astype(np.int16)).mean()
     assert diff < 8, f'half=True run diverges from the default run (diff {diff:.2f})'

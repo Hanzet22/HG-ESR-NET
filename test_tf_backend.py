@@ -36,12 +36,11 @@ Usage
 """
 
 import argparse
+import numpy as np
 import os
 import shutil
 import sys
 import tempfile
-
-import numpy as np
 import torch
 
 ONNX_HEADER = b'\x08\x08\x12\x07pytorch\x1a\x052.2'  # real pytorch export prefix
@@ -170,8 +169,7 @@ def check_contract(tf, tmp):
         tf.keras.Model(inp, layer_fn(inp)).save(path)
         return path
 
-    gray_in_path = _save('gray_in.h5', (16, 16, 1),
-                         lambda t: tf.keras.layers.Conv2D(1, 3, padding='same')(t))
+    gray_in_path = _save('gray_in.h5', (16, 16, 1), lambda t: tf.keras.layers.Conv2D(1, 3, padding='same')(t))
     try:
         load_tf_sr_model(gray_in_path)
     except ValueError as e:
@@ -180,8 +178,7 @@ def check_contract(tf, tmp):
     else:
         sys.exit('FAIL - a 1-channel-input keras model was accepted without a diagnosis')
 
-    gray_out_path = _save('gray_out.h5', (16, 16, 3),
-                          lambda t: tf.keras.layers.Conv2D(1, 3, padding='same')(t))
+    gray_out_path = _save('gray_out.h5', (16, 16, 3), lambda t: tf.keras.layers.Conv2D(1, 3, padding='same')(t))
     try:
         load_tf_sr_model(gray_out_path)
     except ValueError as e:
@@ -190,7 +187,7 @@ def check_contract(tf, tmp):
     else:
         sys.exit('FAIL - a grayscale-output keras model was accepted without a diagnosis')
 
-    rank2_path = _save('rank2.h5', (8,), lambda t: tf.keras.layers.Dense(4)(t))
+    rank2_path = _save('rank2.h5', (8, ), lambda t: tf.keras.layers.Dense(4)(t))
     try:
         load_tf_sr_model(rank2_path)
     except ValueError as e:
@@ -270,8 +267,8 @@ def check_adapter_surface(tf, h5_path):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument('--keep_tmp', action='store_true',
-                        help='Keep the built .h5 / SavedModel artifacts (printed on exit).')
+    parser.add_argument(
+        '--keep_tmp', action='store_true', help='Keep the built .h5 / SavedModel artifacts (printed on exit).')
     args = parser.parse_args()
 
     tmp_ctx = tempfile.TemporaryDirectory(prefix='tf_backend_test_')

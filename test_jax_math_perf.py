@@ -48,12 +48,11 @@ Usage
     python test_jax_math_perf.py
 """
 
+import numpy as np
 import os
 import statistics
 import sys
 import time
-
-import numpy as np
 
 try:
     import cv2
@@ -151,6 +150,7 @@ def bench(fn):
 
 # --- 0. environment -------------------------------------------------------
 
+
 def show_environment():
     print('=== 0. environment (timings are environment-specific) ===')
     line = (f'  python {sys.version.split()[0]} | numpy {np.__version__} | '
@@ -163,7 +163,7 @@ def show_environment():
     if HAVE_JAX:
         try:
             print(f'  jax devices: {list(jax.devices())}')
-        except Exception:
+        except Exception:  # nosec B110 - device listing is informational only
             pass
     else:
         print(f'  SKIP: jax not importable ({_JAX_SKIP}) - the jax column is '
@@ -172,6 +172,7 @@ def show_environment():
 
 
 # --- 1. structural invariants (no perf asserts) ---------------------------
+
 
 def check_structural():
     print('=== 1. structural invariants: shapes + verified-mapping agreement '
@@ -238,6 +239,7 @@ def check_structural():
 
 # --- 2. the benchmark tables ----------------------------------------------
 
+
 def _cell(best, med):
     return f'{best:10.4f}/{med:<10.4f}'
 
@@ -267,12 +269,10 @@ def run_tables():
               f'{"cv2 ms (best/med)":>23}{"np/cv2 med":>12}{"jax/cv2 med":>13}')
         jax_warm = []
         for method, interp, jax_label in ROWS:
-            _, nb, nm = bench(lambda: resize(img, tgt, method=method,
-                                             backend='numpy'))
+            _, nb, nm = bench(lambda: resize(img, tgt, method=method, backend='numpy'))
             _, cb, cm = bench(lambda: cv2_resize(img, tgt, interp))
             if HAVE_JAX and 'UNMAPPED' not in jax_label:
-                w0, jb, jm = bench(lambda: resize(img, tgt, method=method,
-                                                  backend='jax'))
+                w0, jb, jm = bench(lambda: resize(img, tgt, method=method, backend='jax'))
                 jax_warm.append((method, w0))
                 jcell = _cell(jb, jm)
                 r2 = f'{jm / cm:13.2f}' if cm > 0 else 'n/a'.rjust(13)
@@ -284,12 +284,12 @@ def run_tables():
                   f'{jcell:>23}{_cell(cb, cm):>23}{r1}{r2}')
         if jax_warm:
             note('jax first warm-up call (JIT trace/compile absorbed here, not '
-                 'in the table): '
-                 + ', '.join(f'{m} {w:.1f} ms' for m, w in jax_warm))
+                 'in the table): ' + ', '.join(f'{m} {w:.1f} ms' for m, w in jax_warm))
         print()
 
 
 # --- 3. measured backend agreement (informational) ------------------------
+
 
 def agreement():
     print('=== 3. measured backend agreement on the benchmark content '
@@ -330,8 +330,9 @@ def agreement():
     note('lanczos3 vs cv2 INTER_LANCZOS4: different window (support 3, widened '
          'to 6 on downscale for antialias, vs cv2 fixed 8-tap) and different '
          'boundary handling - the measured disagreement is expected, not judged')
-    area_lin = maxabs(cv2_resize(make_image(64, 96), (128, 192), cv2.INTER_AREA),
-                      cv2_resize(make_image(64, 96), (128, 192), cv2.INTER_LINEAR))
+    area_lin = maxabs(
+        cv2_resize(make_image(64, 96), (128, 192), cv2.INTER_AREA),
+        cv2_resize(make_image(64, 96), (128, 192), cv2.INTER_LINEAR))
     note(f'cv2 INTER_AREA upscale is not an area average; on this input it '
          f'measured {maxabs(*results[("UPSCALE", "box")][:2])} LSB against the '
          f'numpy box output and {area_lin} LSB against cv2 INTER_LINEAR upscale '
@@ -339,6 +340,7 @@ def agreement():
 
 
 # --- main ------------------------------------------------------------------
+
 
 def main():
     show_environment()

@@ -30,16 +30,14 @@ Usage
     python test_flax_backend.py
 """
 
-import os
-import tempfile
-
-import numpy as np
-import torch
-
-import jax
-import jax.numpy as jnp
 import flax.linen as nn
 import flax.serialization
+import jax
+import jax.numpy as jnp
+import numpy as np
+import os
+import tempfile
+import torch
 
 from realesrgan.jax_backend import FlaxSRModelAdapter, is_flax_checkpoint, load_flax_sr_model
 from realesrgan.utils import RealESRGANer
@@ -55,8 +53,7 @@ def _identity_kernel(key, shape, dtype=jnp.float32):
     enough for a runnable model with a non-3-channel output."""
     k = jnp.zeros(shape, dtype)
     c = min(shape[2], shape[3])
-    return k.at[shape[0] // 2, shape[1] // 2,
-                jnp.arange(c), jnp.arange(c)].set(jnp.asarray(1.0, dtype))
+    return k.at[shape[0] // 2, shape[1] // 2, jnp.arange(c), jnp.arange(c)].set(jnp.asarray(1.0, dtype))
 
 
 class TinyFlaxSR(nn.Module):
@@ -66,8 +63,9 @@ class TinyFlaxSR(nn.Module):
     @nn.compact
     def __call__(self, x):
         x = jax.image.resize(x, (x.shape[0], x.shape[1] * 2, x.shape[2] * 2, x.shape[3]), method='nearest')
-        return nn.Conv(features=3, kernel_size=(3, 3), padding='SAME', use_bias=False,
-                       kernel_init=_identity_kernel, name='conv')(x)
+        return nn.Conv(
+            features=3, kernel_size=(3, 3), padding='SAME', use_bias=False, kernel_init=_identity_kernel, name='conv')(
+                x)
 
 
 class TinyFlaxSRWrongChannels(nn.Module):
@@ -77,8 +75,9 @@ class TinyFlaxSRWrongChannels(nn.Module):
     @nn.compact
     def __call__(self, x):
         x = jax.image.resize(x, (x.shape[0], x.shape[1] * 2, x.shape[2] * 2, x.shape[3]), method='nearest')
-        return nn.Conv(features=8, kernel_size=(3, 3), padding='SAME', use_bias=False,
-                       kernel_init=_identity_kernel, name='conv')(x)
+        return nn.Conv(
+            features=8, kernel_size=(3, 3), padding='SAME', use_bias=False, kernel_init=_identity_kernel, name='conv')(
+                x)
 
 
 # Self-contained model-definition file written to /tmp for the option (a)
@@ -259,16 +258,14 @@ def check_option_a_module_file(tmp, flax_path):
 
     # error paths must produce real diagnoses
     cases = [
-        (dict(module=TinyFlaxSR()),
-         'params_path'),  # module without its checkpoint
-        (dict(module_path=model_py, params_path=flax_path),
-         'class_name'),  # file without the class name
-        (dict(module_path=model_py, class_name='NoSuchClass', params_path=flax_path),
-         'attribute named'),  # class that does not exist in the file
-        (dict(module=TinyFlaxSR(), module_path=model_py, class_name='TinyFlaxSR', params_path=flax_path),
-         'not both'),  # safe path and opt-in path mixed
-        (dict(module=torch.nn.Linear(3, 3), params_path=flax_path),
-         'flax.linen.Module'),  # a torch module is not a flax module
+        (dict(module=TinyFlaxSR()), 'params_path'),  # module without its checkpoint
+        (dict(module_path=model_py, params_path=flax_path), 'class_name'),  # file without the class name
+        (dict(module_path=model_py, class_name='NoSuchClass',
+              params_path=flax_path), 'attribute named'),  # class that does not exist in the file
+        (dict(module=TinyFlaxSR(), module_path=model_py, class_name='TinyFlaxSR',
+              params_path=flax_path), 'not both'),  # safe path and opt-in path mixed
+        (dict(module=torch.nn.Linear(3, 3),
+              params_path=flax_path), 'flax.linen.Module'),  # a torch module is not a flax module
     ]
     for kwargs, needle in cases:
         try:

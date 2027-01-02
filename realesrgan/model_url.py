@@ -305,8 +305,7 @@ def resolve_model_url(url: str, root_dir: str, cache: bool = True) -> str:
     # load_file_from_url skips downloading when its destination exists - so
     # URL-based names would silently serve the WRONG cached model.
     try:
-        downloaded_path = load_file_from_url(url=direct_url, model_dir=cache_dir, progress=True,
-                                             file_name=base_name)
+        downloaded_path = load_file_from_url(url=direct_url, model_dir=cache_dir, progress=True, file_name=base_name)
     except urllib.error.HTTPError as e:
         if e.code == 404:
             release_hint = ''

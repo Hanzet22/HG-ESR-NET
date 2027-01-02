@@ -28,14 +28,13 @@ Usage
     python test_video_engine.py
 """
 
+import cv2
 import logging
+import numpy as np
 import os
 import subprocess
 import sys
 import tempfile
-
-import cv2
-import numpy as np
 import torch
 
 FFMPEG_BIN = '/usr/bin/ffmpeg'
@@ -65,8 +64,18 @@ def _export_tiny_onnx(path):
             path,
             input_names=['input'],
             output_names=['output'],
-            dynamic_axes={'input': {0: 'batch', 2: 'height', 3: 'width'},
-                          'output': {0: 'batch', 2: 'height', 3: 'width'}},
+            dynamic_axes={
+                'input': {
+                    0: 'batch',
+                    2: 'height',
+                    3: 'width'
+                },
+                'output': {
+                    0: 'batch',
+                    2: 'height',
+                    3: 'width'
+                }
+            },
             opset_version=17,
             dynamo=False,
         )
@@ -78,8 +87,18 @@ def _export_tiny_onnx(path):
             path,
             input_names=['input'],
             output_names=['output'],
-            dynamic_axes={'input': {0: 'batch', 2: 'height', 3: 'width'},
-                          'output': {0: 'batch', 2: 'height', 3: 'width'}},
+            dynamic_axes={
+                'input': {
+                    0: 'batch',
+                    2: 'height',
+                    3: 'width'
+                },
+                'output': {
+                    0: 'batch',
+                    2: 'height',
+                    3: 'width'
+                }
+            },
             opset_version=17,
         )
 
@@ -190,9 +209,9 @@ def check_h264_decode(upsampler, tmp):
         return
     src = os.path.join(tmp, 'h264in.mp4')
     proc = subprocess.run(
-        [FFMPEG_BIN, '-f', 'lavfi', '-i', 'testsrc=duration=1:size=64x48:rate=12',
-         '-pix_fmt', 'yuv420p', src, '-y'],
-        capture_output=True, text=True)
+        [FFMPEG_BIN, '-f', 'lavfi', '-i', 'testsrc=duration=1:size=64x48:rate=12', '-pix_fmt', 'yuv420p', src, '-y'],
+        capture_output=True,
+        text=True)
     if proc.returncode != 0 or not os.path.isfile(src):
         print(f'  SKIP ffmpeg lavfi testsrc unavailable (rc={proc.returncode}) - '
               f'h264 decode-breadth check not run')
@@ -247,8 +266,7 @@ def check_partial_and_failed(upsampler, src, tmp):
     from realesrgan.video_engine import process_video
 
     dst = os.path.join(tmp, 'partial.mp4')
-    result = process_video(_FailAfterUpsampler(upsampler, 7, KeyboardInterrupt()), src, dst,
-                           outscale=2)
+    result = process_video(_FailAfterUpsampler(upsampler, 7, KeyboardInterrupt()), src, dst, outscale=2)
     assert result['status'] == 'partial', f'status: {result}'
     assert result['frames_read'] == 7, f'frames_read: {result}'
     assert result['frames_written'] == 6, f'frames_written: {result}'
@@ -258,8 +276,7 @@ def check_partial_and_failed(upsampler, src, tmp):
           f'cleanly, {n} frames readable in the partial output')
 
     dst2 = os.path.join(tmp, 'failed.mp4')
-    result2 = process_video(_FailAfterUpsampler(upsampler, 4, RuntimeError('boom')), src, dst2,
-                            outscale=2)
+    result2 = process_video(_FailAfterUpsampler(upsampler, 4, RuntimeError('boom')), src, dst2, outscale=2)
     assert result2['status'] == 'failed', f'status: {result2}'
     assert 'boom' in result2['error'], f'error not reported: {result2}'
     print(f"  OK   RuntimeError mid-stream -> status failed, error reported "

@@ -38,14 +38,14 @@ Usage
 """
 
 import builtins
+import numpy as np
 import os
 import sys
+import tempfile
 import unittest.mock
 from types import SimpleNamespace
 
-import numpy as np
-
-os.environ.setdefault('HF_HOME', '/tmp/hf_diffusion_cache')  # keep the toy-model cache out of the repo
+os.environ.setdefault('HF_HOME', os.path.join(tempfile.gettempdir(), 'hf_diffusion_cache'))  # cache out of repo
 
 REAL_MODEL_ID = 'hf-internal-testing/tiny-stable-diffusion-torch'
 MAX_DOWNLOAD_BYTES = 1_000_000_000  # SKIP when the toy pipeline would download more than 1 GB
@@ -65,8 +65,7 @@ def check_capability():
 
     info = capability_check()
     assert isinstance(info, dict), type(info)
-    for key in ('diffusers_installed', 'diffusers_version',
-                'stable_diffusion_upscale_pipeline_importable',
+    for key in ('diffusers_installed', 'diffusers_version', 'stable_diffusion_upscale_pipeline_importable',
                 'torch_version', 'torch_cuda_available', 'device', 'dtype'):
         assert key in info, key
     ok(f'capability_check returns the documented keys: diffusers={info["diffusers_installed"]} '
@@ -146,9 +145,12 @@ class _ColorEchoPipeline():
 
     def __call__(self, prompt=None, image=None, num_inference_steps=None, guidance_scale=None, **extra):
         self.calls += 1
-        self.last_kwargs = {'prompt': prompt, 'image': image,
-                            'num_inference_steps': num_inference_steps,
-                            'guidance_scale': guidance_scale}
+        self.last_kwargs = {
+            'prompt': prompt,
+            'image': image,
+            'num_inference_steps': num_inference_steps,
+            'guidance_scale': guidance_scale
+        }
         return {'images': [image[0]]}
 
 
@@ -156,8 +158,8 @@ def check_plumbing():
     print('=== 4. plumbing without real weights (duck-typed fake pipeline) ===')
     from realesrgan.diffusion import DiffusionUpsampler
 
-    up = DiffusionUpsampler('tests/fake-stable-diffusion-upscale', prompt='a test prompt',
-                            num_inference_steps=3, guidance_scale=7.5)
+    up = DiffusionUpsampler(
+        'tests/fake-stable-diffusion-upscale', prompt='a test prompt', num_inference_steps=3, guidance_scale=7.5)
     fake = _ColorEchoPipeline()
     up._inject_pipeline_for_tests(fake)
 

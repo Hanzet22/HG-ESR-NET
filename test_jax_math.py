@@ -26,10 +26,8 @@ Usage
     python test_jax_math.py
 """
 
-import sys
-import tempfile
-
 import numpy as np
+import sys
 
 _OK = 0
 
@@ -41,25 +39,25 @@ def ok(msg):
 
 
 def _psnr(a, b):
-    mse = ((a.astype(np.float64) - b.astype(np.float64)) ** 2).mean()
-    return 100.0 if mse == 0 else 10.0 * np.log10(255.0 ** 2 / mse)
+    mse = ((a.astype(np.float64) - b.astype(np.float64))**2).mean()
+    return 100.0 if mse == 0 else 10.0 * np.log10(255.0**2 / mse)
 
 
 def check_registry():
     print('=== 1. section 8.1.1 registry completeness ===')
     from realesrgan.jax_math import FILTERS, JAX_METHOD_MAP
 
-    required = {'triangle', 'catmullrom', 'mitchell', 'bicubic', 'bspline',
-                'hermite', 'robidoux', 'robidouxsharp', 'lanczos2', 'lanczos3',
-                'lanczos5', 'box', 'gaussian'}
+    required = {
+        'triangle', 'catmullrom', 'mitchell', 'bicubic', 'bspline', 'hermite', 'robidoux', 'robidouxsharp', 'lanczos2',
+        'lanczos3', 'lanczos5', 'box', 'gaussian'
+    }
     missing = required - set(FILTERS)
     assert not missing, f'unregistered section 8.1.1 filters: {missing}'
     for name, spec in FILTERS.items():
         assert spec.name == name and spec.description and spec.support > 0
         assert spec.kernel is not None
         # the Mitchell family must carry its B/C parameters
-        if name in ('hermite', 'catmullrom', 'mitchell', 'bspline',
-                    'robidoux', 'robidouxsharp'):
+        if name in ('hermite', 'catmullrom', 'mitchell', 'bspline', 'robidoux', 'robidouxsharp'):
             assert 'B' in spec.params and 'C' in spec.params, name
         if name in ('bicubic', 'keys'):
             assert 'a' in spec.params, name
@@ -79,12 +77,13 @@ def check_registry():
 
 def check_analytic():
     print('=== 2. analytic invariants ===')
-    from realesrgan.jax_math import resize, FILTERS
+    from realesrgan.jax_math import FILTERS, resize
 
     rng = np.random.default_rng(0)
     img = rng.integers(0, 256, (48, 64, 3), dtype=np.uint8)
-    interpolating = [n for n, sp in FILTERS.items()
-                     if sp.interpolating and abs(float(sp.kernel(np.array([1.0]))[0])) < 1e-12]
+    interpolating = [
+        n for n, sp in FILTERS.items() if sp.interpolating and abs(float(sp.kernel(np.array([1.0]))[0])) < 1e-12
+    ]
     assert set(interpolating) >= {'triangle', 'catmullrom', 'lanczos3', 'keys'}, interpolating
     for name in interpolating:
         out = resize(img, (48, 64), method=name)
@@ -126,6 +125,7 @@ def check_analytic():
 def check_pil_parity():
     print('=== 3. reference parity vs PIL ===')
     from PIL import Image
+
     from realesrgan.jax_math import resize
 
     rng = np.random.default_rng(1)
@@ -166,6 +166,7 @@ def check_jax_parity():
 def check_edge_operators():
     print('=== 5. section 8.1.2 gradient operators ===')
     import cv2
+
     from realesrgan.jax_math import gradient_operators
 
     rng = np.random.default_rng(3)
@@ -184,8 +185,7 @@ def check_edge_operators():
     assert np.allclose(mag_r[:, 4:-4], expected, atol=0.5)
     ok(f'sobel on a linear ramp gives constant interior magnitude {expected:.1f} (8 x slope)')
     mag_p, _, gxp, gyp = gradient_operators(img, kind='prewitt')
-    px = cv2.filter2D(cv2.cvtColor(img, cv2.COLOR_BGR2GRAY), cv2.CV_32F,
-                      np.array([[-1.0, 0.0, 1.0]] * 3))
+    px = cv2.filter2D(cv2.cvtColor(img, cv2.COLOR_BGR2GRAY), cv2.CV_32F, np.array([[-1.0, 0.0, 1.0]] * 3))
     assert np.allclose(gxp, px, atol=1e-3)
     ok('prewitt composed via filter2D matches its kernel definition')
     try:

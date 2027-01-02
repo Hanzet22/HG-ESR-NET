@@ -278,8 +278,13 @@ def _apply_exif_orientation(img, path):
     return img, False
 
 
-def _process_video_with_vfi(upsampler, input_path, output_path, outscale=None,
-                            vfi_factor=2, progress_every=30, log=None,
+def _process_video_with_vfi(upsampler,
+                            input_path,
+                            output_path,
+                            outscale=None,
+                            vfi_factor=2,
+                            progress_every=30,
+                            log=None,
                             vfi_engine=None):
     """process_video() with an interpolate_stream() stage before inference.
 
@@ -294,8 +299,7 @@ def _process_video_with_vfi(upsampler, input_path, output_path, outscale=None,
     exposes no PTS, so source frames enter the stream as (frame, None) pairs
     and synthesized timestamps are None too (the CFR baseline convention).
     """
-    from realesrgan.video_engine import (DEFAULT_ENCODER_CHAIN, SUPPORTED_CONTAINERS,
-                                         VideoEncodeError, _open_writer)
+    from realesrgan.video_engine import DEFAULT_ENCODER_CHAIN, SUPPORTED_CONTAINERS, VideoEncodeError, _open_writer
     from realesrgan.video_vfi import LinearBlendVFI, interpolate_stream
 
     log = log or logging.getLogger('realesrgan.video_engine')
@@ -303,25 +307,22 @@ def _process_video_with_vfi(upsampler, input_path, output_path, outscale=None,
     log.info(f'VFI engine: {engine.name}')
     ext = os.path.splitext(output_path)[1].lower()
     if ext not in SUPPORTED_CONTAINERS:
-        raise ValueError(
-            f'Unsupported output container {ext!r} for {output_path}. '
-            f'This cv2-scoped engine writes {list(SUPPORTED_CONTAINERS)} only.')
+        raise ValueError(f'Unsupported output container {ext!r} for {output_path}. '
+                         f'This cv2-scoped engine writes {list(SUPPORTED_CONTAINERS)} only.')
     if os.path.abspath(input_path) == os.path.abspath(output_path):
         raise ValueError('input_path and output_path must differ - the source is '
                          'decoded while the output is written.')
 
     cap = cv2.VideoCapture(input_path)
     if not cap.isOpened():
-        raise ValueError(
-            f'cv2.VideoCapture could not open {input_path} - the file is missing, '
-            f'unreadable, or has no decodable video stream.')
+        raise ValueError(f'cv2.VideoCapture could not open {input_path} - the file is missing, '
+                         f'unreadable, or has no decodable video stream.')
     fps_in = float(cap.get(cv2.CAP_PROP_FPS))
     meta_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
     if not (0.0 < fps_in < float('inf')):
         cap.release()
-        raise ValueError(
-            f'Could not determine a valid frame rate for {input_path} '
-            f'(CAP_PROP_FPS={fps_in}); this CFR baseline cannot proceed.')
+        raise ValueError(f'Could not determine a valid frame rate for {input_path} '
+                         f'(CAP_PROP_FPS={fps_in}); this CFR baseline cannot proceed.')
     fps_out = fps_in * vfi_factor
     log.info(f'media inventory: {input_path} @ {fps_in:g} fps, --vfi {vfi_factor}: '
              f'writing {fps_out:g} fps, ~{meta_frames} source frames -> (N-1)*{vfi_factor}+1 '
@@ -350,29 +351,24 @@ def _process_video_with_vfi(upsampler, input_path, output_path, outscale=None,
         for frame, _pts in stream:
             out, _ = upsampler.enhance(frame, outscale=outscale)
             if writer is None:
-                if not (isinstance(out, np.ndarray) and out.ndim == 3
-                        and out.shape[2] == 3 and out.dtype == np.uint8):
-                    raise ValueError(
-                        f'The upsampler returned {type(out).__name__} with dtype '
-                        f'{getattr(out, "dtype", None)} - cv2.VideoWriter needs a '
-                        f'uint8 HxWx3 (BGR) array.')
+                if not (isinstance(out, np.ndarray) and out.ndim == 3 and out.shape[2] == 3 and out.dtype == np.uint8):
+                    raise ValueError(f'The upsampler returned {type(out).__name__} with dtype '
+                                     f'{getattr(out, "dtype", None)} - cv2.VideoWriter needs a '
+                                     f'uint8 HxWx3 (BGR) array.')
                 frame_size = (out.shape[1], out.shape[0])
-                writer, encoder = _open_writer(output_path, frame_size, fps_out,
-                                               DEFAULT_ENCODER_CHAIN)
+                writer, encoder = _open_writer(output_path, frame_size, fps_out, DEFAULT_ENCODER_CHAIN)
             elif (out.shape[1], out.shape[0]) != frame_size:
-                raise ValueError(
-                    f'upsampler output size changed mid-stream: first frame was '
-                    f'{frame_size[0]}x{frame_size[1]}, source frame {frames_read} is '
-                    f'{out.shape[1]}x{out.shape[0]}.')
+                raise ValueError(f'upsampler output size changed mid-stream: first frame was '
+                                 f'{frame_size[0]}x{frame_size[1]}, source frame {frames_read} is '
+                                 f'{out.shape[1]}x{out.shape[0]}.')
             writer.write(out)
             frames_written += 1
             if progress_every > 0 and frames_written % progress_every == 0:
                 log.info(f'progress: {frames_read} source frames decoded / '
                          f'{frames_written} written, {time.monotonic() - started:.1f}s elapsed')
         if frames_written == 0:
-            raise ValueError(
-                f'No frames could be decoded from {input_path} '
-                f'(container metadata claimed ~{meta_frames}).')
+            raise ValueError(f'No frames could be decoded from {input_path} '
+                             f'(container metadata claimed ~{meta_frames}).')
         status = 'completed'
     except KeyboardInterrupt:
         status = 'partial'
@@ -463,8 +459,7 @@ def _run_video_jobs(upsampler, args, paths, records, timer, logger):
     'validated-with-errors'} counts - main() adds 'failed' to the shared
     n_failed counter, the rest surface only in the Videos summary line.
     """
-    from realesrgan.video_engine import (SUPPORTED_CONTAINERS, process_video, process_video_exec,
-                                         process_video_pipelined)
+    from realesrgan.video_engine import SUPPORTED_CONTAINERS, process_video, process_video_exec, process_video_pipelined
 
     counts = {'completed': 0, 'partial': 0, 'failed': 0, 'validated-with-errors': 0}
     transport = _resolve_video_transport(args.av_transport, logger)
@@ -529,8 +524,7 @@ def _run_video_jobs(upsampler, args, paths, records, timer, logger):
                 logger.warning(f'Skipping {os.path.basename(path)}: an image file - '
                                '--video processes videos only (run without --video '
                                'to upscale it as an image)')
-                records.append({'input': path, 'status': 'skipped',
-                                'reason': 'image file (skipped in --video mode)'})
+                records.append({'input': path, 'status': 'skipped', 'reason': 'image file (skipped in --video mode)'})
                 continue
             probe = cv2.VideoCapture(path)
             openable = probe.isOpened()
@@ -538,8 +532,7 @@ def _run_video_jobs(upsampler, args, paths, records, timer, logger):
             if not openable:
                 logger.warning(f'Skipping {os.path.basename(path)}: not readable as a '
                                'video by cv2.VideoCapture')
-                records.append({'input': path, 'status': 'skipped',
-                                'reason': 'not readable as a video'})
+                records.append({'input': path, 'status': 'skipped', 'reason': 'not readable as a video'})
                 continue
 
         extension = os.path.splitext(path)[1].lower()
@@ -553,30 +546,33 @@ def _run_video_jobs(upsampler, args, paths, records, timer, logger):
             out_path = os.path.join(args.output, f'{imgname}_{args.suffix}{extension}')
 
         record = {
-            'input': path, 'status': None, 'reason': None, 'output': None,
-            'frames_read': None, 'frames_written': None, 'seconds': None,
-            'mode': 'sequential', 'transport': transport, 'vfi_factor': args.vfi,
-            'vfr_preserved': None, 'audio_copied': None, 'validation': [],
+            'input': path,
+            'status': None,
+            'reason': None,
+            'output': None,
+            'frames_read': None,
+            'frames_written': None,
+            'seconds': None,
+            'mode': 'sequential',
+            'transport': transport,
+            'vfi_factor': args.vfi,
+            'vfr_preserved': None,
+            'audio_copied': None,
+            'validation': [],
         }
         try:
             with timer.stage('infer'):
                 if transport == 'av' and args.vfi is None:
-                    result = process_video_av(upsampler, path, out_path,
-                                              outscale=args.outscale)
+                    result = process_video_av(upsampler, path, out_path, outscale=args.outscale)
                 elif args.vfi is not None:
-                    result = _process_video_with_vfi(upsampler, path, out_path,
-                                                     outscale=args.outscale,
-                                                     vfi_factor=args.vfi,
-                                                     vfi_engine=vfi_engine)
+                    result = _process_video_with_vfi(
+                        upsampler, path, out_path, outscale=args.outscale, vfi_factor=args.vfi, vfi_engine=vfi_engine)
                 elif args.exec:
-                    result = process_video_exec(upsampler, path, out_path,
-                                                outscale=args.outscale, tile=args.tile)
+                    result = process_video_exec(upsampler, path, out_path, outscale=args.outscale, tile=args.tile)
                 elif args.video_mode == 'pipelined':
-                    result = process_video_pipelined(upsampler, path, out_path,
-                                                     outscale=args.outscale)
+                    result = process_video_pipelined(upsampler, path, out_path, outscale=args.outscale)
                 else:
-                    result = process_video(upsampler, path, out_path,
-                                           outscale=args.outscale)
+                    result = process_video(upsampler, path, out_path, outscale=args.outscale)
         except (ValueError, OSError) as error:
             # pre-flight failures raise from the engines (undecodable source, bad
             # container, codec chain exhausted); one bad job must not stop the batch
@@ -586,7 +582,8 @@ def _run_video_jobs(upsampler, args, paths, records, timer, logger):
             records.append(record)
             continue
         record.update(
-            status=result['status'], reason=result.get('error'),
+            status=result['status'],
+            reason=result.get('error'),
             output=out_path if os.path.isfile(out_path) else None,
             frames_read=result['frames_read'],
             frames_written=result['frames_written'],
@@ -611,8 +608,8 @@ def _run_video_jobs(upsampler, args, paths, records, timer, logger):
                 else:
                     logger.debug(f'{check_result.name}: {check_result.detail}')
             logger.info(f'validation of {os.path.basename(out_path)}: '
-                        f'{len(failed_names)} check(s) failed'
-                        + (f': {", ".join(failed_names)}' if failed_names else ''))
+                        f'{len(failed_names)} check(s) failed' +
+                        (f': {", ".join(failed_names)}' if failed_names else ''))
             record['validation'] = failed_names
             if failed_names and record['status'] == 'completed':
                 record['status'] = 'validated-with-errors'
@@ -632,9 +629,7 @@ def _run_video_jobs(upsampler, args, paths, records, timer, logger):
                 cap_s.release()
                 if len(frames_out) > 1:
                     stabilized = temporal_stabilize(frames_out, strength=args.stabilize_strength)
-                    writer_s = cv2.VideoWriter(out_path,
-                                               cv2.VideoWriter_fourcc(*'mp4v'),
-                                               fps_s,
+                    writer_s = cv2.VideoWriter(out_path, cv2.VideoWriter_fourcc(*'mp4v'), fps_s,
                                                (stabilized[0].shape[1], stabilized[0].shape[0]))
                     for fr in stabilized:
                         writer_s.write(fr)
@@ -1008,8 +1003,9 @@ def main():
     if args.spm_report:
         # pure inspection (ROADMAP 3.1): print the SPM report for this machine
         # and exit - no model flags required, nothing is loaded or run
-        from realesrgan.spm.__main__ import build_report
         import json as _spm_json
+
+        from realesrgan.spm.__main__ import build_report
         print(_spm_json.dumps(build_report(), indent=2, default=str))
         return
 
@@ -1099,7 +1095,7 @@ def main():
             from realesrgan.universal_loader import load_onnx_model
             try:
                 session, meta = load_onnx_model(source)
-            except ImportError as e:
+            except ImportError:
                 print('onnxruntime is not installed - ONNX models cannot be inspected or run. '
                       'Install it with: pip install onnxruntime (CPU) or onnxruntime-gpu (CUDA).')
                 raise SystemExit(1)
@@ -1133,11 +1129,13 @@ def main():
         # a RealESRGANer every enhance() goes through DiffusionUpsampler.
         from realesrgan.diffusion import DiffusionUpsampler
 
-        ignored = [name for name, given in (('--fp32', args.fp32), ('--precision', bool(args.precision)),
-                                            ('--tile', bool(args.tile)),
-                                            ('--face_enhance', args.face_enhance),
-                                            ('--model_path', args.model_path is not None),
-                                            ('--model_url', args.model_url is not None)) if given]
+        ignored = [
+            name for name, given in (('--fp32', args.fp32), ('--precision', bool(args.precision)),
+                                     ('--tile', bool(args.tile)), ('--face_enhance', args.face_enhance),
+                                     ('--model_path', args.model_path is not None), ('--model_url',
+                                                                                     args.model_url is not None))
+            if given
+        ]
         if ignored:
             logger.info(f'--diffusion ignores {", ".join(ignored)} for this run - the diffusion '
                         'pipeline owns its own model/step/dtype/device contract '
@@ -1215,8 +1213,7 @@ def main():
             and model_path.endswith(('.pth', '.pt', '.ckpt')):
         from realesrgan.universal_loader import detect_checkpoint_format
         if detect_checkpoint_format(model_path) != 'onnx':
-            exec_cache = os.path.join(os.path.dirname(os.path.abspath(model_path)),
-                                      'exec_cache')
+            exec_cache = os.path.join(os.path.dirname(os.path.abspath(model_path)), 'exec_cache')
             os.makedirs(exec_cache, exist_ok=True)
             import hashlib
             model_hash = hashlib.sha256(open(model_path, 'rb').read()).hexdigest()[:16]
@@ -1228,23 +1225,51 @@ def main():
                 logger.info(f'[exec AOT] exporting {os.path.basename(model_path)} to ONNX '
                             f'(B1: AOT 1.44x faster than eager warm) ...')
                 import torch as _exec_torch
+
                 from realesrgan.universal_loader import load_sr_model as _exec_load
                 _model, _meta = _exec_load(model_path, device='cpu')
                 _model.eval()
                 _sample = _exec_torch.rand(1, 3, 64, 64)
                 try:
                     _exec_torch.onnx.export(
-                        _model, _sample, onnx_cache_path,
-                        input_names=['input'], output_names=['output'],
-                        dynamic_axes={'input': {0: 'batch', 2: 'height', 3: 'width'},
-                                      'output': {0: 'batch', 2: 'height', 3: 'width'}},
-                        opset_version=17, dynamo=False)
+                        _model,
+                        _sample,
+                        onnx_cache_path,
+                        input_names=['input'],
+                        output_names=['output'],
+                        dynamic_axes={
+                            'input': {
+                                0: 'batch',
+                                2: 'height',
+                                3: 'width'
+                            },
+                            'output': {
+                                0: 'batch',
+                                2: 'height',
+                                3: 'width'
+                            }
+                        },
+                        opset_version=17,
+                        dynamo=False)
                 except TypeError:
                     _exec_torch.onnx.export(
-                        _model, _sample, onnx_cache_path,
-                        input_names=['input'], output_names=['output'],
-                        dynamic_axes={'input': {0: 'batch', 2: 'height', 3: 'width'},
-                                      'output': {0: 'batch', 2: 'height', 3: 'width'}},
+                        _model,
+                        _sample,
+                        onnx_cache_path,
+                        input_names=['input'],
+                        output_names=['output'],
+                        dynamic_axes={
+                            'input': {
+                                0: 'batch',
+                                2: 'height',
+                                3: 'width'
+                            },
+                            'output': {
+                                0: 'batch',
+                                2: 'height',
+                                3: 'width'
+                            }
+                        },
                         opset_version=17)
                 logger.info(f'[exec AOT] ONNX artifact cached: {onnx_cache_path} '
                             f'({os.path.getsize(onnx_cache_path) / 1e6:.1f} MB)')
@@ -1254,6 +1279,7 @@ def main():
     if args.spm_audit and args.model_path and not args.diffusion:
         # ROADMAP 3.3: inspect what the checkpoint actually stores
         import torch as _audit_torch
+
         from realesrgan.spm.validation import audit_checkpoint
         try:
             sd = _audit_torch.load(args.model_path, map_location='cpu', weights_only=True)
@@ -1344,9 +1370,15 @@ def main():
             imgname, extension = os.path.splitext(os.path.basename(path))
             print(f'Testing {idx} {imgname}')
             record = {
-                'input': path, 'status': None, 'reason': None, 'output': None,
-                'width': None, 'height': None, 'channels': None,
-                'seconds': None, 'exif_rotated': False,
+                'input': path,
+                'status': None,
+                'reason': None,
+                'output': None,
+                'width': None,
+                'height': None,
+                'channels': None,
+                'seconds': None,
+                'exif_rotated': False,
             }
 
             img = _read_image(path)
@@ -1387,8 +1419,8 @@ def main():
                 if diffusion_upsampler is not None:
                     infer_start = time.perf_counter()
                     with timer.stage('infer'):
-                        output, _ = diffusion_upsampler.enhance(img, outscale=args.outscale,
-                                                               prompt=args.diffusion_prompt)
+                        output, _ = diffusion_upsampler.enhance(
+                            img, outscale=args.outscale, prompt=args.diffusion_prompt)
                     record['seconds'] = time.perf_counter() - infer_start
                 elif args.face_enhance:
                     infer_start = time.perf_counter()
@@ -1439,8 +1471,10 @@ def main():
                         logger.info(f'{imgname}: comparison saved to {compare_path}')
                 n_ok += 1
                 record.update(
-                    status='completed', output=save_path,
-                    width=int(output.shape[1]), height=int(output.shape[0]),
+                    status='completed',
+                    output=save_path,
+                    width=int(output.shape[1]),
+                    height=int(output.shape[0]),
                     channels=1 if output.ndim == 2 else int(output.shape[2]))
                 records.append(record)
 
@@ -1502,10 +1536,8 @@ def main():
             'requested': precision_info['requested'],
             'effective':
             precision_info['spm']['effective'] if precision_info['spm'] else precision_info['engine_executed'],
-            'accumulation':
-            precision_info['spm']['accumulation'] if precision_info['spm'] else None,
-            'execution_path':
-            precision_info['spm']['execution_path'] if precision_info['spm'] else 'legacy',
+            'accumulation': precision_info['spm']['accumulation'] if precision_info['spm'] else None,
+            'execution_path': precision_info['spm']['execution_path'] if precision_info['spm'] else 'legacy',
             'warnings': precision_info['warnings'],
         }
         if write_json_atomic(args.run_manifest, manifest):

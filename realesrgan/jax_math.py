@@ -50,12 +50,11 @@ the clamped index), and kernel windows are normalized per output pixel so
 energy is preserved (constant in -> constant out for every filter).
 """
 
+import cv2
 import dataclasses
 import math
-from typing import Callable, Optional
-
-import cv2
 import numpy as np
+from typing import Callable
 
 
 @dataclasses.dataclass(frozen=True)
@@ -84,13 +83,8 @@ def _mitchell(x, b, c):
     """Mitchell-Netravali cubic family w(x; B, C), |x| in source pixels."""
     x = np.abs(np.asarray(x, dtype=np.float64))
     x2, x3 = x * x, x * x * x
-    inner = ((12.0 - 9.0 * b - 6.0 * c) * x3
-             + (-18.0 + 12.0 * b + 6.0 * c) * x2
-             + (6.0 - 2.0 * b)) / 6.0
-    outer = ((-b - 6.0 * c) * x3
-             + (6.0 * b + 30.0 * c) * x2
-             + (-12.0 * b - 48.0 * c) * x
-             + (8.0 * b + 24.0 * c)) / 6.0
+    inner = ((12.0 - 9.0 * b - 6.0 * c) * x3 + (-18.0 + 12.0 * b + 6.0 * c) * x2 + (6.0 - 2.0 * b)) / 6.0
+    outer = ((-b - 6.0 * c) * x3 + (6.0 * b + 30.0 * c) * x2 + (-12.0 * b - 48.0 * c) * x + (8.0 * b + 24.0 * c)) / 6.0
     return np.where(x < 1, inner, np.where(x < 2, outer, 0.0))
 
 
@@ -140,49 +134,69 @@ def _nearest_weights(positions, in_n):
 # --- the registry itself (section 8.1.4) ---------------------------------
 
 FILTERS = {
-    'box': FilterSpec('box', _box, 0.5, True,
-                      'area-like constant window; integer-factor downsampling is an exact box average',
-                      {}),
-    'triangle': FilterSpec('triangle', _triangle, 1.0, True,
-                           'linear (bilinear) reconstruction', {}),
-    'hermite': FilterSpec('hermite', lambda x: _mitchell(x, 0.0, 0.0), 2.0, True,
-                          'cubic with zero second-tap influence (1.5t^3 - 2.5t^2 + 1 core)',
-                          {'B': 0.0, 'C': 0.0}),
-    'catmullrom': FilterSpec('catmullrom', lambda x: _mitchell(x, 0.0, 0.5), 2.0, True,
-                             'interpolating cubic, sharper than bspline',
-                             {'B': 0.0, 'C': 0.5}),
-    'mitchell': FilterSpec('mitchell', lambda x: _mitchell(x, 1.0 / 3.0, 1.0 / 3.0), 2.0, False,
-                           'Mitchell-Netravali default (B=C=1/3) - a SMOOTHING cubic: '
-                           'kernel does not vanish at |x|=1 (w(1)=B/6), so identity-scale '
-                           'resize mildly blurs by definition',
-                           {'B': 1 / 3, 'C': 1 / 3}),
-    'bicubic': FilterSpec('bicubic', lambda x: _keys(x, -0.5), 2.0, True,
-                          'general cubic - verified against Pillow 13 BICUBIC (48.5 dB). '
-                          'Generic "bicubic" labels hide different coefficients per library '
-                          '(section 8.1.1): torch uses a=-0.75, older jax called B=C=1/3 '
-                          '"bicubic" - use the named filters when the coefficient matters',
-                          {'a': -0.5}),
-    'keys': FilterSpec('keys', lambda x: _keys(x, -0.5), 2.0, True,
-                       'Keys cubic with a=-0.5 - identical to catmullrom, registered under '
-                       'its own name for explicit coefficient citation',
-                       {'a': -0.5}),
-    'bspline': FilterSpec('bspline', lambda x: _mitchell(x, 1.0, 0.0), 2.0, False,
-                          'smoothing cubic B-spline (B=1, C=0) - NOT interpolating-sharp',
-                          {'B': 1.0, 'C': 0.0}),
-    'robidoux': FilterSpec('robidoux', lambda x: _mitchell(x, 0.3782, 0.3109), 2.0, False,
-                           'ImageMagick-style balanced cubic', {'B': 0.3782, 'C': 0.3109}),
-    'robidouxsharp': FilterSpec('robidouxsharp', lambda x: _mitchell(x, 0.2620, 0.3692), 2.0, False,
-                                'sharper Robidoux variant', {'B': 0.2620, 'C': 0.3692}),
-    'lanczos2': FilterSpec('lanczos2', lambda x: _lanczos(x, 2.0), 2.0, True,
-                           'windowed sinc, a=2', {'a': 2}),
-    'lanczos3': FilterSpec('lanczos3', lambda x: _lanczos(x, 3.0), 3.0, True,
-                           'windowed sinc, a=3 (the common "Lanczos")', {'a': 3}),
-    'lanczos5': FilterSpec('lanczos5', lambda x: _lanczos(x, 5.0), 5.0, True,
-                           'windowed sinc, a=5 - wider support, more ringing headroom',
-                           {'a': 5}),
-    'gaussian': FilterSpec('gaussian', _gaussian, 3.0, False,
-                           'gaussian prefilter (sigma=0.5) - blurs at identity, not interpolating',
-                           {'sigma': 0.5}),
+    'box':
+    FilterSpec('box', _box, 0.5, True, 'area-like constant window; integer-factor downsampling is an exact box average',
+               {}),
+    'triangle':
+    FilterSpec('triangle', _triangle, 1.0, True, 'linear (bilinear) reconstruction', {}),
+    'hermite':
+    FilterSpec('hermite', lambda x: _mitchell(x, 0.0, 0.0), 2.0, True,
+               'cubic with zero second-tap influence (1.5t^3 - 2.5t^2 + 1 core)', {
+                   'B': 0.0,
+                   'C': 0.0
+               }),
+    'catmullrom':
+    FilterSpec('catmullrom', lambda x: _mitchell(x, 0.0, 0.5), 2.0, True, 'interpolating cubic, sharper than bspline', {
+        'B': 0.0,
+        'C': 0.5
+    }),
+    'mitchell':
+    FilterSpec(
+        'mitchell', lambda x: _mitchell(x, 1.0 / 3.0, 1.0 / 3.0), 2.0, False,
+        'Mitchell-Netravali default (B=C=1/3) - a SMOOTHING cubic: '
+        'kernel does not vanish at |x|=1 (w(1)=B/6), so identity-scale '
+        'resize mildly blurs by definition', {
+            'B': 1 / 3,
+            'C': 1 / 3
+        }),
+    'bicubic':
+    FilterSpec(
+        'bicubic', lambda x: _keys(x, -0.5), 2.0, True, 'general cubic - verified against Pillow 13 BICUBIC (48.5 dB). '
+        'Generic "bicubic" labels hide different coefficients per library '
+        '(section 8.1.1): torch uses a=-0.75, older jax called B=C=1/3 '
+        '"bicubic" - use the named filters when the coefficient matters', {'a': -0.5}),
+    'keys':
+    FilterSpec(
+        'keys', lambda x: _keys(x, -0.5), 2.0, True,
+        'Keys cubic with a=-0.5 - identical to catmullrom, registered under '
+        'its own name for explicit coefficient citation', {'a': -0.5}),
+    'bspline':
+    FilterSpec('bspline', lambda x: _mitchell(x, 1.0, 0.0), 2.0, False,
+               'smoothing cubic B-spline (B=1, C=0) - NOT interpolating-sharp', {
+                   'B': 1.0,
+                   'C': 0.0
+               }),
+    'robidoux':
+    FilterSpec('robidoux', lambda x: _mitchell(x, 0.3782, 0.3109), 2.0, False, 'ImageMagick-style balanced cubic', {
+        'B': 0.3782,
+        'C': 0.3109
+    }),
+    'robidouxsharp':
+    FilterSpec('robidouxsharp', lambda x: _mitchell(x, 0.2620, 0.3692), 2.0, False, 'sharper Robidoux variant', {
+        'B': 0.2620,
+        'C': 0.3692
+    }),
+    'lanczos2':
+    FilterSpec('lanczos2', lambda x: _lanczos(x, 2.0), 2.0, True, 'windowed sinc, a=2', {'a': 2}),
+    'lanczos3':
+    FilterSpec('lanczos3', lambda x: _lanczos(x, 3.0), 3.0, True, 'windowed sinc, a=3 (the common "Lanczos")',
+               {'a': 3}),
+    'lanczos5':
+    FilterSpec('lanczos5', lambda x: _lanczos(x, 5.0), 5.0, True,
+               'windowed sinc, a=5 - wider support, more ringing headroom', {'a': 5}),
+    'gaussian':
+    FilterSpec('gaussian', _gaussian, 3.0, False,
+               'gaussian prefilter (sigma=0.5) - blurs at identity, not interpolating', {'sigma': 0.5}),
 }
 
 # Registry name -> jax.image.resize method (0.12; None = no verified equivalent).
@@ -285,7 +299,6 @@ def resize(img, shape_hw, method='lanczos3', antialias=True, backend='numpy'):
             raise ValueError(f'method {method!r} has no jax.image.resize equivalent - '
                              f'use backend="numpy" (JAX_METHOD_MAP documents the mapping)')
         try:
-            import jax
             import jax.image as jimage
         except ImportError as e:
             raise ValueError(f'backend="jax" requires the jax package (pip install jax '
@@ -293,8 +306,7 @@ def resize(img, shape_hw, method='lanczos3', antialias=True, backend='numpy'):
         arr = np.asarray(img, dtype=np.float32)
         if arr.ndim == 2:
             arr = arr[:, :, None]
-        out = np.asarray(jimage.resize(arr, (out_h, out_w, arr.shape[2]), method=jax_method,
-                                       antialias=antialias))
+        out = np.asarray(jimage.resize(arr, (out_h, out_w, arr.shape[2]), method=jax_method, antialias=antialias))
         out = out[:, :, 0] if img.ndim == 2 else out
         return _cast_back(out, img.dtype)
 
@@ -385,8 +397,7 @@ def gradient_operators(img, kind='sobel'):
 # a resampling support) and interpolating is meaningless here -> False.
 
 _MORPH_OPS = ('erode', 'dilate', 'open', 'close')
-_MORPH_CV = {'erode': cv2.MORPH_ERODE, 'dilate': cv2.MORPH_DILATE,
-             'open': cv2.MORPH_OPEN, 'close': cv2.MORPH_CLOSE}
+_MORPH_CV = {'erode': cv2.MORPH_ERODE, 'dilate': cv2.MORPH_DILATE, 'open': cv2.MORPH_OPEN, 'close': cv2.MORPH_CLOSE}
 _MORPH_CV_NATIVE = (np.uint8, np.uint16, np.int16, np.float32, np.float64)
 
 
@@ -453,8 +464,7 @@ def morphology(img, operation, kernel_size=3, iterations=1):
     if work.dtype in _MORPH_CV_NATIVE:
         out = cv2.morphologyEx(work, _MORPH_CV[operation], kernel, iterations=it)
         return out.astype(orig.dtype, copy=False)
-    out = cv2.morphologyEx(work.astype(np.float32), _MORPH_CV[operation], kernel,
-                           iterations=it)
+    out = cv2.morphologyEx(work.astype(np.float32), _MORPH_CV[operation], kernel, iterations=it)
     return _cast_back(out, orig.dtype)
 
 
@@ -566,8 +576,7 @@ def unsharp(img, amount=1.0, radius=2):
     if radius <= 0.0:
         raise ValueError(f'radius (gaussian sigma in pixels) must be > 0, got {radius!r}')
     work = orig.astype(np.float32)
-    blurred = cv2.GaussianBlur(work, (0, 0), sigmaX=radius, sigmaY=radius,
-                               borderType=cv2.BORDER_REFLECT_101)
+    blurred = cv2.GaussianBlur(work, (0, 0), sigmaX=radius, sigmaY=radius, borderType=cv2.BORDER_REFLECT_101)
     return _cast_back(work + amount * (work - blurred), orig.dtype)
 
 
@@ -651,8 +660,7 @@ def edge_mask(img, method='sobel', threshold_pct=80, dilate_px=1):
     threshold = float(np.percentile(magnitude, pct))
     mask = (magnitude > threshold).astype(np.float32)
     if dil:
-        mask = cv2.dilate(mask, cv2.getStructuringElement(cv2.MORPH_RECT, (3, 3)),
-                          iterations=dil)
+        mask = cv2.dilate(mask, cv2.getStructuringElement(cv2.MORPH_RECT, (3, 3)), iterations=dil)
     return np.clip(mask, 0.0, 1.0).astype(np.float32)
 
 
@@ -723,8 +731,7 @@ def guided_fusion(img_detail, img_smooth, mask, feather=2):
         raise ValueError(f'mask values must be in [0, 1] (it is a blend weight), '
                          f'got range [{alpha.min()}, {alpha.max()}]')
     if feather > 0.0:
-        alpha = cv2.GaussianBlur(alpha, (0, 0), sigmaX=feather, sigmaY=feather,
-                                 borderType=cv2.BORDER_REFLECT_101)
+        alpha = cv2.GaussianBlur(alpha, (0, 0), sigmaX=feather, sigmaY=feather, borderType=cv2.BORDER_REFLECT_101)
         alpha = np.clip(alpha, 0.0, 1.0)
     if detail.ndim == 3:
         alpha = alpha[:, :, None]
@@ -800,71 +807,79 @@ def adaptive_sharpen(img, edge_threshold_pct=80, sharpen_amount=1.0, smooth_amou
     mask = edge_mask(orig, method='sobel', threshold_pct=pct)
     sharpened = unsharp(orig, amount=amount, radius=2)
     flat = orig if smooth_amount is None else cv2.GaussianBlur(
-        orig, (0, 0), sigmaX=smooth_amount, sigmaY=smooth_amount,
-        borderType=cv2.BORDER_REFLECT_101)
+        orig, (0, 0), sigmaX=smooth_amount, sigmaY=smooth_amount, borderType=cv2.BORDER_REFLECT_101)
     return guided_fusion(sharpened, flat, mask, feather=2)
 
 
 FILTER_OPS = {
-    'nlm': FilterSpec(
-        'nlm', None, 10.0, False,
-        'section 8.1.3 denoising bullet - Non-Local Means via '
+    'nlm':
+    FilterSpec(
+        'nlm', None, 10.0, False, 'section 8.1.3 denoising bullet - Non-Local Means via '
         'cv2.fastNlMeansDenoising[Colored] (search window 21 = support radius '
         '10), the validated library path per 8.1.5; BM3D is NOT implemented '
         '(no license-clean dependency) and is not silently substituted - 8.1.3 '
         'requires NLM and BM3D to be validated as distinct algorithms. '
-        'Evidence: 5% salt on a gradient, strength 30: 17.8 -> 25.6 dB vs clean',
-        {'strength': 'cv2 h, default 10; tune per noise level (test uses 30)',
-         'template_window': 7, 'search_window': 21,
-         'dtype': 'uint8 native; float [0,1]/[0,255] scaled; others rejected'}),
-    'erode': FilterSpec(
-        'erode', None, 1.0, False,
-        'section 8.1.3 morphology bullet - erosion: per-pixel local MIN under '
+        'Evidence: 5% salt on a gradient, strength 30: 17.8 -> 25.6 dB vs clean', {
+            'strength': 'cv2 h, default 10; tune per noise level (test uses 30)',
+            'template_window': 7,
+            'search_window': 21,
+            'dtype': 'uint8 native; float [0,1]/[0,255] scaled; others rejected'
+        }),
+    'erode':
+    FilterSpec(
+        'erode', None, 1.0, False, 'section 8.1.3 morphology bullet - erosion: per-pixel local MIN under '
         'an elliptical element; a mask/shape operation that shrinks white '
         'regions and never recovers high-frequency detail (16x16 square: '
-        '256 -> 196 white px at kernel_size=3)',
-        {'kernel_size': 'odd element size, default 3 (support = (kernel_size-1)/2)',
-         'iterations': 'default 1; effect monotone (256 -> 196 -> 144)',
-         'element': 'cv2 MORPH_ELLIPSE (3x3 = plus-shaped)'}),
-    'dilate': FilterSpec(
-        'dilate', None, 1.0, False,
-        'section 8.1.3 morphology bullet - dilation: per-pixel local MAX under '
+        '256 -> 196 white px at kernel_size=3)', {
+            'kernel_size': 'odd element size, default 3 (support = (kernel_size-1)/2)',
+            'iterations': 'default 1; effect monotone (256 -> 196 -> 144)',
+            'element': 'cv2 MORPH_ELLIPSE (3x3 = plus-shaped)'
+        }),
+    'dilate':
+    FilterSpec(
+        'dilate', None, 1.0, False, 'section 8.1.3 morphology bullet - dilation: per-pixel local MAX under '
         'an elliptical element; grows white regions, mask/shape semantics only '
-        '(16x16 square: 256 -> 320 -> 388 white px at iterations 1/2)',
-        {'kernel_size': 'odd element size, default 3 (support = (kernel_size-1)/2)',
-         'iterations': 'default 1; effect monotone',
-         'element': 'cv2 MORPH_ELLIPSE (3x3 = plus-shaped)'}),
-    'open': FilterSpec(
-        'open', None, 1.0, False,
-        'section 8.1.3 morphology bullet - opening (erode then dilate): removes '
+        '(16x16 square: 256 -> 320 -> 388 white px at iterations 1/2)', {
+            'kernel_size': 'odd element size, default 3 (support = (kernel_size-1)/2)',
+            'iterations': 'default 1; effect monotone',
+            'element': 'cv2 MORPH_ELLIPSE (3x3 = plus-shaped)'
+        }),
+    'open':
+    FilterSpec(
+        'open', None, 1.0, False, 'section 8.1.3 morphology bullet - opening (erode then dilate): removes '
         'structures smaller than the element (a 1-px speck vanishes) and '
         'restores what survives; mask-cleanup semantics, never detail recovery '
         '(16x16 square survives at 252/256 px - only the 4 corners yield to '
-        'the plus-shaped 3x3 element)',
-        {'kernel_size': 'odd element size, default 3',
-         'iterations': 'applied to both phases, default 1',
-         'element': 'cv2 MORPH_ELLIPSE'}),
-    'close': FilterSpec(
-        'close', None, 1.0, False,
-        'section 8.1.3 morphology bullet - closing (dilate then erode): fills '
+        'the plus-shaped 3x3 element)', {
+            'kernel_size': 'odd element size, default 3',
+            'iterations': 'applied to both phases, default 1',
+            'element': 'cv2 MORPH_ELLIPSE'
+        }),
+    'close':
+    FilterSpec(
+        'close', None, 1.0, False, 'section 8.1.3 morphology bullet - closing (dilate then erode): fills '
         'holes/gaps smaller than the element (a 1-px hole vanishes, the square '
-        'returns at its full 256 px); mask-cleanup semantics',
-        {'kernel_size': 'odd element size, default 3',
-         'iterations': 'applied to both phases, default 1',
-         'element': 'cv2 MORPH_ELLIPSE'}),
-    'unsharp': FilterSpec(
-        'unsharp', None, 8.0, False,
-        'section 8.1.3 sharpening/unsharp-mask bullet - out = img + amount * '
+        'returns at its full 256 px); mask-cleanup semantics', {
+            'kernel_size': 'odd element size, default 3',
+            'iterations': 'applied to both phases, default 1',
+            'element': 'cv2 MORPH_ELLIPSE'
+        }),
+    'unsharp':
+    FilterSpec(
+        'unsharp', None, 8.0, False, 'section 8.1.3 sharpening/unsharp-mask bullet - out = img + amount * '
         '(img - gaussian(img, sigma=radius)); amplifies high frequency ALREADY '
         'in the image, never reconstructs lost detail; amount clamped to '
         '[0, 10]. Evidence: known radius-2 blur, max Sobel magnitude 383 -> '
-        '437 / 492 / 607 at amounts 0.5 / 1.0 / 2.0',
-        {'amount': 'default 1.0, clamped [0, 10] (0 = exact passthrough)',
-         'radius': 'gaussian sigma in px, default 2 (cv2 auto odd window = '
-                   '17 taps in float compute -> support radius 8)'}),
-    'edge_fusion': FilterSpec(
-        'edge_fusion', None, 8.0, False,
-        'section 8.1.3 "Edge-aware fusion and mask-guided blending" bullet - '
+        '437 / 492 / 607 at amounts 0.5 / 1.0 / 2.0', {
+            'amount':
+            'default 1.0, clamped [0, 10] (0 = exact passthrough)',
+            'radius':
+            'gaussian sigma in px, default 2 (cv2 auto odd window = '
+            '17 taps in float compute -> support radius 8)'
+        }),
+    'edge_fusion':
+    FilterSpec(
+        'edge_fusion', None, 8.0, False, 'section 8.1.3 "Edge-aware fusion and mask-guided blending" bullet - '
         'edge_mask() thresholds the 8.1.2 gradient magnitude at a percentile '
         'into a 3x3-dilated binary mask (a HEURISTIC edge mask, NOT a '
         'segmentation), guided_fusion() blends a detail path and a flat path '
@@ -874,14 +889,15 @@ FILTER_OPS = {
         'Composes measurements and existing structure only - recovers no '
         'detail. Evidence: blurred-square-plus-noise fixture, max Sobel '
         'magnitude grows while deep-interior pixels stay bit-identical; '
-        'sharpen_amount=0 is an exact passthrough',
-        {'threshold_pct': 'edge_mask percentile of the magnitude map, default 80',
-         'dilate_px': '3x3 dilation iterations of the binary mask, default 1 '
-                      '(2-4 px wide edge bands)',
-         'feather': 'guided_fusion gaussian sigma of the alpha blur, default 2 '
-                    '(cv2 auto odd window = 17 taps -> support radius 8)',
-         'sharpen_amount': 'adaptive_sharpen unsharp amount, default 1.0, '
-                           'clamped [0, 10] (0 = exact passthrough)',
-         'smooth_amount': 'None = flat path is the input itself; a sigma > 0 '
-                          'pre-smooths it with a gaussian'}),
+        'sharpen_amount=0 is an exact passthrough', {
+            'threshold_pct': 'edge_mask percentile of the magnitude map, default 80',
+            'dilate_px': '3x3 dilation iterations of the binary mask, default 1 '
+            '(2-4 px wide edge bands)',
+            'feather': 'guided_fusion gaussian sigma of the alpha blur, default 2 '
+            '(cv2 auto odd window = 17 taps -> support radius 8)',
+            'sharpen_amount': 'adaptive_sharpen unsharp amount, default 1.0, '
+            'clamped [0, 10] (0 = exact passthrough)',
+            'smooth_amount': 'None = flat path is the input itself; a sigma > 0 '
+            'pre-smooths it with a gaussian'
+        }),
 }

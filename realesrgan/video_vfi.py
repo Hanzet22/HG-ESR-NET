@@ -74,11 +74,10 @@ and temporal smoothness alone proves nothing about reconstructed detail
 """
 
 import abc
-import logging
-import os
-
 import cv2
+import logging
 import numpy as np
+import os
 
 logger = logging.getLogger('realesrgan.video_vfi')
 
@@ -177,8 +176,7 @@ class LinearBlendVFI(InterpolationEngine):
         _check_pair(frame_a, frame_b)
         t = float(t)
         if not (0.0 <= t <= 1.0):  # also rejects NaN (every comparison False)
-            raise ValueError(
-                f't must be in [0, 1] (0.0 = frame_a, 1.0 = frame_b), got {t!r}.')
+            raise ValueError(f't must be in [0, 1] (0.0 = frame_a, 1.0 = frame_b), got {t!r}.')
         if t <= 0.0:
             return frame_a.copy()
         if t >= 1.0:
@@ -231,10 +229,9 @@ class RifeOnnxVFI(InterpolationEngine):
         # not touch the network)
         if not self._model_path.startswith(('http://', 'https://')) \
                 and not os.path.isfile(self._model_path):
-            raise FileNotFoundError(
-                f'RIFE ONNX model not found: {self._model_path}. Point --vfi_model at '
-                f'a RIFE ONNX export (img0/img1/timestep signature), or pass a URL to '
-                f'download+cache it like --model_url.')
+            raise FileNotFoundError(f'RIFE ONNX model not found: {self._model_path}. Point --vfi_model at '
+                                    f'a RIFE ONNX export (img0/img1/timestep signature), or pass a URL to '
+                                    f'download+cache it like --model_url.')
         self._providers = providers
         self._session = None
         self.session = None
@@ -265,10 +262,9 @@ class RifeOnnxVFI(InterpolationEngine):
                 scalar_inputs.append(inp)
         if len(image_inputs) < 2 or not scalar_inputs:
             got = [(i.name, list(i.shape)) for i in self.session.get_inputs()]
-            raise ValueError(
-                f'{path} does not look like a RIFE VFI export: expected at least two '
-                f'image inputs [1, 3, H, W] plus a scalar timestep input, got {got}. '
-                f'Point --vfi_model at a RIFE ONNX export (img0/img1/timestep[, scale]).')
+            raise ValueError(f'{path} does not look like a RIFE VFI export: expected at least two '
+                             f'image inputs [1, 3, H, W] plus a scalar timestep input, got {got}. '
+                             f'Point --vfi_model at a RIFE ONNX export (img0/img1/timestep[, scale]).')
         self.img0_name = image_inputs[0].name
         self.img1_name = image_inputs[1].name
         self.t_name = scalar_inputs[0].name
@@ -287,8 +283,7 @@ class RifeOnnxVFI(InterpolationEngine):
         _check_pair(frame_a, frame_b)
         t = float(t)
         if not (0.0 <= t <= 1.0):
-            raise ValueError(
-                f't must be in [0, 1] (0.0 = frame_a, 1.0 = frame_b), got {t!r}.')
+            raise ValueError(f't must be in [0, 1] (0.0 = frame_a, 1.0 = frame_b), got {t!r}.')
         if t <= 0.0:
             return frame_a.copy()
         if t >= 1.0:
@@ -296,10 +291,9 @@ class RifeOnnxVFI(InterpolationEngine):
         self._ensure_session()
 
         if frame_a.ndim != 3 or frame_a.shape[2] != 3:
-            raise ValueError(
-                f'RifeOnnxVFI feeds an RGB model - expected HxWx3 BGR frames, '
-                f'got shape {frame_a.shape}. Grayscale engines stay with the '
-                f'linear-blend baseline.')
+            raise ValueError(f'RifeOnnxVFI feeds an RGB model - expected HxWx3 BGR frames, '
+                             f'got shape {frame_a.shape}. Grayscale engines stay with the '
+                             f'linear-blend baseline.')
         h, w = frame_a.shape[:2]
         pad_h = (-h) % self._PAD_MULTIPLE
         pad_w = (-w) % self._PAD_MULTIPLE
@@ -365,7 +359,7 @@ class FilmOnnxVFI(InterpolationEngine):
     """
 
     _PAD_MULTIPLE = 32  # FILM's 5-level flow pyramid is built on /32 tiles
-    _MIN_DIM = 64       # probe-derived floor: smaller frames crash the warp gather
+    _MIN_DIM = 64  # probe-derived floor: smaller frames crash the warp gather
 
     def __init__(self, model_path, providers=None):
         self._model_path = str(model_path)
@@ -373,10 +367,9 @@ class FilmOnnxVFI(InterpolationEngine):
         # not touch the network)
         if not self._model_path.startswith(('http://', 'https://')) \
                 and not os.path.isfile(self._model_path):
-            raise FileNotFoundError(
-                f'FILM ONNX model not found: {self._model_path}. Point --vfi_model at '
-                f'a FILM ONNX export (x0/x1/time NHWC signature), or pass a URL to '
-                f'download+cache it like --model_url.')
+            raise FileNotFoundError(f'FILM ONNX model not found: {self._model_path}. Point --vfi_model at '
+                                    f'a FILM ONNX export (x0/x1/time NHWC signature), or pass a URL to '
+                                    f'download+cache it like --model_url.')
         self._providers = providers
         self._session = None
         self.session = None
@@ -415,22 +408,19 @@ class FilmOnnxVFI(InterpolationEngine):
         if len(image_inputs) < 2 or not time_inputs:
             got = [(i.name, list(i.shape)) for i in self.session.get_inputs()]
             if nchw_inputs:
-                raise ValueError(
-                    f'{path} looks like a channels-first (NCHW, PyTorch-style) export - '
-                    f'FilmOnnxVFI consumes the TF-style NHWC FILM export '
-                    f'(x0/x1 [batch, H, W, 3] + time [batch, 1], output "image"), got {got}. '
-                    f'Point --vfi_model at a FILM ONNX export (NHWC x0/x1 + time).')
+                raise ValueError(f'{path} looks like a channels-first (NCHW, PyTorch-style) export - '
+                                 f'FilmOnnxVFI consumes the TF-style NHWC FILM export '
+                                 f'(x0/x1 [batch, H, W, 3] + time [batch, 1], output "image"), got {got}. '
+                                 f'Point --vfi_model at a FILM ONNX export (NHWC x0/x1 + time).')
             if len(image_inputs) < 2:
-                raise ValueError(
-                    f'{path} does not look like a FILM VFI export: expected two channel-'
-                    f'last image inputs x0/x1 [batch, H, W, 3] plus a time input '
-                    f'[batch, 1], got {got}. Point --vfi_model at a FILM ONNX export '
-                    f'(NHWC x0/x1 + time).')
-            raise ValueError(
-                f'{path} has image inputs but no time input: a FILM export takes '
-                f'x0/x1 [batch, H, W, 3] plus time [batch, 1] (0.0 = x0, 1.0 = x1), '
-                f'got {got}. Point --vfi_model at a FILM ONNX export '
-                f'(NHWC x0/x1 + time).')
+                raise ValueError(f'{path} does not look like a FILM VFI export: expected two channel-'
+                                 f'last image inputs x0/x1 [batch, H, W, 3] plus a time input '
+                                 f'[batch, 1], got {got}. Point --vfi_model at a FILM ONNX export '
+                                 f'(NHWC x0/x1 + time).')
+            raise ValueError(f'{path} has image inputs but no time input: a FILM export takes '
+                             f'x0/x1 [batch, H, W, 3] plus time [batch, 1] (0.0 = x0, 1.0 = x1), '
+                             f'got {got}. Point --vfi_model at a FILM ONNX export '
+                             f'(NHWC x0/x1 + time).')
         # bind x0/x1 by name when the export names them, so a reordered
         # graph cannot silently swap the two source frames
         if len(image_inputs) == 2 and {i.name for i in image_inputs} == {'x0', 'x1'}:
@@ -444,14 +434,12 @@ class FilmOnnxVFI(InterpolationEngine):
         outs = self.session.get_outputs()
         named = [o for o in outs if o.name == 'image']
         if not named:
-            named = [o for o in outs
-                     if len(list(o.shape)) == 4 and list(o.shape)[3] == 3]
+            named = [o for o in outs if len(list(o.shape)) == 4 and list(o.shape)[3] == 3]
         if not named:
             got = [o.name for o in outs]
-            raise ValueError(
-                f'{path} publishes no image output: FilmOnnxVFI expects the fused '
-                f'"image" output [batch, H, W, 3], got outputs {got}. Point '
-                f'--vfi_model at a FILM ONNX export (NHWC x0/x1 + time).')
+            raise ValueError(f'{path} publishes no image output: FilmOnnxVFI expects the fused '
+                             f'"image" output [batch, H, W, 3], got outputs {got}. Point '
+                             f'--vfi_model at a FILM ONNX export (NHWC x0/x1 + time).')
         self._output_name = named[0].name
         self._session = self.session
 
@@ -466,8 +454,7 @@ class FilmOnnxVFI(InterpolationEngine):
         _check_pair(frame_a, frame_b)
         t = float(t)
         if not (0.0 <= t <= 1.0):
-            raise ValueError(
-                f't must be in [0, 1] (0.0 = frame_a, 1.0 = frame_b), got {t!r}.')
+            raise ValueError(f't must be in [0, 1] (0.0 = frame_a, 1.0 = frame_b), got {t!r}.')
         if t <= 0.0:
             return frame_a.copy()
         if t >= 1.0:
@@ -475,10 +462,9 @@ class FilmOnnxVFI(InterpolationEngine):
         self._ensure_session()
 
         if frame_a.ndim != 3 or frame_a.shape[2] != 3:
-            raise ValueError(
-                f'FilmOnnxVFI feeds an RGB model - expected HxWx3 BGR frames, '
-                f'got shape {frame_a.shape}. Grayscale engines stay with the '
-                f'linear-blend baseline.')
+            raise ValueError(f'FilmOnnxVFI feeds an RGB model - expected HxWx3 BGR frames, '
+                             f'got shape {frame_a.shape}. Grayscale engines stay with the '
+                             f'linear-blend baseline.')
         h, w = frame_a.shape[:2]
         th = max(self._MIN_DIM, -(-h // self._PAD_MULTIPLE) * self._PAD_MULTIPLE)
         tw = max(self._MIN_DIM, -(-w // self._PAD_MULTIPLE) * self._PAD_MULTIPLE)
@@ -493,8 +479,7 @@ class FilmOnnxVFI(InterpolationEngine):
         feed = {
             self.x0_name: a[None],  # NHWC: frames are already HWC
             self.x1_name: b[None],
-            self.t_name: np.array([[t]], dtype=np.float32) if self._t_rank == 2
-            else np.array([t], dtype=np.float32),
+            self.t_name: np.array([[t]], dtype=np.float32) if self._t_rank == 2 else np.array([t], dtype=np.float32),
         }
         out = self.session.run([self._output_name], feed)[0]
         out = np.clip(out[0], 0.0, 1.0)[:, :, [2, 1, 0]]  # RGB -> BGR
@@ -572,18 +557,15 @@ class SceneCutDetector:
             elif channels == 4:
                 img = cv2.cvtColor(img, cv2.COLOR_BGRA2GRAY)
             else:
-                raise ValueError(
-                    f'expected a 3- or 4-channel BGR(A) frame or a 2D grayscale '
-                    f'frame, got {channels} channels with shape {img.shape}.')
+                raise ValueError(f'expected a 3- or 4-channel BGR(A) frame or a 2D grayscale '
+                                 f'frame, got {channels} channels with shape {img.shape}.')
         elif img.ndim != 2:
-            raise ValueError(
-                f'expected an HxWx3/HxWx4 or HxW frame, got ndim={img.ndim} '
-                f'with shape {img.shape}.')
+            raise ValueError(f'expected an HxWx3/HxWx4 or HxW frame, got ndim={img.ndim} '
+                             f'with shape {img.shape}.')
         return cv2.resize(img, self.DOWNSCALE, interpolation=cv2.INTER_AREA)
 
 
-def interpolate_stream(engine, frames_iter, factor=2, scene_cut_threshold=28.0,
-                       logger=None):
+def interpolate_stream(engine, frames_iter, factor=2, scene_cut_threshold=28.0, logger=None):
     """Lazily synthesize in-between frames for a timestamped frame stream.
 
     The stream API the engine integration (B-wave --vfi option) consumes.
@@ -679,8 +661,8 @@ def interpolate_stream(engine, frames_iter, factor=2, scene_cut_threshold=28.0,
                 log.debug(
                     'scene cut detected (score %.2f >= threshold %.2f) between '
                     'sources at pts %s -> %s: replicating the source frame '
-                    'instead of blending unrelated scenes (engine %s)',
-                    score, detector.threshold, prev_pts, pts_b, engine_name)
+                    'instead of blending unrelated scenes (engine %s)', score, detector.threshold, prev_pts, pts_b,
+                    engine_name)
                 for k in range(1, factor):
                     yield prev_frame.copy(), _mid_pts(prev_pts, pts_b, k, factor)
             else:
@@ -688,13 +670,12 @@ def interpolate_stream(engine, frames_iter, factor=2, scene_cut_threshold=28.0,
                     t = k / factor
                     out = engine.interpolate(prev_frame, frame_b, t)
                     if out.shape != prev_frame.shape or out.dtype != prev_frame.dtype:
-                        raise ValueError(
-                            f'{engine_name}.interpolate() returned shape '
-                            f'{out.shape} dtype {out.dtype} for inputs of shape '
-                            f'{prev_frame.shape} dtype {prev_frame.dtype} - the '
-                            f'contract requires the same shape and dtype as the '
-                            f'inputs (section 15.12 rule 5: interpolation is '
-                            f'temporal-only, never spatial).')
+                        raise ValueError(f'{engine_name}.interpolate() returned shape '
+                                         f'{out.shape} dtype {out.dtype} for inputs of shape '
+                                         f'{prev_frame.shape} dtype {prev_frame.dtype} - the '
+                                         f'contract requires the same shape and dtype as the '
+                                         f'inputs (section 15.12 rule 5: interpolation is '
+                                         f'temporal-only, never spatial).')
                     yield out, _mid_pts(prev_pts, pts_b, k, factor)
 
         prev_frame, prev_pts = frame_b, pts_b
@@ -715,15 +696,12 @@ def _check_pair(frame_a, frame_b):
     """Shared contract validation for frame pairs."""
     for label, frame in (('frame_a', frame_a), ('frame_b', frame_b)):
         if not isinstance(frame, np.ndarray):
-            raise ValueError(
-                f'{label} must be a numpy ndarray (HxWx3 BGR or HxW grayscale), '
-                f'got {type(frame).__name__}.')
+            raise ValueError(f'{label} must be a numpy ndarray (HxWx3 BGR or HxW grayscale), '
+                             f'got {type(frame).__name__}.')
     if frame_a.shape != frame_b.shape:
-        raise ValueError(
-            f'frame_a and frame_b must share one shape - interpolation is '
-            f'temporal-only (section 15.12 rule 5), got {frame_a.shape} vs '
-            f'{frame_b.shape}.')
+        raise ValueError(f'frame_a and frame_b must share one shape - interpolation is '
+                         f'temporal-only (section 15.12 rule 5), got {frame_a.shape} vs '
+                         f'{frame_b.shape}.')
     if frame_a.dtype != frame_b.dtype:
-        raise ValueError(
-            f'frame_a and frame_b must share one dtype, got '
-            f'{frame_a.dtype} vs {frame_b.dtype}.')
+        raise ValueError(f'frame_a and frame_b must share one dtype, got '
+                         f'{frame_a.dtype} vs {frame_b.dtype}.')

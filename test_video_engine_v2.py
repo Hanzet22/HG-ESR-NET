@@ -56,29 +56,19 @@ Usage
     python test_video_engine_v2.py
 """
 
+import cv2
 import logging
+import numpy as np
 import os
 import subprocess
 import sys
 import tempfile
-import threading
 import time
 
-import cv2
-import numpy as np
-
 from realesrgan.utils import RealESRGANer
-from realesrgan.video_engine import (
-    DEFAULT_MAX_INFLIGHT_FRAMES,
-    process_video,
-    process_video_pipelined,
-)
+from realesrgan.video_engine import DEFAULT_MAX_INFLIGHT_FRAMES, process_video, process_video_pipelined
 from realesrgan.video_umrs import CancellationToken
-from test_video_engine import (
-    _FailAfterUpsampler,
-    _decode_means,
-    _export_tiny_onnx,
-)
+from test_video_engine import _decode_means, _export_tiny_onnx, _FailAfterUpsampler
 
 FRAMES = 24
 WIDTH, HEIGHT = 96, 64
@@ -190,8 +180,7 @@ def check_parity(upsampler, src, tmp):
          f"written {rpipe['frames_written']}, container {n_pipe}")
 
     # Per-frame pixel equality; deterministic nearest-upscale must diff 0.
-    diffs = [float(np.abs(a.astype(np.int16) - b.astype(np.int16)).mean())
-             for a, b in zip(frames_seq, frames_pipe)]
+    diffs = [float(np.abs(a.astype(np.int16) - b.astype(np.int16)).mean()) for a, b in zip(frames_seq, frames_pipe)]
     worst = max(diffs)
     if worst == 0:
         print(f'  OK   {n_pipe} frames, pixel-identical to the sequential reference '
@@ -233,12 +222,10 @@ def check_telemetry(rpipe, captured):
     # The adaptive warm-up evaluation must have been logged exactly once.
     adaptive = [m for m in captured if 'adaptive scheduler' in m]
     assert adaptive, 'no adaptive scheduler warm-up line was logged'
-    print('  OK   scheduler: ' + ', '.join(
-        f"{s} {report[s]['samples']} samples @ {report[s]['throughput']:.1f} fps"
-        for s in ('decode', 'infer', 'encode')))
-    print('  OK   memory peaks: ' + ', '.join(
-        f'{p}={memory["peak"][p]} B' for p in ('decode', 'inflight', 'encode')) +
-        f' (inflight channel worst case {bound} B)')
+    print('  OK   scheduler: ' + ', '.join(f"{s} {report[s]['samples']} samples @ {report[s]['throughput']:.1f} fps"
+                                           for s in ('decode', 'infer', 'encode')))
+    print('  OK   memory peaks: ' + ', '.join(f'{p}={memory["peak"][p]} B' for p in ('decode', 'inflight', 'encode')) +
+          f' (inflight channel worst case {bound} B)')
     print(f'  OK   adaptive sizing logged: "{adaptive[0][:100]}..."')
 
 
@@ -277,8 +264,7 @@ def check_cancel(upsampler, src, tmp):
 
     counter = _CancelAtCall10(upsampler)
     dst = os.path.join(tmp, 'v2_cancel.mp4')
-    result = process_video_pipelined(counter, src, dst, outscale=2, token=token,
-                                     progress_every=0)
+    result = process_video_pipelined(counter, src, dst, outscale=2, token=token, progress_every=0)
     assert cancel_at, 'cancellation never fired'
     join_seconds = time.monotonic() - cancel_at[0]
     assert result['status'] == 'partial', f'status: {result}'
@@ -302,8 +288,8 @@ def check_cancel(upsampler, src, tmp):
 def check_interrupt(upsampler, src, tmp):
     print('=== 6a. INTERRUPT: KeyboardInterrupt injected at enhance-call 8 ===')
     dst = os.path.join(tmp, 'v2_interrupt.mp4')
-    result = process_video_pipelined(_FailAfterUpsampler(upsampler, 8, KeyboardInterrupt()),
-                                     src, dst, outscale=2, progress_every=0)
+    result = process_video_pipelined(
+        _FailAfterUpsampler(upsampler, 8, KeyboardInterrupt()), src, dst, outscale=2, progress_every=0)
     # Deterministic: a KeyboardInterrupt in ANY stage thread funnels into the
     # same partial path as the sequential reference's interrupt contract.
     assert result['status'] == 'partial', f'status: {result}'
@@ -326,8 +312,7 @@ class _OOMAlwaysUpsampler:
 def check_oom_exhausted(src, tmp):
     print('=== 6b. OOM: OOMGuard exhausts (every enhance call OOMs) -> failed ===')
     dst = os.path.join(tmp, 'v2_oom_exhausted.mp4')
-    result = process_video_pipelined(_OOMAlwaysUpsampler(), src, dst, outscale=2,
-                                     progress_every=0)
+    result = process_video_pipelined(_OOMAlwaysUpsampler(), src, dst, outscale=2, progress_every=0)
     assert result['status'] == 'failed', f'status: {result}'
     assert 'OOM' in result['error'], f"error not classified as OOM: {result['error']}"
     assert result['oom']['attempts_used'] >= 1, f"oom record: {result['oom']}"
@@ -376,12 +361,10 @@ def check_oom_recovery(upsampler, src, tmp):
 def check_sequential_regression():
     print('=== 7. Sequential regression: python3 test_video_engine.py ===')
     root = os.path.dirname(os.path.abspath(__file__))
-    proc = subprocess.run([sys.executable, os.path.join(root, 'test_video_engine.py')],
-                          capture_output=True, text=True)
-    assert proc.returncode == 0, (
-        f'sequential regression FAILED (rc={proc.returncode})\n'
-        f'--- stdout tail ---\n{proc.stdout[-2000:]}\n'
-        f'--- stderr tail ---\n{proc.stderr[-2000:]}')
+    proc = subprocess.run([sys.executable, os.path.join(root, 'test_video_engine.py')], capture_output=True, text=True)
+    assert proc.returncode == 0, (f'sequential regression FAILED (rc={proc.returncode})\n'
+                                  f'--- stdout tail ---\n{proc.stdout[-2000:]}\n'
+                                  f'--- stderr tail ---\n{proc.stderr[-2000:]}')
     lines = [line for line in proc.stdout.strip().splitlines() if line.strip()]
     print(f'  OK   {lines[-1] if lines else "rc=0"}')
 

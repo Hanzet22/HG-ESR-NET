@@ -102,14 +102,12 @@ validation and is fine for the clip-scale files the engine QA path feeds
 it; do not point it at a feature film.
 """
 
+import cv2
 import dataclasses
 import os
 import statistics
 from collections import Counter
 from typing import Optional
-
-import cv2
-import numpy as np
 
 try:  # PyAV is optional; every dependent check degrades to a skip without it
     import av as _av
@@ -156,9 +154,24 @@ IRREGULAR_FRACTION = 0.2
 #: packed/planar variants). Framewise SR on such inputs upsamples luma
 #: detail while chroma stays bounded by the subsampled grid.
 CHROMA_SUBSAMPLED_PIX_FMTS = frozenset((
-    'yuv420p', 'yuvj420p', 'yuv411p', 'yuv410p', 'yuv422p', 'yuvj422p',
-    'nv12', 'nv21', 'nv16', 'nv24', 'p010le', 'p010be', 'p016le', 'p016be',
-    'yuyv422', 'uyvy422', 'yvyu422', 'gray',
+    'yuv420p',
+    'yuvj420p',
+    'yuv411p',
+    'yuv410p',
+    'yuv422p',
+    'yuvj422p',
+    'nv12',
+    'nv21',
+    'nv16',
+    'nv24',
+    'p010le',
+    'p010be',
+    'p016le',
+    'p016be',
+    'yuyv422',
+    'uyvy422',
+    'yvyu422',
+    'gray',
 ))
 
 
@@ -268,8 +281,8 @@ def _probe_av(path):
             return {
                 'pts': pts,
                 'pix_fmts': dict(pix_fmts),
-                'container_duration': (float(container.duration) / float(_av.time_base)
-                                       if container.duration else None),
+                'container_duration':
+                (float(container.duration) / float(_av.time_base) if container.duration else None),
                 'video_stream_duration': _stream_duration_s(vstream),
                 'audio_duration': audio_duration,
                 'has_audio': bool(audio_streams),
@@ -296,26 +309,34 @@ def check_opens(path) -> CheckResult:
         return CheckResult(
             'opens', False, SEVERITY_ERROR,
             f'cv2.VideoCapture could not open {path} - the file is missing, unreadable, '
-            f'or has no decodable video stream.',
-            {'path': str(path), 'container': os.path.splitext(path)[1]})
+            f'or has no decodable video stream.', {
+                'path': str(path),
+                'container': os.path.splitext(path)[1]
+            })
     width = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
     height = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
     fps = float(cap.get(cv2.CAP_PROP_FPS))
     meta_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
     cap.release()
     if width <= 0 or height <= 0:
-        return CheckResult(
-            'opens', False, SEVERITY_ERROR,
-            f'{path} opens but exposes no decodable video stream '
-            f'(width={width}, height={height}).',
-            {'path': str(path), 'container': os.path.splitext(path)[1],
-             'width': width, 'height': height, 'fps': fps})
+        return CheckResult('opens', False, SEVERITY_ERROR, f'{path} opens but exposes no decodable video stream '
+                           f'(width={width}, height={height}).', {
+                               'path': str(path),
+                               'container': os.path.splitext(path)[1],
+                               'width': width,
+                               'height': height,
+                               'fps': fps
+                           })
     return CheckResult(
-        'opens', True, SEVERITY_INFO,
-        f'{path} opens with a decodable video stream: {width}x{height} @ {fps:g} fps, '
-        f'~{meta_frames} frames per container metadata (inventory only).',
-        {'path': str(path), 'container': os.path.splitext(path)[1], 'width': width,
-         'height': height, 'fps': fps, 'frame_count_metadata': meta_frames})
+        'opens', True, SEVERITY_INFO, f'{path} opens with a decodable video stream: {width}x{height} @ {fps:g} fps, '
+        f'~{meta_frames} frames per container metadata (inventory only).', {
+            'path': str(path),
+            'container': os.path.splitext(path)[1],
+            'width': width,
+            'height': height,
+            'fps': fps,
+            'frame_count_metadata': meta_frames
+        })
 
 
 def check_frame_count(path, expected=None) -> CheckResult:
@@ -329,10 +350,8 @@ def check_frame_count(path, expected=None) -> CheckResult:
     frames, meta = _decode_cv(path)
     if frames is None:
         return CheckResult(
-            'frame_count', None, SEVERITY_INFO,
-            f'skipped: {path} does not open in cv2.VideoCapture - see the '
-            f'check_opens result for the error detail.',
-            {'path': str(path)})
+            'frame_count', None, SEVERITY_INFO, f'skipped: {path} does not open in cv2.VideoCapture - see the '
+            f'check_opens result for the error detail.', {'path': str(path)})
     decoded = len(frames)
     meta_frames = meta.get('frame_count', 0)
     metrics = {'decoded': decoded, 'container_metadata': meta_frames, 'expected': expected}
@@ -340,25 +359,20 @@ def check_frame_count(path, expected=None) -> CheckResult:
         return CheckResult(
             'frame_count', False, SEVERITY_ERROR,
             f'decoded frame count {decoded} != expected {expected}: frames are missing or '
-            f'duplicated relative to what the pipeline was asked to produce.',
-            metrics)
+            f'duplicated relative to what the pipeline was asked to produce.', metrics)
     if meta_frames <= 0:
         return CheckResult(
             'frame_count', True, SEVERITY_INFO,
             f'container metadata reports {meta_frames} frames (unavailable or unreliable); '
-            f'decoded ground truth: {decoded} frames.',
-            metrics)
+            f'decoded ground truth: {decoded} frames.', metrics)
     if meta_frames != decoded:
         return CheckResult(
             'frame_count', True, SEVERITY_INFO,
             f'container metadata reports {meta_frames} frames but {decoded} decode - '
             f'container/frame-count metadata is inventory only (section 15.8); '
-            f'the decoded count is ground truth.',
-            metrics)
-    return CheckResult(
-        'frame_count', True, SEVERITY_INFO,
-        f'decoded {decoded} frames; container metadata agrees ({meta_frames}).',
-        metrics)
+            f'the decoded count is ground truth.', metrics)
+    return CheckResult('frame_count', True, SEVERITY_INFO,
+                       f'decoded {decoded} frames; container metadata agrees ({meta_frames}).', metrics)
 
 
 def check_monotonic_timestamps(path, use_av=True) -> CheckResult:
@@ -383,23 +397,28 @@ def check_monotonic_timestamps(path, use_av=True) -> CheckResult:
     if not use_av or _av is None:
         frames, meta = _decode_cv(path)
         if frames is None:
-            return CheckResult(
-                'monotonic_timestamps', None, SEVERITY_INFO,
-                f'skipped: {path} does not open in cv2.VideoCapture.',
-                {'path': str(path), 'mode': 'cv2-frame-indices'})
+            return CheckResult('monotonic_timestamps', None, SEVERITY_INFO,
+                               f'skipped: {path} does not open in cv2.VideoCapture.', {
+                                   'path': str(path),
+                                   'mode': 'cv2-frame-indices'
+                               })
         return CheckResult(
             'monotonic_timestamps', True, SEVERITY_INFO,
             f'av-missing: only cv2 frame indices validated (monotonic by construction, '
             f'{len(frames)} frames); PTS-level gap/duplicate/VFR detection was NOT '
-            f'performed. Install PyAV (pip install av) for full coverage.',
-            {'path': str(path), 'mode': 'cv2-frame-indices', 'frames': len(frames)})
+            f'performed. Install PyAV (pip install av) for full coverage.', {
+                'path': str(path),
+                'mode': 'cv2-frame-indices',
+                'frames': len(frames)
+            })
 
     probe = _probe_av(path)
     if probe is None:
-        return CheckResult(
-            'monotonic_timestamps', None, SEVERITY_INFO,
-            f'skipped: timestamps of {path} could not be decoded via PyAV.',
-            {'path': str(path), 'mode': 'av-pts'})
+        return CheckResult('monotonic_timestamps', None, SEVERITY_INFO,
+                           f'skipped: timestamps of {path} could not be decoded via PyAV.', {
+                               'path': str(path),
+                               'mode': 'av-pts'
+                           })
     pts = probe['pts']
     metrics = {'path': str(path), 'mode': 'av-pts', 'frames': len(pts)}
     if len(pts) < 3:
@@ -407,14 +426,12 @@ def check_monotonic_timestamps(path, use_av=True) -> CheckResult:
         return CheckResult(
             'monotonic_timestamps', True, SEVERITY_INFO,
             f'{len(pts)} decodable frame(s) - too few to profile timestamps; '
-            f'nothing anomalous found.',
-            metrics)
+            f'nothing anomalous found.', metrics)
 
     deltas = [b - a for a, b in zip(pts, pts[1:])]
     median = statistics.median(deltas)
     deviations = [abs(d - median) for d in deltas]
-    irregular_fraction = (sum(1 for dev in deviations
-                              if dev > IRREGULAR_DEVIATION * median) / len(deltas))
+    irregular_fraction = (sum(1 for dev in deviations if dev > IRREGULAR_DEVIATION * median) / len(deltas))
     irregular = irregular_fraction > IRREGULAR_FRACTION
 
     backward = [i + 1 for i, d in enumerate(deltas) if d < 0]
@@ -442,36 +459,29 @@ def check_monotonic_timestamps(path, use_av=True) -> CheckResult:
 
     problems = []
     if duplicated:
-        problems.append(
-            f"DUPLICATED at output frames {duplicated} (delta < {dup_threshold:.6f}s, "
-            f"< {DUPLICATE_RATIO:g}x the median delta)")
+        problems.append(f"DUPLICATED at output frames {duplicated} (delta < {dup_threshold:.6f}s, "
+                        f"< {DUPLICATE_RATIO:g}x the median delta)")
     if missing:
-        problems.append(
-            f"MISSING at output frames {missing} (gap > {missing_ratio:g}x the median "
-            f"delta {median:.6f}s)")
+        problems.append(f"MISSING at output frames {missing} (gap > {missing_ratio:g}x the median "
+                        f"delta {median:.6f}s)")
     if backward:
         problems.append(f'NON-MONOTONIC (backward PTS) at output frames {backward}')
     if problems:
-        note = (' source classified VFR, VFR-tolerant thresholds applied'
-                if irregular else '')
-        return CheckResult(
-            'monotonic_timestamps', False, SEVERITY_ERROR,
-            f'timestamp anomalies in {path}{note}: ' + '; '.join(problems) + '.',
-            metrics)
+        note = (' source classified VFR, VFR-tolerant thresholds applied' if irregular else '')
+        return CheckResult('monotonic_timestamps', False, SEVERITY_ERROR,
+                           f'timestamp anomalies in {path}{note}: ' + '; '.join(problems) + '.', metrics)
     if irregular:
         return CheckResult(
             'monotonic_timestamps', True, SEVERITY_INFO,
             f'VFR source: {irregular_fraction:.0%} of frame deltas deviate more than '
             f'{IRREGULAR_DEVIATION:.0%} from the median - timestamps are non-uniform, '
             f'but no gaps or duplicates were detected. Reported as info, not error: '
-            f'section 15.8 requires validating VFR behavior without silently forcing CFR.',
-            metrics)
+            f'section 15.8 requires validating VFR behavior without silently forcing CFR.', metrics)
     max_dev = max(deviations) / median if median else 0.0
     return CheckResult(
         'monotonic_timestamps', True, SEVERITY_INFO,
         f'CFR: {len(deltas)} frame deltas uniform (median {median:.6f}s, max deviation '
-        f'{max_dev:.1%}); no gaps, duplicates, or backward PTS.',
-        metrics)
+        f'{max_dev:.1%}); no gaps, duplicates, or backward PTS.', metrics)
 
 
 def check_duration(path, expected_seconds=None, tolerance=0.1) -> CheckResult:
@@ -502,16 +512,17 @@ def check_duration(path, expected_seconds=None, tolerance=0.1) -> CheckResult:
     else:
         frames, meta = _decode_cv(path)
         if frames is None:
-            return CheckResult(
-                'duration', None, SEVERITY_INFO,
-                f'skipped: {path} does not open in cv2.VideoCapture.',
-                {'path': str(path), 'method': 'cv2-fallback'})
+            return CheckResult('duration', None, SEVERITY_INFO, f'skipped: {path} does not open in cv2.VideoCapture.', {
+                'path': str(path),
+                'method': 'cv2-fallback'
+            })
         fps = meta.get('fps', 0.0)
         if fps <= 0:
-            return CheckResult(
-                'duration', None, SEVERITY_INFO,
-                f'skipped: no usable container fps for {path} - duration undeterminable.',
-                {'path': str(path), 'method': 'cv2-fallback'})
+            return CheckResult('duration', None, SEVERITY_INFO,
+                               f'skipped: no usable container fps for {path} - duration undeterminable.', {
+                                   'path': str(path),
+                                   'method': 'cv2-fallback'
+                               })
         decoded = len(frames) / fps
         method = f'cv2 fallback: {len(frames)} frames / {fps:g} fps'
 
@@ -529,18 +540,15 @@ def check_duration(path, expected_seconds=None, tolerance=0.1) -> CheckResult:
         metrics['relative_error'] = rel_err
         if rel_err > tolerance:
             return CheckResult(
-                'duration', False, SEVERITY_ERROR,
-                f'decoded duration {decoded:.3f}s differs from expected '
+                'duration', False, SEVERITY_ERROR, f'decoded duration {decoded:.3f}s differs from expected '
                 f'{expected_seconds:.3f}s by {rel_err:.1%} > tolerance {tolerance:.0%} '
-                f'({method}).',
-                metrics)
+                f'({method}).', metrics)
         notes.append(f'decoded duration matches expectation within {tolerance:.0%}')
     if container_dur is not None and decoded is not None:
         drift = abs(container_dur - decoded)
         if drift > max(tolerance * max(decoded, 0.1), 0.05):
-            notes.append(
-                f'container duration {container_dur:.3f}s disagrees with decoded '
-                f'{decoded:.3f}s - container metadata is inventory only (section 15.8)')
+            notes.append(f'container duration {container_dur:.3f}s disagrees with decoded '
+                         f'{decoded:.3f}s - container metadata is inventory only (section 15.8)')
     detail = f'duration {decoded:.3f}s ({method})'
     if container_dur is not None:
         detail += f', container {container_dur:.3f}s'
@@ -562,10 +570,8 @@ def check_dimensions(path, expected_wh=None) -> CheckResult:
     """
     frames, meta = _decode_cv(path)
     if frames is None:
-        return CheckResult(
-            'dimensions', None, SEVERITY_INFO,
-            f'skipped: {path} does not open in cv2.VideoCapture.',
-            {'path': str(path)})
+        return CheckResult('dimensions', None, SEVERITY_INFO, f'skipped: {path} does not open in cv2.VideoCapture.',
+                           {'path': str(path)})
     sizes = [(f.shape[1], f.shape[0]) for f in frames]
     first = sizes[0]
     changed_at = next((i for i, s in enumerate(sizes) if s != first), None)
@@ -581,14 +587,10 @@ def check_dimensions(path, expected_wh=None) -> CheckResult:
             'dimensions', False, SEVERITY_ERROR,
             f'frames are not all the same size: frame 0 is {first[0]}x{first[1]} but '
             f'frame {changed_at} is {sizes[changed_at][0]}x{sizes[changed_at][1]} - '
-            f'mid-stream geometry change or corrupted stream.',
-            metrics)
+            f'mid-stream geometry change or corrupted stream.', metrics)
     if expected_wh is not None and first != tuple(expected_wh):
-        return CheckResult(
-            'dimensions', False, SEVERITY_ERROR,
-            f'frame 0 is {first[0]}x{first[1]}, expected '
-            f'{expected_wh[0]}x{expected_wh[1]}.',
-            metrics)
+        return CheckResult('dimensions', False, SEVERITY_ERROR, f'frame 0 is {first[0]}x{first[1]}, expected '
+                           f'{expected_wh[0]}x{expected_wh[1]}.', metrics)
     detail = f'all {len(frames)} frames are {first[0]}x{first[1]}'
     if expected_wh is not None:
         detail += f', matching the expected {expected_wh[0]}x{expected_wh[1]}'
@@ -606,23 +608,23 @@ def check_pixel_format(path) -> CheckResult:
     Requires PyAV; degrades to an 'av-missing' skip without it.
     """
     if _av is None:
-        return CheckResult(
-            'pixel_format', None, SEVERITY_INFO,
-            "av-missing: pixel format inventory needs PyAV ('pip install av'); skipped.",
-            {'path': str(path), 'mode': 'av'})
+        return CheckResult('pixel_format', None, SEVERITY_INFO,
+                           "av-missing: pixel format inventory needs PyAV ('pip install av'); skipped.", {
+                               'path': str(path),
+                               'mode': 'av'
+                           })
     probe = _probe_av(path)
     if probe is None:
-        return CheckResult(
-            'pixel_format', None, SEVERITY_INFO,
-            f'skipped: pixel formats of {path} could not be decoded via PyAV.',
-            {'path': str(path), 'mode': 'av'})
+        return CheckResult('pixel_format', None, SEVERITY_INFO,
+                           f'skipped: pixel formats of {path} could not be decoded via PyAV.', {
+                               'path': str(path),
+                               'mode': 'av'
+                           })
     inventory = probe['pix_fmts']
-    metrics = {'path': str(path), 'mode': 'av', 'pix_fmts': inventory,
-               'chroma_subsampled': None}
+    metrics = {'path': str(path), 'mode': 'av', 'pix_fmts': inventory, 'chroma_subsampled': None}
     if not inventory:
-        return CheckResult(
-            'pixel_format', None, SEVERITY_INFO,
-            f'skipped: no decodable video frames in {path}.', metrics)
+        return CheckResult('pixel_format', None, SEVERITY_INFO, f'skipped: no decodable video frames in {path}.',
+                           metrics)
     names = sorted(inventory)
     subsampled = all(name in CHROMA_SUBSAMPLED_PIX_FMTS for name in names)
     metrics['chroma_subsampled'] = subsampled
@@ -633,11 +635,9 @@ def check_pixel_format(path) -> CheckResult:
             f'stored at reduced resolution, so the framewise SR pipeline (decode to BGR, '
             f'enhance, re-encode) upsamples luma detail while chroma detail stays bounded '
             f'by the subsampled grid. Section 15.8 requires this transformation to be '
-            f'intentional and documented, hence a warning rather than an error.',
-            metrics)
+            f'intentional and documented, hence a warning rather than an error.', metrics)
     return CheckResult(
-        'pixel_format', True, SEVERITY_INFO,
-        f"input decodes as {', '.join(names)} - full-resolution or RGB chroma; "
+        'pixel_format', True, SEVERITY_INFO, f"input decodes as {', '.join(names)} - full-resolution or RGB chroma; "
         f'no chroma-subsampling caveat.', metrics)
 
 
@@ -680,23 +680,26 @@ def check_scene_integrity(path_a, path_b=None, max_hamming_bits=HASH_MATCH_MAX_B
         return CheckResult(
             'scene_integrity', None, SEVERITY_INFO,
             f'skipped: no output path given - nothing to compare {path_a} against '
-            f'(pass the enhanced output as path_b).',
-            {'path_a': str(path_a)})
+            f'(pass the enhanced output as path_b).', {'path_a': str(path_a)})
     frames_a, _ = _decode_cv(path_a)
     frames_b, _ = _decode_cv(path_b)
     if frames_a is None or frames_b is None:
         missing = path_a if frames_a is None else path_b
-        return CheckResult(
-            'scene_integrity', None, SEVERITY_INFO,
-            f'skipped: {missing} does not open in cv2.VideoCapture.',
-            {'path_a': str(path_a), 'path_b': str(path_b)})
+        return CheckResult('scene_integrity', None, SEVERITY_INFO,
+                           f'skipped: {missing} does not open in cv2.VideoCapture.', {
+                               'path_a': str(path_a),
+                               'path_b': str(path_b)
+                           })
     if not frames_a or not frames_b:
         return CheckResult(
             'scene_integrity', False, SEVERITY_ERROR,
             f'no frames decoded from {"path_a" if not frames_a else "path_b"} - '
-            f'cannot verify content order.',
-            {'path_a': str(path_a), 'path_b': str(path_b),
-             'frames_input': len(frames_a), 'frames_output': len(frames_b)})
+            f'cannot verify content order.', {
+                'path_a': str(path_a),
+                'path_b': str(path_b),
+                'frames_input': len(frames_a),
+                'frames_output': len(frames_b)
+            })
 
     in_wh = (frames_a[0].shape[1], frames_a[0].shape[0])
     downscaled = (frames_b[0].shape[1], frames_b[0].shape[0]) != in_wh
@@ -717,31 +720,24 @@ def check_scene_integrity(path_a, path_b=None, max_hamming_bits=HASH_MATCH_MAX_B
             'scene_integrity', False, SEVERITY_ERROR,
             f'frame count differs: input has {len(frames_a)} frames, output has '
             f'{len(frames_b)} - missing or duplicated frames in the output '
-            f'(content-order comparison impossible 1:1).',
-            metrics)
-    first_bad = next((i for i, (a, b) in enumerate(zip(hashes_a, hashes_b))
-                      if _hamming(a, b) > max_hamming_bits), None)
+            f'(content-order comparison impossible 1:1).', metrics)
+    first_bad = next((i for i, (a, b) in enumerate(zip(hashes_a, hashes_b)) if _hamming(a, b) > max_hamming_bits), None)
     max_hamming = max(_hamming(a, b) for a, b in zip(hashes_a, hashes_b))
     metrics['max_hamming_bits_seen'] = max_hamming
     if first_bad is not None:
         metrics['first_bad_frame_index'] = first_bad
-        metrics['hamming_bits_at_first_bad'] = _hamming(hashes_a[first_bad],
-                                                        hashes_b[first_bad])
+        metrics['hamming_bits_at_first_bad'] = _hamming(hashes_a[first_bad], hashes_b[first_bad])
         return CheckResult(
             'scene_integrity', False, SEVERITY_ERROR,
             f'output frame {first_bad} does not match input frame {first_bad} '
             f'(hamming {metrics["hamming_bits_at_first_bad"]}/{HASH_SIZE * HASH_SIZE} bits '
             f'> {max_hamming_bits}) - reordered, duplicated, or altered content; '
-            f'all earlier frames match in order.',
-            metrics)
+            f'all earlier frames match in order.', metrics)
     return CheckResult(
-        'scene_integrity', True, SEVERITY_INFO,
-        f'all {len(frames_a)} output frames match input frames in order '
+        'scene_integrity', True, SEVERITY_INFO, f'all {len(frames_a)} output frames match input frames in order '
         f'(max hamming {max_hamming}/{HASH_SIZE * HASH_SIZE} bits, threshold '
-        f'{max_hamming_bits}'
-        + (f'; output downscaled to {in_wh[0]}x{in_wh[1]} before hashing' if downscaled else '')
-        + ').',
-        metrics)
+        f'{max_hamming_bits}' + (f'; output downscaled to {in_wh[0]}x{in_wh[1]} before hashing' if downscaled else '') +
+        ').', metrics)
 
 
 def check_av_sync(path, expected_has_audio=None) -> CheckResult:
@@ -755,33 +751,30 @@ def check_av_sync(path, expected_has_audio=None) -> CheckResult:
     Requires PyAV; degrades to an 'av-missing' skip without it.
     """
     if _av is None:
-        return CheckResult(
-            'av_sync', None, SEVERITY_INFO,
-            "av-missing: A/V sync needs PyAV ('pip install av'); skipped.",
-            {'path': str(path), 'mode': 'av'})
+        return CheckResult('av_sync', None, SEVERITY_INFO,
+                           "av-missing: A/V sync needs PyAV ('pip install av'); skipped.", {
+                               'path': str(path),
+                               'mode': 'av'
+                           })
     probe = _probe_av(path)
     if probe is None:
-        return CheckResult(
-            'av_sync', None, SEVERITY_INFO,
-            f'skipped: {path} could not be probed via PyAV.',
-            {'path': str(path), 'mode': 'av'})
+        return CheckResult('av_sync', None, SEVERITY_INFO, f'skipped: {path} could not be probed via PyAV.', {
+            'path': str(path),
+            'mode': 'av'
+        })
     has_audio = probe['has_audio']
-    metrics = {'path': str(path), 'mode': 'av', 'has_audio': has_audio,
-               'tolerance_s': AV_SYNC_TOLERANCE_S}
+    metrics = {'path': str(path), 'mode': 'av', 'has_audio': has_audio, 'tolerance_s': AV_SYNC_TOLERANCE_S}
     if expected_has_audio is not None and expected_has_audio != has_audio:
+        audio_state = 'an audio stream' if has_audio else 'no audio stream'
         return CheckResult(
-            'av_sync', False, SEVERITY_ERROR,
-            f'audio stream expectation mismatch: expected has_audio='
-            f'{expected_has_audio}, found {"an audio stream" if has_audio else "no audio "
-            "stream"} - section 15.8 requires audio streams to be preserved when '
-            f'requested, and reports of unsupported streams to be explicit.',
-            metrics)
+            'av_sync', False, SEVERITY_ERROR, f'audio stream expectation mismatch: expected has_audio='
+            f'{expected_has_audio}, found {audio_state} - section 15.8 requires '
+            'audio streams to be preserved when requested, and reports of '
+            'unsupported streams to be explicit.', metrics)
     if not has_audio:
         return CheckResult(
-            'av_sync', None, SEVERITY_INFO,
-            f'no audio stream in {path} - A/V sync not applicable; the absence is '
-            f'reported here rather than silently dropped (section 15.8).',
-            metrics)
+            'av_sync', None, SEVERITY_INFO, f'no audio stream in {path} - A/V sync not applicable; the absence is '
+            f'reported here rather than silently dropped (section 15.8).', metrics)
     video_dur = None
     pts = probe['pts']
     median = _median_delta_s(pts) if pts else None
@@ -794,24 +787,18 @@ def check_av_sync(path, expected_has_audio=None) -> CheckResult:
     metrics['audio_duration_s'] = audio_dur
     if video_dur is None or audio_dur is None:
         return CheckResult(
-            'av_sync', None, SEVERITY_INFO,
-            f'audio stream present in {path} but its duration or the video duration '
-            f'is undeterminable - sync not verified.',
-            metrics)
+            'av_sync', None, SEVERITY_INFO, f'audio stream present in {path} but its duration or the video duration '
+            f'is undeterminable - sync not verified.', metrics)
     drift = abs(audio_dur - video_dur)
     metrics['drift_s'] = drift
     if drift > AV_SYNC_TOLERANCE_S:
         return CheckResult(
-            'av_sync', False, SEVERITY_ERROR,
-            f'A/V desync in {path}: audio {audio_dur:.3f}s vs video {video_dur:.3f}s '
+            'av_sync', False, SEVERITY_ERROR, f'A/V desync in {path}: audio {audio_dur:.3f}s vs video {video_dur:.3f}s '
             f'(drift {drift:.3f}s > {AV_SYNC_TOLERANCE_S}s tolerance) - the audio '
-            f'stream was not preserved at its original alignment.',
-            metrics)
+            f'stream was not preserved at its original alignment.', metrics)
     return CheckResult(
-        'av_sync', True, SEVERITY_INFO,
-        f'audio {audio_dur:.3f}s vs video {video_dur:.3f}s (drift {drift:.3f}s within '
-        f'{AV_SYNC_TOLERANCE_S}s) - A/V alignment preserved.',
-        metrics)
+        'av_sync', True, SEVERITY_INFO, f'audio {audio_dur:.3f}s vs video {video_dur:.3f}s (drift {drift:.3f}s within '
+        f'{AV_SYNC_TOLERANCE_S}s) - A/V alignment preserved.', metrics)
 
 
 def validate_video(input_path, checks=None, expected=None) -> list:
@@ -835,8 +822,7 @@ def validate_video(input_path, checks=None, expected=None) -> list:
     checks = list(DEFAULT_CHECKS) if checks is None else list(checks)
     unknown = [c for c in checks if c not in DEFAULT_CHECKS]
     if unknown:
-        raise ValueError(
-            f'Unknown check name(s) {unknown} - valid checks are {list(DEFAULT_CHECKS)}.')
+        raise ValueError(f'Unknown check name(s) {unknown} - valid checks are {list(DEFAULT_CHECKS)}.')
     runners = {
         'opens': lambda: check_opens(input_path),
         'frame_count': lambda: check_frame_count(input_path, expected.get('frame_count')),

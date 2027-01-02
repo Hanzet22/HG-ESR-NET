@@ -41,17 +41,12 @@ Usage
     python test_video_metrics_twe.py
 """
 
-import sys
-
 import cv2
 import numpy as np
+import sys
 
-from realesrgan.video_metrics import (
-    motion_intensity,
-    segmented_temporal_stability,
-    temporal_stability,
-    temporal_warping_error,
-)
+from realesrgan.video_metrics import (motion_intensity, segmented_temporal_stability, temporal_stability,
+                                      temporal_warping_error)
 from realesrgan.video_vfi import SceneCutDetector
 
 BLUR_SIGMA = 1.2
@@ -89,8 +84,7 @@ def _moving_square_clip(n=12, h=48, w=96):
     for t in range(n):
         img = np.full((h, w, 3), 40 + 3 * t, dtype=np.uint8)
         xs = 8 + 2 * t
-        img[10:38, xs:xs + 28] = np.clip(
-            pattern.astype(np.int16) + 3 * t, 0, 255).astype(np.uint8)[..., None]
+        img[10:38, xs:xs + 28] = np.clip(pattern.astype(np.int16) + 3 * t, 0, 255).astype(np.uint8)[..., None]
         frames.append(img)
     return frames
 
@@ -251,8 +245,8 @@ def check_twe_scene_cut():
         got = result['segments'][0 if start == 0 else 1]['twe_mean']
         assert abs(got - seg_mean) < 1e-9, \
             f'segment [{start}..{end}] twe_mean {got} != {seg_mean}'
-    print("  OK   segments cover [0..7] and [9..12] separately, each with "
-          "its own twe_mean - no aggregate crosses the cut")
+    print('  OK   segments cover [0..7] and [9..12] separately, each with '
+          'its own twe_mean - no aggregate crosses the cut')
 
 
 def check_anti_gaming():
@@ -359,9 +353,7 @@ def check_segmented_stability():
           '"no evidence" identity)')
 
     try:
-        segmented_temporal_stability(
-            [np.full((8, 8, 3), 1, dtype=np.uint8),
-             np.full((4, 4, 3), 1, dtype=np.uint8)])
+        segmented_temporal_stability([np.full((8, 8, 3), 1, dtype=np.uint8), np.full((4, 4, 3), 1, dtype=np.uint8)])
     except ValueError as e:
         assert 'shape' in str(e), f'unexpected message: {e}'
         print(f'  OK   inconsistent stream shapes refused: {str(e)[:50]}...')
@@ -413,8 +405,5 @@ def check_stabilization_twe_improvement():
     print(f'  OK   MAD delta {mad_delta:+.1%} (MAD can worsen - TWE is the honest metric)')
 
 
-
 if __name__ == '__main__':
     main()
-
-

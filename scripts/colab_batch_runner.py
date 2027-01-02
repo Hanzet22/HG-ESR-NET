@@ -85,10 +85,13 @@ _HEAD_UA = 'Mozilla/5.0 (compatible; HG-ESR-NET colab batch runner)'
 # 'scale' is the -s default for the model (overridden by --outscale).
 MODELS = {
     '4x-UltraSharpV2': {
-        'url': 'https://huggingface.co/Kim2091/UltraSharpV2/resolve/main/4x-UltraSharpV2.pth',
-        'scale': 4,
-        'notes': 'Verified HuggingFace resolve URL (Kim2091/UltraSharpV2, DAT2; GitHub release has '
-                 'no assets - Ko-fi distribution; a safetensors twin and ONNX also live there)',
+        'url':
+        'https://huggingface.co/Kim2091/UltraSharpV2/resolve/main/4x-UltraSharpV2.pth',
+        'scale':
+        4,
+        'notes':
+        'Verified HuggingFace resolve URL (Kim2091/UltraSharpV2, DAT2; GitHub release has '
+        'no assets - Ko-fi distribution; a safetensors twin and ONNX also live there)',
     },
     '2x-Ani4VK-v2-Compact': {
         'url': 'https://github.com/Sirosky/Upscale-Hub/releases/download/Ani4K-v2/2x_Ani4Kv2_G6i2_Compact_107500.pth',
@@ -96,14 +99,19 @@ MODELS = {
         'notes': 'Verified direct GitHub release asset (Sirosky/Upscale-Hub, tag Ani4K-v2)',
     },
     '2x-GameUpV2-TSCUNet-Small': {
-        'url': None,
-        'scale': 2,
-        'video_only': True,
-        'notes': 'VIDEO-ONLY model (15-ch = 5-frame input); excluded from image batches; '
-                 'use https://github.com/Kim2091/SCUNet',
+        'url':
+        None,
+        'scale':
+        2,
+        'video_only':
+        True,
+        'notes':
+        'VIDEO-ONLY model (15-ch = 5-frame input); excluded from image batches; '
+        'use https://github.com/Kim2091/SCUNet',
     },
     '4x-PBRify-UpscalerV4': {
-        'url': 'https://github.com/Kim2091/Kim2091-Models/releases/download/4x-PBRify_UpscalerV4/4x-PBRify_UpscalerV4.pth',
+        'url':
+        'https://github.com/Kim2091/Kim2091-Models/releases/download/4x-PBRify_UpscalerV4/4x-PBRify_UpscalerV4.pth',
         'scale': 4,
         'notes': 'Verified direct GitHub release asset (Kim2091/Kim2091-Models, tag 4x-PBRify_UpscalerV4)',
     },
@@ -236,15 +244,24 @@ def build_command(staged_dir, out_dir, tile, outscale, ext, source_flag, source_
     --model-path is given, through --model_path <file> instead.
     """
     return [
-        sys.executable, '-u', INFERENCE_SCRIPT,
-        '-i', staged_dir,
-        '-o', out_dir,
-        '-t', str(tile),
-        '-s', str(outscale),
+        sys.executable,
+        '-u',
+        INFERENCE_SCRIPT,
+        '-i',
+        staged_dir,
+        '-o',
+        out_dir,
+        '-t',
+        str(tile),
+        '-s',
+        str(outscale),
         '--fp32',
-        '--log_level', 'info',
-        '--ext', ext,
-        source_flag, source_value,
+        '--log_level',
+        'info',
+        '--ext',
+        ext,
+        source_flag,
+        source_value,
     ]
 
 
@@ -445,8 +462,8 @@ def run_model(index, total, name, spec, args, staged_root, records_dir):
         # Recount what actually landed before the interrupt: the atomic writer
         # never publishes partial files, so only complete outputs are counted.
         outputs_after = sum(1 for s in stems if s in find_processed_stems(out_dir, OUTPUT_SUFFIX))
-        return finish('interrupted', outputs_after=outputs_after,
-                      return_code=proc.returncode if proc is not None else None)
+        return finish(
+            'interrupted', outputs_after=outputs_after, return_code=proc.returncode if proc is not None else None)
 
     elapsed = time.monotonic() - t0
     outputs_after = sum(1 for s in stems if s in find_processed_stems(out_dir, OUTPUT_SUFFIX))
@@ -469,44 +486,54 @@ def run_model(index, total, name, spec, args, staged_root, records_dir):
 
 
 def main():
-    parser = argparse.ArgumentParser(
-        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument(
-        '--inputs-root', type=str, default='inputs',
+        '--inputs-root',
+        type=str,
+        default='inputs',
         help='Folder holding one sub-folder per model (Colab: /content/drive/MyDrive/.../inputs)')
+    parser.add_argument('--outputs-root', type=str, default='outputs', help='Folder receiving one sub-folder per model')
     parser.add_argument(
-        '--outputs-root', type=str, default='outputs',
-        help='Folder receiving one sub-folder per model')
-    parser.add_argument(
-        '--work-dir', type=str, default='colab-batch-work',
+        '--work-dir',
+        type=str,
+        default='colab-batch-work',
         help='Scratch dir for per-model staging copies and JSON run records')
     parser.add_argument(
-        '--models', type=str, default='all',
+        '--models',
+        type=str,
+        default='all',
         help='Comma-separated model names or "all"; names must match the MODELS manifest '
-             'and the inputs-root sub-folder names')
+        'and the inputs-root sub-folder names')
     parser.add_argument(
-        '--tile', type=int, default=0,
+        '--tile',
+        type=int,
+        default=0,
         help='Tile size forwarded to inference_realesrgan.py -t (0 = no tiling; reduce it on CUDA OOM)')
     parser.add_argument(
-        '--outscale', type=float, default=None,
+        '--outscale',
+        type=float,
+        default=None,
         help='Final upscale factor forwarded as -s; default: each model\'s manifest scale hint '
-             '(4 when it has none)')
+        '(4 when it has none)')
     parser.add_argument(
-        '--ext', type=str, default='auto',
-        help='Output image extension forwarded as --ext (auto | png | jpg | ...)')
+        '--ext', type=str, default='auto', help='Output image extension forwarded as --ext (auto | png | jpg | ...)')
     parser.add_argument(
-        '--model-path', type=str, default=None,
+        '--model-path',
+        type=str,
+        default=None,
         help='Use ONE manually downloaded checkpoint file for every selected model '
-             '(passed as --model_path instead of --dfl; intended with --models <one name> '
-             'for checkpoints distributed outside a fetchable URL). Video-only models stay excluded.')
+        '(passed as --model_path instead of --dfl; intended with --models <one name> '
+        'for checkpoints distributed outside a fetchable URL). Video-only models stay excluded.')
     parser.add_argument(
-        '--check-urls', action='store_true',
+        '--check-urls',
+        action='store_true',
         help='HEAD-probe each model URL before spawning (redirects followed, body never '
-             'downloaded) and skip models whose URL fails')
+        'downloaded) and skip models whose URL fails')
     parser.add_argument(
-        '--dry-run', action='store_true',
+        '--dry-run',
+        action='store_true',
         help='Print the resume plan and the exact commands without staging, spawning or '
-             'writing records (--check-urls still performs its read-only HEAD probes)')
+        'writing records (--check-urls still performs its read-only HEAD probes)')
     args = parser.parse_args()
 
     if not os.path.isfile(INFERENCE_SCRIPT):
@@ -526,8 +553,7 @@ def main():
         selected = [m.strip() for m in args.models.split(',') if m.strip()]
         unknown = [m for m in selected if m not in MODELS]
         if unknown:
-            raise SystemExit('Unknown model name(s): ' + ', '.join(unknown) +
-                             '\nKnown names: ' + ', '.join(MODELS))
+            raise SystemExit('Unknown model name(s): ' + ', '.join(unknown) + '\nKnown names: ' + ', '.join(MODELS))
 
     staged_root = os.path.join(args.work_dir, 'staged')
     records_dir = os.path.join(args.work_dir, 'run-records')
@@ -557,8 +583,8 @@ def main():
     completed = sum(1 for _, s in results if s == 'completed')
     failed = sum(1 for _, s in results if s in ('failed', 'partial'))
     skipped = len(results) - completed - failed
-    print(f'[SUMMARY] completed {completed}, failed {failed}, skipped/other {skipped}'
-          + (' — batch interrupted' if interrupted else ''))
+    print(f'[SUMMARY] completed {completed}, failed {failed}, skipped/other {skipped}' +
+          (' — batch interrupted' if interrupted else ''))
     return 1 if (failed or interrupted) else 0
 
 

@@ -35,8 +35,6 @@ would be unreliable and dishonest.
 """
 
 import logging
-import os
-
 import numpy as np
 import torch
 
@@ -500,8 +498,7 @@ def load_onnx_model(model_path: str, providers=None, session_options=None, provi
     providers, _available = _resolve_onnx_providers(providers)
     so = _build_onnx_session_options(session_options)
 
-    session = ort.InferenceSession(model_path, providers=providers, provider_options=provider_options,
-                                   sess_options=so)
+    session = ort.InferenceSession(model_path, providers=providers, provider_options=provider_options, sess_options=so)
     session_inputs = session.get_inputs()
     input_meta = session_inputs[0]
     input_shape = list(input_meta.shape)
@@ -509,10 +506,9 @@ def load_onnx_model(model_path: str, providers=None, session_options=None, provi
 
     if len(session_inputs) > 1:
         extra = [i.name for i in session_inputs[1:]]
-        raise ValueError(
-            f'{model_path} declares {len(session_inputs)} inputs (beyond the first: {extra}) - '
-            f'this pipeline feeds a single NCHW image tensor. Merge the inputs or re-export '
-            f'a single-input model.')
+        raise ValueError(f'{model_path} declares {len(session_inputs)} inputs (beyond the first: {extra}) - '
+                         f'this pipeline feeds a single NCHW image tensor. Merge the inputs or re-export '
+                         f'a single-input model.')
     if rank == 5:
         channels = input_shape[1]
         frames = None
@@ -520,27 +516,23 @@ def load_onnx_model(model_path: str, providers=None, session_options=None, provi
             frames = channels // 3
         hint = f' (channels={channels}, i.e. {frames} stacked frames x RGB)' \
             if frames else f' (channels={channels})'
-        raise ValueError(
-            f'{model_path} is a video ONNX model: its input is a 5-D frame sequence{hint}, '
-            f'not a single image. This image pipeline cannot run it as-is - use the model\'s '
-            f'dedicated video tool (e.g. Kim2091\'s SCUNet for TSCUNet/SCUNet-video releases), '
-            f'a video backend, or a single-frame (4-D input) export of the same model.')
+        raise ValueError(f'{model_path} is a video ONNX model: its input is a 5-D frame sequence{hint}, '
+                         f'not a single image. This image pipeline cannot run it as-is - use the model\'s '
+                         f'dedicated video tool (e.g. Kim2091\'s SCUNet for TSCUNet/SCUNet-video releases), '
+                         f'a video backend, or a single-frame (4-D input) export of the same model.')
     if rank != 4:
-        raise ValueError(
-            f'{model_path} has an unsupported ONNX input rank {rank} '
-            f'(shape={input_shape}); expected a 4-D image input [batch, channels, height, width].')
+        raise ValueError(f'{model_path} has an unsupported ONNX input rank {rank} '
+                         f'(shape={input_shape}); expected a 4-D image input [batch, channels, height, width].')
 
     layout = describe_onnx_layout(input_shape)
     if layout == 'nhwc':
-        raise ValueError(
-            f'{model_path} declares a channels-LAST (NHWC) input {input_shape} - this pipeline '
-            f'feeds NCHW. Re-export with NCHW axes (pytorch exports are NCHW by default) or '
-            f'wrap the model with input/output transposes before running it here.')
+        raise ValueError(f'{model_path} declares a channels-LAST (NHWC) input {input_shape} - this pipeline '
+                         f'feeds NCHW. Re-export with NCHW axes (pytorch exports are NCHW by default) or '
+                         f'wrap the model with input/output transposes before running it here.')
     batch = input_shape[0]
     if isinstance(batch, int) and batch != 1:
-        raise ValueError(
-            f'{model_path} fixes the batch dimension at {batch} - this pipeline runs one image '
-            f'per session.run(). Re-export with a dynamic batch axis (symbolic dim) or batch 1.')
+        raise ValueError(f'{model_path} fixes the batch dimension at {batch} - this pipeline runs one image '
+                         f'per session.run(). Re-export with a dynamic batch axis (symbolic dim) or batch 1.')
 
     # 4-D but non-image channel counts: frame-stacked video models ship as
     # [batch, 5*3, H, W] (e.g. TSCUNet's 15-channel input), and grayscale or
@@ -550,24 +542,21 @@ def load_onnx_model(model_path: str, providers=None, session_options=None, provi
     if isinstance(channels, int) and channels != 3:
         if channels % 3 == 0 and channels > 3:
             frames = channels // 3
-            raise ValueError(
-                f'{model_path} is a frame-stacked video ONNX model: its input expects {channels} '
-                f'channels ({frames} stacked frames x RGB), not a single 3-channel image. This '
-                f'image pipeline cannot run it as-is - use the model\'s dedicated video tool '
-                f'(e.g. Kim2091\'s SCUNet for TSCUNet/SCUNet-video releases), a video backend, or '
-                f'a single-frame (3-channel) export of the same model.')
-        raise ValueError(
-            f'{model_path} expects {channels} input channels, but this pipeline feeds 3-channel '
-            f'(RGB/BGR) images. A matching single-image export is needed.')
+            raise ValueError(f'{model_path} is a frame-stacked video ONNX model: its input expects {channels} '
+                             f'channels ({frames} stacked frames x RGB), not a single 3-channel image. This '
+                             f'image pipeline cannot run it as-is - use the model\'s dedicated video tool '
+                             f'(e.g. Kim2091\'s SCUNet for TSCUNet/SCUNet-video releases), a video backend, or '
+                             f'a single-frame (3-channel) export of the same model.')
+        raise ValueError(f'{model_path} expects {channels} input channels, but this pipeline feeds 3-channel '
+                         f'(RGB/BGR) images. A matching single-image export is needed.')
 
     input_dtype = _onnx_input_np_dtype(input_meta.type)
     if input_dtype is None:
-        raise ValueError(
-            f'{model_path} declares input element type "{input_meta.type}" - unsupported here. '
-            f'Float exports (float32/float16/float64) run as-is; integer-I/O quantized exports '
-            f'(int8/uint8 input) are rejected because the 0-1 vs 0-255 sample convention cannot '
-            f'be verified from the graph - use a quantized model whose I/O stays float '
-            f'(QDQ/dynamic-quantization exports do).')
+        raise ValueError(f'{model_path} declares input element type "{input_meta.type}" - unsupported here. '
+                         f'Float exports (float32/float16/float64) run as-is; integer-I/O quantized exports '
+                         f'(int8/uint8 input) are rejected because the 0-1 vs 0-255 sample convention cannot '
+                         f'be verified from the graph - use a quantized model whose I/O stays float '
+                         f'(QDQ/dynamic-quantization exports do).')
     if np.dtype(input_dtype).itemsize == 8 and input_dtype != np.float64:
         # defensive - the map currently holds no 8-byte integer types
         raise ValueError(f'{model_path} declares input dtype {input_dtype} - unsupported.')
@@ -600,7 +589,7 @@ def load_onnx_model(model_path: str, providers=None, session_options=None, provi
         output_shape = list(session_outputs[0].shape)
         if len(output_shape) == 4:
             out_h, out_w = output_shape[2], output_shape[3]
-    except Exception:
+    except Exception:  # nosec B110 - the shape hint is best-effort only
         pass
     if all(isinstance(d, int) for d in (in_h, in_w, out_h, out_w)) and in_h and in_w:
         if out_h % in_h == 0 and out_w % in_w == 0 and out_h // in_h == out_w // in_w:
@@ -616,15 +605,13 @@ def load_onnx_model(model_path: str, providers=None, session_options=None, provi
             frames = channels // 3
         hint = f' (channels={channels}, i.e. {frames} stacked frames x RGB)' \
             if frames else f' (channels={channels})'
-        raise ValueError(
-            f'{model_path} is a video ONNX model: its input is a 5-D frame sequence{hint}, '
-            f'not a single image. This image pipeline cannot run it as-is - use the model\'s '
-            f'dedicated video tool (e.g. Kim2091\'s SCUNet for TSCUNet/SCUNet-video releases), '
-            f'a video backend, or a single-frame (4-D input) export of the same model.')
+        raise ValueError(f'{model_path} is a video ONNX model: its input is a 5-D frame sequence{hint}, '
+                         f'not a single image. This image pipeline cannot run it as-is - use the model\'s '
+                         f'dedicated video tool (e.g. Kim2091\'s SCUNet for TSCUNet/SCUNet-video releases), '
+                         f'a video backend, or a single-frame (4-D input) export of the same model.')
     if rank != 4:
-        raise ValueError(
-            f'{model_path} has an unsupported ONNX input rank {rank} '
-            f'(shape={input_shape}); expected a 4-D image input [batch, channels, height, width].')
+        raise ValueError(f'{model_path} has an unsupported ONNX input rank {rank} '
+                         f'(shape={input_shape}); expected a 4-D image input [batch, channels, height, width].')
 
     # 4-D but non-image channel counts: frame-stacked video models ship as
     # [batch, 5*3, H, W] (e.g. TSCUNet's 15-channel input), and grayscale or
@@ -634,15 +621,13 @@ def load_onnx_model(model_path: str, providers=None, session_options=None, provi
     if isinstance(channels, int) and channels != 3:
         if channels % 3 == 0 and channels > 3:
             frames = channels // 3
-            raise ValueError(
-                f'{model_path} is a frame-stacked video ONNX model: its input expects {channels} '
-                f'channels ({frames} stacked frames x RGB), not a single 3-channel image. This '
-                f'image pipeline cannot run it as-is - use the model\'s dedicated video tool '
-                f'(e.g. Kim2091\'s SCUNet for TSCUNet/SCUNet-video releases), a video backend, or '
-                f'a single-frame (3-channel) export of the same model.')
-        raise ValueError(
-            f'{model_path} expects {channels} input channels, but this pipeline feeds 3-channel '
-            f'(RGB/BGR) images. A matching single-image export is needed.')
+            raise ValueError(f'{model_path} is a frame-stacked video ONNX model: its input expects {channels} '
+                             f'channels ({frames} stacked frames x RGB), not a single 3-channel image. This '
+                             f'image pipeline cannot run it as-is - use the model\'s dedicated video tool '
+                             f'(e.g. Kim2091\'s SCUNet for TSCUNet/SCUNet-video releases), a video backend, or '
+                             f'a single-frame (3-channel) export of the same model.')
+        raise ValueError(f'{model_path} expects {channels} input channels, but this pipeline feeds 3-channel '
+                         f'(RGB/BGR) images. A matching single-image export is needed.')
 
     output_name = session.get_outputs()[0].name
     meta = {
@@ -666,7 +651,7 @@ def load_onnx_model(model_path: str, providers=None, session_options=None, provi
         output_shape = list(session.get_outputs()[0].shape)
         if len(output_shape) == 4:
             out_h, out_w = output_shape[2], output_shape[3]
-    except Exception:
+    except Exception:  # nosec B110 - the shape hint is best-effort only
         pass
     if all(isinstance(d, int) for d in (in_h, in_w, out_h, out_w)) and in_h and in_w:
         if out_h % in_h == 0 and out_w % in_w == 0 and out_h // in_h == out_w // in_w:
@@ -697,7 +682,7 @@ def _probe_onnx_scale(session, meta):
         try:
             x = np.zeros((1, channels, size, size), dtype=dtype)
             out = session.run([meta['output_name']], {meta['input_name']: x})[0]
-        except Exception:
+        except Exception:  # nosec B112 - a failed probe size just falls through to the next
             continue
         if out.ndim == 4 and out.shape[2] % size == 0 and out.shape[2] // size == out.shape[3] // size:
             scale = out.shape[2] // size
@@ -757,7 +742,6 @@ class ONNXSRModelAdapter:
                              f'got {x.shape[1]} - single-image inference is not possible.')
         if x.dtype != self._np_dtype:
             x = x.astype(self._np_dtype, copy=False)
-        (out,) = self.session.run([self._output_name],
-                                  {self._input_name: np.ascontiguousarray(x)})
+        (out, ) = self.session.run([self._output_name], {self._input_name: np.ascontiguousarray(x)})
         out = torch.from_numpy(np.ascontiguousarray(out))
         return out.to(dtype=img_tensor.dtype, device=img_tensor.device)

@@ -52,9 +52,8 @@ the TF check is ordered ahead of the content-based classifier.
 """
 
 import logging
-import os
-
 import numpy as np
+import os
 import torch
 
 logger = logging.getLogger('realesrgan.tf_backend')
@@ -120,8 +119,10 @@ def _import_tensorflow():
     orig = _np.issubdtype
     wrapped = False
     if not hasattr(orig, '__code__'):
+
         def _issubdtype_delegate(arg1, arg2):
             return orig(arg1, arg2)
+
         _np.issubdtype = _issubdtype_delegate
         wrapped = True
         logger.debug('[tf_backend] wrapped builtin numpy.issubdtype for the TF import '
@@ -174,48 +175,40 @@ def _validate_sr_graph(path, input_shape, output_shape, input_dtype_name, output
     remedy - the same style as load_onnx_model() in universal_loader.py.
     """
     if len(input_shape) != 4:
-        raise ValueError(
-            f'{path} has an unsupported TF model input rank {len(input_shape)} '
-            f'(shape={input_shape}); expected a 4-D image input '
-            f'[batch, height, width, channels] (the Keras/TF channels-LAST convention).')
+        raise ValueError(f'{path} has an unsupported TF model input rank {len(input_shape)} '
+                         f'(shape={input_shape}); expected a 4-D image input '
+                         f'[batch, height, width, channels] (the Keras/TF channels-LAST convention).')
     if len(output_shape) != 4:
-        raise ValueError(
-            f'{path} has an unsupported TF model output rank {len(output_shape)} '
-            f'(shape={output_shape}); expected a 4-D image output '
-            f'[batch, height, width, channels] - this pipeline finalizes color images.')
+        raise ValueError(f'{path} has an unsupported TF model output rank {len(output_shape)} '
+                         f'(shape={output_shape}); expected a 4-D image output '
+                         f'[batch, height, width, channels] - this pipeline finalizes color images.')
     batch = input_shape[0]
     if isinstance(batch, int) and batch != 1:
-        raise ValueError(
-            f'{path} fixes the batch dimension at {batch} - this pipeline runs one image per '
-            f'model call. Re-export with a dynamic batch axis (None) or batch 1.')
+        raise ValueError(f'{path} fixes the batch dimension at {batch} - this pipeline runs one image per '
+                         f'model call. Re-export with a dynamic batch axis (None) or batch 1.')
     channels = input_shape[3]
     if isinstance(channels, int) and channels != 3:
         gray_hint = (' (grayscale images are fine - this pipeline repeats an L image to 3 channels '
                      'before the model)' if channels == 1 else '')
-        raise ValueError(
-            f'{path} expects {channels} input channels, but this pipeline feeds 3-channel '
-            f'(RGB/BGR) images{gray_hint}. A matching 3-channel-input export is needed.')
+        raise ValueError(f'{path} expects {channels} input channels, but this pipeline feeds 3-channel '
+                         f'(RGB/BGR) images{gray_hint}. A matching 3-channel-input export is needed.')
     out_channels = output_shape[3]
     if isinstance(out_channels, int) and out_channels != 3:
         if out_channels == 1:
-            raise ValueError(
-                f'{path} produces a 1-channel (grayscale) output, but this pipeline finalizes '
-                f'3-channel color output - the color/alpha bookkeeping assumes RGB. Do the '
-                f'color -> gray conversion inside the model or re-export with a 3-channel output.')
-        raise ValueError(
-            f'{path} produces {out_channels} output channels, but this pipeline finalizes '
-            f'3-channel (RGB) color output. A matching 3-channel-output export is needed.')
+            raise ValueError(f'{path} produces a 1-channel (grayscale) output, but this pipeline finalizes '
+                             f'3-channel color output - the color/alpha bookkeeping assumes RGB. Do the '
+                             f'color -> gray conversion inside the model or re-export with a 3-channel output.')
+        raise ValueError(f'{path} produces {out_channels} output channels, but this pipeline finalizes '
+                         f'3-channel (RGB) color output. A matching 3-channel-output export is needed.')
     input_dtype = _np_dtype_from_tf_name(input_dtype_name)
     if input_dtype is None:
-        raise ValueError(
-            f'{path} declares input element type "{input_dtype_name}" - unsupported here. Float '
-            f'exports (float32/float16/float64) run as-is; integer-I/O quantized exports are '
-            f'rejected because the 0-1 vs 0-255 sample convention cannot be verified from the '
-            f'graph; bfloat16 I/O cannot round-trip through numpy faithfully - re-export float32.')
+        raise ValueError(f'{path} declares input element type "{input_dtype_name}" - unsupported here. Float '
+                         f'exports (float32/float16/float64) run as-is; integer-I/O quantized exports are '
+                         f'rejected because the 0-1 vs 0-255 sample convention cannot be verified from the '
+                         f'graph; bfloat16 I/O cannot round-trip through numpy faithfully - re-export float32.')
     if _np_dtype_from_tf_name(output_dtype_name) is None:
-        raise ValueError(
-            f'{path} declares output element type "{output_dtype_name}" - unsupported here '
-            f'(the pipeline converts the output back to numpy). Re-export with float32 output.')
+        raise ValueError(f'{path} declares output element type "{output_dtype_name}" - unsupported here '
+                         f'(the pipeline converts the output back to numpy). Re-export with float32 output.')
     return input_dtype
 
 
@@ -248,11 +241,10 @@ def _validate_fixed_shape_run(wrapper, meta, path):
             logger.info(f'[tf_backend] {os.path.basename(path)}: fixed input spec {in_h}x{in_w} probed '
                         f'OK at {probe_h}x{probe_w} - graph is shape-agnostic and runs at any image size.')
             return
-    raise ValueError(
-        f'{path} declares a fixed input sample size {in_h}x{in_w}, and its graph fails on every '
-        f'other size probed {probe_sizes} - the graph is size-dependent, so RealESRGANer cannot '
-        f'feed it arbitrary images or tiles. Re-export with dynamic spatial dims '
-        f'(Keras: Input(shape=(None, None, 3))). Original error: {last_error}') from last_error
+    raise ValueError(f'{path} declares a fixed input sample size {in_h}x{in_w}, and its graph fails on every '
+                     f'other size probed {probe_sizes} - the graph is size-dependent, so RealESRGANer cannot '
+                     f'feed it arbitrary images or tiles. Re-export with dynamic spatial dims '
+                     f'(Keras: Input(shape=(None, None, 3))). Original error: {last_error}') from last_error
 
 
 class TFSRModelAdapter:
@@ -326,14 +318,12 @@ class TFSRModelAdapter:
         return out.to(dtype=img_tensor.dtype, device=img_tensor.device)
 
 
-def _finish_load(path, run_callable, is_signature, input_spec, output_spec, input_dtype_name,
-                 output_dtype_name, fmt):
+def _finish_load(path, run_callable, is_signature, input_spec, output_spec, input_dtype_name, output_dtype_name, fmt):
     """Shared tail of both load paths: contract validation -> adapter ->
     fixed-size probe. Returns the TFSRModelAdapter."""
     input_shape = _shape_list(input_spec)
     output_shape = _shape_list(output_spec)
-    input_dtype = _validate_sr_graph(path, input_shape, output_shape, input_dtype_name,
-                                     output_dtype_name)
+    input_dtype = _validate_sr_graph(path, input_shape, output_shape, input_dtype_name, output_dtype_name)
     meta = {
         'backend': 'tensorflow',
         # callers log meta['arch'] for every backend; Keras graphs carry no
@@ -363,9 +353,8 @@ def _load_tf_keras_h5(tf, path):
     inputs = list(model.inputs)
     outputs = list(model.outputs)
     if len(inputs) != 1:
-        raise ValueError(
-            f'{path} declares {len(inputs)} inputs - this pipeline feeds a single NHWC image. '
-            f'Merge the inputs or re-export a single-input model.')
+        raise ValueError(f'{path} declares {len(inputs)} inputs - this pipeline feeds a single NHWC image. '
+                         f'Merge the inputs or re-export a single-input model.')
     if len(outputs) > 1:
         ignored = outputs[1:]
         logger.warning(f'[tf_backend] {path} declares {len(outputs)} outputs - using the first; '
@@ -381,11 +370,14 @@ def _load_tf_keras_h5(tf, path):
     if hasattr(model, 'input_spec'):
         try:
             model.input_spec = None
-        except Exception:  # noqa: BLE001 - clearing the spec is best effort
+        except Exception:  # noqa: BLE001 - clearing the spec is best effort  # nosec B110
             pass
     return _finish_load(
-        path, model, is_signature=False,
-        input_spec=input_tensor.shape, output_spec=output_tensor.shape,
+        path,
+        model,
+        is_signature=False,
+        input_spec=input_tensor.shape,
+        output_spec=output_tensor.shape,
         input_dtype_name=_dtype_name(input_tensor.dtype),
         output_dtype_name=_dtype_name(output_tensor.dtype),
         fmt='h5')
@@ -406,29 +398,25 @@ def _load_tf_saved_model(tf, path):
     signatures = getattr(loaded, 'signatures', None)
     if not signatures or 'serving_default' not in signatures:
         available = sorted(signatures.keys()) if signatures else []
-        raise ValueError(
-            f'{path} has no "serving_default" signature (available: {available}) - this pipeline '
-            f'runs SavedModels through their serving signature. Re-export with '
-            f'tf.keras.Model.export() (Keras 3) or save the model with its default serving '
-            f'signature, or use the .h5 form of the same model.')
+        raise ValueError(f'{path} has no "serving_default" signature (available: {available}) - this pipeline '
+                         f'runs SavedModels through their serving signature. Re-export with '
+                         f'tf.keras.Model.export() (Keras 3) or save the model with its default serving '
+                         f'signature, or use the .h5 form of the same model.')
     run = signatures['serving_default']
 
     signature_input = getattr(run, 'structured_input_signature', None)
     if signature_input is None:
-        raise ValueError(
-            f'{path} serving_default does not expose a structured input signature - this pipeline '
-            f'cannot verify it feeds a single 4-D image. Re-export via tf.keras.Model.export().')
+        raise ValueError(f'{path} serving_default does not expose a structured input signature - this pipeline '
+                         f'cannot verify it feeds a single 4-D image. Re-export via tf.keras.Model.export().')
     args, kwargs = signature_input
     specs = list(args) + list(kwargs.values())
     if len(specs) != 1:
-        raise ValueError(
-            f'{path} declares {len(specs)} signature inputs - this pipeline feeds a single NHWC '
-            f'image. Merge the inputs or re-export a single-input model.')
+        raise ValueError(f'{path} declares {len(specs)} signature inputs - this pipeline feeds a single NHWC '
+                         f'image. Merge the inputs or re-export a single-input model.')
     input_spec = specs[0].shape
     if input_spec.rank is None:
-        raise ValueError(
-            f'{path} serving_default does not declare a static input rank - this pipeline cannot '
-            f'verify a 4-D image graph. Re-export via tf.keras.Model.export().')
+        raise ValueError(f'{path} serving_default does not declare a static input rank - this pipeline cannot '
+                         f'verify a 4-D image graph. Re-export via tf.keras.Model.export().')
 
     structured_outputs = getattr(run, 'structured_outputs', None)
     if isinstance(structured_outputs, dict):
@@ -438,13 +426,15 @@ def _load_tf_saved_model(tf, path):
     else:
         output_spec = structured_outputs
     if output_spec is None:
-        raise ValueError(
-            f'{path} serving_default does not expose a structured output - this pipeline cannot '
-            f'verify a 4-D image graph. Re-export via tf.keras.Model.export().')
+        raise ValueError(f'{path} serving_default does not expose a structured output - this pipeline cannot '
+                         f'verify a 4-D image graph. Re-export via tf.keras.Model.export().')
 
     return _finish_load(
-        path, run, is_signature=True,
-        input_spec=input_spec, output_spec=output_spec.shape,
+        path,
+        run,
+        is_signature=True,
+        input_spec=input_spec,
+        output_spec=output_spec.shape,
         input_dtype_name=_dtype_name(specs[0].dtype),
         output_dtype_name=_dtype_name(output_spec.dtype),
         fmt='savedmodel')

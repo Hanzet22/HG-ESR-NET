@@ -23,12 +23,11 @@ Usage
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
 from unittest import mock
-
-import numpy as np
 
 _OK = 0
 
@@ -50,6 +49,7 @@ def _export_tiny(path):
     import torch
 
     class _Tiny(torch.nn.Module):
+
         def __init__(self):
             super().__init__()
             self.upsample = torch.nn.Upsample(scale_factor=2, mode='nearest')
@@ -61,33 +61,56 @@ def _export_tiny(path):
             return self.conv(self.upsample(x))
 
     try:
-        torch.onnx.export(_Tiny().eval(), torch.rand(1, 3, 16, 16), path,
-                          input_names=['input'], output_names=['output'],
-                          dynamic_axes={'input': {0: 'b', 2: 'h', 3: 'w'}},
-                          opset_version=17, dynamo=False)
+        torch.onnx.export(
+            _Tiny().eval(),
+            torch.rand(1, 3, 16, 16),
+            path,
+            input_names=['input'],
+            output_names=['output'],
+            dynamic_axes={'input': {
+                0: 'b',
+                2: 'h',
+                3: 'w'
+            }},
+            opset_version=17,
+            dynamo=False)
     except TypeError:
-        torch.onnx.export(_Tiny().eval(), torch.rand(1, 3, 16, 16), path,
-                          input_names=['input'], output_names=['output'],
-                          dynamic_axes={'input': {0: 'b', 2: 'h', 3: 'w'}},
-                          opset_version=17)
+        torch.onnx.export(
+            _Tiny().eval(),
+            torch.rand(1, 3, 16, 16),
+            path,
+            input_names=['input'],
+            output_names=['output'],
+            dynamic_axes={'input': {
+                0: 'b',
+                2: 'h',
+                3: 'w'
+            }},
+            opset_version=17)
 
 
 def _clip_cfr_audio(path):
     import subprocess as sp
-    sp.run(['ffmpeg', '-y', '-loglevel', 'error',
-            '-f', 'lavfi', '-i', 'testsrc=duration=1:size=64x48:rate=24',
-            '-f', 'lavfi', '-i', 'sine=frequency=440:duration=1',
-            '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-shortest', path], check=True)
+    ffmpeg = shutil.which('ffmpeg') or 'ffmpeg'
+    sp.run([
+        ffmpeg, '-y', '-loglevel', 'error', '-f', 'lavfi', '-i', 'testsrc=duration=1:size=64x48:rate=24', '-f', 'lavfi',
+        '-i', 'sine=frequency=440:duration=1', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-shortest',
+        path
+    ],
+           check=True)
 
 
 def _clip_vfr(path):
     import subprocess as sp
+
     # rate=48 so every PTS lands on an integer tick (fractional ticks at
     # rate=24 make ffmpeg silently DROP frames - see test_video_integration)
-    sp.run(['ffmpeg', '-y', '-loglevel', 'error',
-            '-f', 'lavfi', '-i', 'testsrc=duration=1:size=64x48:rate=48',
-            '-vf', "setpts='if(lt(N,8),N,3*N-16)/48/TB'", '-vsync', 'vfr',
-            '-c:v', 'libx264', '-pix_fmt', 'yuv420p', path], check=True)
+    ffmpeg = shutil.which('ffmpeg') or 'ffmpeg'
+    sp.run([
+        ffmpeg, '-y', '-loglevel', 'error', '-f', 'lavfi', '-i', 'testsrc=duration=1:size=64x48:rate=48', '-vf',
+        "setpts='if(lt(N,8),N,3*N-16)/48/TB'", '-vsync', 'vfr', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', path
+    ],
+           check=True)
 
 
 def _av_streams(path):
@@ -111,8 +134,9 @@ def _pts_deltas_seconds(path):
 
 def check_resolver():
     print('=== 1. _resolve_video_transport ===')
-    from inference_realesrgan import _resolve_video_transport
     import logging
+
+    from inference_realesrgan import _resolve_video_transport
 
     logger = logging.getLogger('realesrgan.cli')
     logger.setLevel(logging.CRITICAL)
@@ -134,17 +158,16 @@ def check_resolver():
 def check_run_av_audio(tmp, onnx_path, src):
     print('=== 2. Run A: --av_transport av on h264+AAC (audio copied) ===')
     outdir = os.path.join(tmp, 'outA')
-    out = _run_cli(['-i', src, '-o', outdir, '--video', '--model_path', onnx_path,
-                    '-t', '0', '--fp32', '--outscale', '2', '--suffix', 'vout',
-                    '--av_transport', 'av'])
+    _run_cli([
+        '-i', src, '-o', outdir, '--video', '--model_path', onnx_path, '-t', '0', '--fp32', '--outscale', '2',
+        '--suffix', 'vout', '--av_transport', 'av'
+    ])
     dst = os.path.join(outdir, 'src_vout.mp4')
     assert os.path.isfile(dst), dst
     streams = _av_streams(dst)
     kinds = [k for k, _ in streams]
     assert 'audio' in kinds, f'audio stream missing: {streams}'
     ok(f'audio stream copied: {streams}')
-    with __import__('av').open(dst) as c:
-        v_dur = float(c.duration / __import__('av').time_base) if False else None
     deltas = _pts_deltas_seconds(dst)
     assert deltas, 'no frames decoded'
     ok(f'{len(deltas) + 1} frames decoded, timing preserved')
@@ -155,9 +178,10 @@ def check_manifest(tmp, onnx_path, src, expected_audio):
     print('=== 3. manifest record transport fields ===')
     outdir = os.path.join(tmp, 'outM')
     manifest = os.path.join(tmp, 'manifest.json')
-    _run_cli(['-i', src, '-o', outdir, '--video', '--model_path', onnx_path,
-              '-t', '0', '--fp32', '--outscale', '2', '--suffix', 'vout',
-              '--av_transport', 'av', '--run_manifest', manifest])
+    _run_cli([
+        '-i', src, '-o', outdir, '--video', '--model_path', onnx_path, '-t', '0', '--fp32', '--outscale', '2',
+        '--suffix', 'vout', '--av_transport', 'av', '--run_manifest', manifest
+    ])
     data = json.load(open(manifest))
     rec = [r for r in data['records'] if r.get('transport') == 'av']
     assert rec, data['records']
@@ -171,9 +195,10 @@ def check_manifest(tmp, onnx_path, src, expected_audio):
 def check_run_auto(tmp, onnx_path, src):
     print('=== 4. Run B: --av_transport auto selects PyAV ===')
     outdir = os.path.join(tmp, 'outB')
-    out = _run_cli(['-i', src, '-o', outdir, '--video', '--model_path', onnx_path,
-                    '-t', '0', '--fp32', '--outscale', '2', '--suffix', 'vout',
-                    '--av_transport', 'auto'])
+    out = _run_cli([
+        '-i', src, '-o', outdir, '--video', '--model_path', onnx_path, '-t', '0', '--fp32', '--outscale', '2',
+        '--suffix', 'vout', '--av_transport', 'auto'
+    ])
     assert 'video transport: PyAV' in out, 'auto did not log the PyAV selection'
     streams = [k for k, _ in _av_streams(os.path.join(outdir, 'src_vout.mp4'))]
     assert 'audio' in streams
@@ -183,9 +208,10 @@ def check_run_auto(tmp, onnx_path, src):
 def check_run_cv2(tmp, onnx_path, src):
     print('=== 5. Run C: --av_transport cv2 (no audio, documented baseline) ===')
     outdir = os.path.join(tmp, 'outC')
-    out = _run_cli(['-i', src, '-o', outdir, '--video', '--model_path', onnx_path,
-                    '-t', '0', '--fp32', '--outscale', '2', '--suffix', 'vout',
-                    '--av_transport', 'cv2', '--check-output'])
+    out = _run_cli([
+        '-i', src, '-o', outdir, '--video', '--model_path', onnx_path, '-t', '0', '--fp32', '--outscale', '2',
+        '--suffix', 'vout', '--av_transport', 'cv2', '--check-output'
+    ])
     dst = os.path.join(outdir, 'src_vout.mp4')
     streams = [k for k, _ in _av_streams(dst)]
     assert 'audio' not in streams, f'cv2 transport unexpectedly kept audio: {streams}'
@@ -197,9 +223,10 @@ def check_run_cv2(tmp, onnx_path, src):
 def check_run_vfi_combo(tmp, onnx_path, src):
     print('=== 6. Run D: --av_transport av --vfi 2 (honest cv2 fallback) ===')
     outdir = os.path.join(tmp, 'outD')
-    out = _run_cli(['-i', src, '-o', outdir, '--video', '--model_path', onnx_path,
-                    '-t', '0', '--fp32', '--outscale', '2', '--suffix', 'vout',
-                    '--av_transport', 'av', '--vfi', '2'])
+    out = _run_cli([
+        '-i', src, '-o', outdir, '--video', '--model_path', onnx_path, '-t', '0', '--fp32', '--outscale', '2',
+        '--suffix', 'vout', '--av_transport', 'av', '--vfi', '2'
+    ])
     assert 'PyAV transport is' in out and 'cv2 transport' in out, \
         'the --vfi incompatibility warning was not logged'
     streams = [k for k, _ in _av_streams(os.path.join(outdir, 'src_vout.mp4'))]
@@ -211,9 +238,10 @@ def check_run_vfr(tmp, onnx_path, src, vfr_src):
     print('=== 7. Run E: VFR clip through the CLI in av mode (PTS preserved) ===')
     outdir = os.path.join(tmp, 'outE')
     manifest = os.path.join(tmp, 'manifestE.json')
-    _run_cli(['-i', vfr_src, '-o', outdir, '--video', '--model_path', onnx_path,
-              '-t', '0', '--fp32', '--outscale', '2', '--suffix', 'vout',
-              '--av_transport', 'av', '--run_manifest', manifest])
+    _run_cli([
+        '-i', vfr_src, '-o', outdir, '--video', '--model_path', onnx_path, '-t', '0', '--fp32', '--outscale', '2',
+        '--suffix', 'vout', '--av_transport', 'av', '--run_manifest', manifest
+    ])
     src_deltas = _pts_deltas_seconds(vfr_src)
     dst_deltas = _pts_deltas_seconds(os.path.join(outdir, 'vfr_vout.mp4'))
     assert len(set(src_deltas)) > 1, 'source is not actually VFR'
@@ -227,7 +255,7 @@ def check_run_vfr(tmp, onnx_path, src, vfr_src):
 
 def main():
     print('=== 0. Assets: tiny ONNX + h264/AAC + VFR clips ===')
-    with tempfile.TemporaryDirectory(dir='/tmp') as tmp:
+    with tempfile.TemporaryDirectory() as tmp:
         onnx_path = os.path.join(tmp, 'tiny.onnx')
         _export_tiny(onnx_path)
         src = os.path.join(tmp, 'src.mp4')

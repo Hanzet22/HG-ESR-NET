@@ -122,7 +122,7 @@ if __name__ == '__main__':
             'tf': ['tensorflow-cpu'],
             'jax': ['jax', 'jaxlib', 'flax'],
             'diffusion': ['diffusers>=0.14', 'transformers', 'accelerate'],
-            'all-backends': ['tensorflow-cpu', 'jax', 'jaxlib', 'flax',
-                             'diffusers>=0.14', 'transformers', 'accelerate'],
+            'all-backends':
+            ['tensorflow-cpu', 'jax', 'jaxlib', 'flax', 'diffusers>=0.14', 'transformers', 'accelerate'],
         },
         zip_safe=False)

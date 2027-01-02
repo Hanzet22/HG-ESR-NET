@@ -79,12 +79,11 @@ result reports status 'partial' with the frames written so far.
 """
 
 import logging
+import numpy as np
 import os
 import time
 from dataclasses import dataclass
 from fractions import Fraction
-
-import numpy as np
 
 logger = logging.getLogger('realesrgan.video_av_transport')
 
@@ -107,11 +106,10 @@ def _ensure_av():
     try:
         import av
     except ImportError as e:
-        raise RuntimeError(
-            'PyAV (av) is not installed - install it with `pip install av` to '
-            'use the AV transport (probe_media / decode_frames / encode_frames / '
-            'process_video_av). The cv2-based realesrgan.video_engine remains '
-            'available without it.') from e
+        raise RuntimeError('PyAV (av) is not installed - install it with `pip install av` to '
+                           'use the AV transport (probe_media / decode_frames / encode_frames / '
+                           'process_video_av). The cv2-based realesrgan.video_engine remains '
+                           'available without it.') from e
     return av
 
 
@@ -262,8 +260,7 @@ class _FrameDecoder:
         videos = self._container.streams.video
         if not videos:
             self._container.close()
-            raise ValueError(
-                f'No video stream in {input_path} - nothing for decode_frames to yield.')
+            raise ValueError(f'No video stream in {input_path} - nothing for decode_frames to yield.')
         self._stream = videos[0]
         cc = self._stream.codec_context
         self.codec = cc.name
@@ -316,13 +313,13 @@ class _FrameDecoder:
         self._closed = True
         try:
             self._container.close()
-        except Exception:  # noqa: BLE001 - best-effort release
+        except Exception:  # noqa: BLE001 - best-effort release  # nosec B110
             pass
 
     def __del__(self):
         try:
             self.close()
-        except Exception:  # noqa: BLE001 - never raise from __del__
+        except Exception:  # noqa: BLE001 - never raise from __del__  # nosec B110
             pass
 
 
@@ -367,19 +364,25 @@ def _as_frame_packet(item):
     else:
         arr = item
         item = None
-    if not (isinstance(arr, np.ndarray) and arr.ndim == 3 and arr.shape[2] == 3
-            and arr.dtype == np.uint8):
-        raise ValueError(
-            f'frame_iter must yield FramePacket or uint8 HxWx3 (BGR) arrays, got '
-            f'{type(arr).__name__} with dtype {getattr(arr, "dtype", None)}. '
-            f'Frames are BGR to match the cv2 convention RealESRGANer.enhance uses.')
+    if not (isinstance(arr, np.ndarray) and arr.ndim == 3 and arr.shape[2] == 3 and arr.dtype == np.uint8):
+        raise ValueError(f'frame_iter must yield FramePacket or uint8 HxWx3 (BGR) arrays, got '
+                         f'{type(arr).__name__} with dtype {getattr(arr, "dtype", None)}. '
+                         f'Frames are BGR to match the cv2 convention RealESRGANer.enhance uses.')
     return item if item is not None else FramePacket(frame=arr)
 
 
-def encode_frames(output_path, frame_iter, fps=None, pts_seconds_iter=None,
-                  audio_source=None, vcodec='libx264', pix_fmt='yuv420p',
-                  audio_codec='aac', rotation=None, color=None,
-                  progress_every=0, log=None):
+def encode_frames(output_path,
+                  frame_iter,
+                  fps=None,
+                  pts_seconds_iter=None,
+                  audio_source=None,
+                  vcodec='libx264',
+                  pix_fmt='yuv420p',
+                  audio_codec='aac',
+                  rotation=None,
+                  color=None,
+                  progress_every=0,
+                  log=None):
     """Encode frames to output_path while preserving their timing.
 
     Timing precedence: pts_seconds_iter > FramePacket.pts_seconds > fps
@@ -433,10 +436,9 @@ def encode_frames(output_path, frame_iter, fps=None, pts_seconds_iter=None,
         pts_iter = None
         fps_frac = Fraction(fps).limit_denominator(TIMESTAMP_TIMEBASE)
     else:
-        raise ValueError(
-            'No timing source for the output: pass fps, pts_seconds_iter, or '
-            'FramePackets carrying pts_seconds. Section 15.3 forbids inventing '
-            'constant timing for VFR sources - pick the timing deliberately.')
+        raise ValueError('No timing source for the output: pass fps, pts_seconds_iter, or '
+                         'FramePackets carrying pts_seconds. Section 15.3 forbids inventing '
+                         'constant timing for VFR sources - pick the timing deliberately.')
 
     out_dir = os.path.dirname(os.path.abspath(output_path))
     if out_dir:
@@ -447,13 +449,12 @@ def encode_frames(output_path, frame_iter, fps=None, pts_seconds_iter=None,
     vcc.width = int(w)
     vcc.height = int(h)
     vcc.pix_fmt = pix_fmt
-    vcc.time_base = (Fraction(1, fps_frac) if timing_mode == 'constant_fps'
-                     else Fraction(1, TIMESTAMP_TIMEBASE))
+    vcc.time_base = (Fraction(1, fps_frac) if timing_mode == 'constant_fps' else Fraction(1, TIMESTAMP_TIMEBASE))
     side_data_carried = []
     if color:
         carried = []
-        for key, attr in (('primaries', 'color_primaries'), ('transfer', 'color_trc'),
-                          ('matrix', 'colorspace'), ('range', 'color_range')):
+        for key, attr in (('primaries', 'color_primaries'), ('transfer', 'color_trc'), ('matrix', 'colorspace'),
+                          ('range', 'color_range')):
             value = color.get(key)
             if value is not None and value not in _COLOR_UNSPECIFIED:
                 try:
@@ -463,14 +464,12 @@ def encode_frames(output_path, frame_iter, fps=None, pts_seconds_iter=None,
                     log.warning(f'could not carry color {key}={value} to the output '
                                 f'codec context: {type(e).__name__}: {e}')
         if carried:
-            side_data_carried.append(
-                'color ' + '/'.join(carried) + ' (copied from source codec context)')
+            side_data_carried.append('color ' + '/'.join(carried) + ' (copied from source codec context)')
     effective_rotation = rotation if rotation is not None else first.rotation
     if effective_rotation:
         try:
             v_stream.set_display_rotation(float(effective_rotation))
-            side_data_carried.append(
-                f'rotation (display matrix, {float(effective_rotation):g} deg)')
+            side_data_carried.append(f'rotation (display matrix, {float(effective_rotation):g} deg)')
         except Exception as e:  # noqa: BLE001 - carry is best-effort
             log.warning(f'could not carry rotation {effective_rotation}: '
                         f'{type(e).__name__}: {e}')
@@ -502,8 +501,7 @@ def encode_frames(output_path, frame_iter, fps=None, pts_seconds_iter=None,
                 audio_mode = 'reencode'
                 a_stream = out.add_stream(audio_codec)
                 reenc_rate = int(audio_in.codec_context.rate)
-                reenc_layout = _layout_name(int(audio_in.codec_context.channels),
-                                            audio_in.codec_context.layout.name)
+                reenc_layout = _layout_name(int(audio_in.codec_context.channels), audio_in.codec_context.layout.name)
                 acc = a_stream.codec_context
                 acc.time_base = Fraction(1, reenc_rate)
                 acc.rate = reenc_rate
@@ -516,8 +514,7 @@ def encode_frames(output_path, frame_iter, fps=None, pts_seconds_iter=None,
                     acc.format = 'fltp'
                 except Exception as e:  # noqa: BLE001
                     log.warning(f'could not set output audio sample format ({e})')
-                resampler = av.AudioResampler(format='fltp', layout=reenc_layout,
-                                              rate=reenc_rate)
+                resampler = av.AudioResampler(format='fltp', layout=reenc_layout, rate=reenc_rate)
             else:
                 audio_mode = 'copy'
                 a_stream = out.add_stream_from_template(audio_in)
@@ -525,6 +522,7 @@ def encode_frames(output_path, frame_iter, fps=None, pts_seconds_iter=None,
     out.start_encoding()
     audio_packets = iter(audio_src.demux(audio_in)) if audio_in is not None else iter(())
     audio_pending = None
+    audio_count = 0
 
     def _mux_audio(packet):
         nonlocal audio_pending, audio_count
@@ -559,8 +557,9 @@ def encode_frames(output_path, frame_iter, fps=None, pts_seconds_iter=None,
                 if audio_pending.pts is None and audio_pending.dts is None:
                     audio_pending = None  # end-of-stream marker, nothing to mux
                     continue
-            apt = (float(audio_pending.pts) * float(audio_in.time_base)
-                   if audio_pending.pts is not None and audio_in.time_base else None)
+            apt = (
+                float(audio_pending.pts) *
+                float(audio_in.time_base) if audio_pending.pts is not None and audio_in.time_base else None)
             if apt is None or apt <= upto_seconds:
                 _mux_audio(audio_pending)
             else:
@@ -568,7 +567,7 @@ def encode_frames(output_path, frame_iter, fps=None, pts_seconds_iter=None,
 
     def _drain_audio():
         """Mux everything still buffered / left in the source audio stream."""
-        nonlocal audio_pending
+        nonlocal audio_pending, audio_count
         if audio_mode == 'none':
             return
         while True:
@@ -587,7 +586,6 @@ def encode_frames(output_path, frame_iter, fps=None, pts_seconds_iter=None,
                 audio_count += 1
 
     written = 0
-    audio_count = 0
     pts_written = []
     prev_pts_val = None
     interrupted = False
@@ -596,41 +594,35 @@ def encode_frames(output_path, frame_iter, fps=None, pts_seconds_iter=None,
         nonlocal written, prev_pts_val
         arr = pkt.frame
         if (arr.shape[1], arr.shape[0]) != (w, h):
-            raise ValueError(
-                f'upsampler output size changed mid-stream: first frame was '
-                f'{w}x{h}, frame {written + 1} is {arr.shape[1]}x{arr.shape[0]}.')
+            raise ValueError(f'upsampler output size changed mid-stream: first frame was '
+                             f'{w}x{h}, frame {written + 1} is {arr.shape[1]}x{arr.shape[0]}.')
         if timing_mode == 'explicit_pts':
             raw = next(pts_iter, None)
             if raw is None:
-                raise ValueError(
-                    f'pts_seconds_iter ran out of values at frame {written + 1} '
-                    f'({written} frames encoded so far).')
+                raise ValueError(f'pts_seconds_iter ran out of values at frame {written + 1} '
+                                 f'({written} frames encoded so far).')
             seconds = float(raw)
         elif timing_mode == 'packet_pts':
             if pkt.pts_seconds is None:
-                raise ValueError(
-                    f'frame {written + 1} carries no pts_seconds and neither fps nor '
-                    f'pts_seconds_iter was given - it cannot be placed in time.')
+                raise ValueError(f'frame {written + 1} carries no pts_seconds and neither fps nor '
+                                 f'pts_seconds_iter was given - it cannot be placed in time.')
             seconds = float(pkt.pts_seconds)
         else:
             seconds = None
-        pts_val = (int(round(seconds * TIMESTAMP_TIMEBASE)) if seconds is not None
-                   else written)
+        pts_val = (int(round(seconds * TIMESTAMP_TIMEBASE)) if seconds is not None else written)
         if prev_pts_val is not None and pts_val < prev_pts_val:
-            raise ValueError(
-                f'frame {written + 1} timestamps went backwards (pts {pts_val} after '
-                f'{prev_pts_val} in codec time_base units) - output timestamps must '
-                f'be non-decreasing.')
+            raise ValueError(f'frame {written + 1} timestamps went backwards (pts {pts_val} after '
+                             f'{prev_pts_val} in codec time_base units) - output timestamps must '
+                             f'be non-decreasing.')
         prev_pts_val = pts_val
-        upto = seconds if seconds is not None else (
-            pts_val / float(fps_frac) if timing_mode == 'constant_fps' else None)
+        upto = seconds if seconds is not None else (pts_val /
+                                                    float(fps_frac) if timing_mode == 'constant_fps' else None)
         _pull_audio(upto)
         frame = av.VideoFrame.from_ndarray(arr, format='bgr24')
         frame.pts = pts_val
         out.mux(v_stream.encode(frame))
         written += 1
-        pts_written.append(seconds if seconds is not None
-                           else pts_val / float(fps_frac))
+        pts_written.append(seconds if seconds is not None else pts_val / float(fps_frac))
         if progress_every > 0 and written % progress_every == 0:
             log.info(f'progress: {written} frames encoded to {output_path}')
 
@@ -668,12 +660,10 @@ def encode_frames(output_path, frame_iter, fps=None, pts_seconds_iter=None,
             fps_out = 1.0 / deltas[0]
         elif span > 0:
             fps_out = (written - 1) / span
-        last_dur = (1.0 / float(fps_frac) if timing_mode == 'constant_fps'
-                    else deltas[-1] if deltas else 0.0)
+        last_dur = (1.0 / float(fps_frac) if timing_mode == 'constant_fps' else deltas[-1] if deltas else 0.0)
         duration_written = pts_written[-1] + last_dur
     elif written == 1:
-        duration_written = pts_written[0] + (1.0 / float(fps_frac)
-                                             if timing_mode == 'constant_fps' else 0.0)
+        duration_written = pts_written[0] + (1.0 / float(fps_frac) if timing_mode == 'constant_fps' else 0.0)
         fps_out = float(fps_frac) if timing_mode == 'constant_fps' else None
 
     log.info(f'encoded {written} frames to {output_path} ({timing_mode}, time_base '
@@ -706,14 +696,19 @@ def _output_video_timestamps(av, path):
             return []
         stream = videos[0]
         tb = float(stream.time_base)
-        pts_list = sorted(float(p.pts) * tb for p in container.demux(stream)
-                          if p.pts is not None)
+        pts_list = sorted(float(p.pts) * tb for p in container.demux(stream) if p.pts is not None)
     return pts_list
 
 
-def process_video_av(upsampler, input_path, output_path, outscale=None,
-                     progress_every=30, log=None, vcodec='libx264',
-                     pix_fmt='yuv420p', audio_codec='aac'):
+def process_video_av(upsampler,
+                     input_path,
+                     output_path,
+                     outscale=None,
+                     progress_every=30,
+                     log=None,
+                     vcodec='libx264',
+                     pix_fmt='yuv420p',
+                     audio_codec='aac'):
     """AV-transport equivalent of video_engine.process_video - timestamps,
     audio, rotation, and color metadata carried through.
 
@@ -774,19 +769,30 @@ def process_video_av(upsampler, input_path, output_path, outscale=None,
     error = None
     status = 'failed'
     try:
+
         def _enhanced_packets():
             for pkt in decoder:
                 out, _ = upsampler.enhance(pkt.frame, outscale=outscale)
-                yield FramePacket(frame=out, pts=pkt.pts, pts_seconds=pkt.pts_seconds,
-                                  duration=pkt.duration, is_keyframe=pkt.is_keyframe,
-                                  rotation=pkt.rotation)
+                yield FramePacket(
+                    frame=out,
+                    pts=pkt.pts,
+                    pts_seconds=pkt.pts_seconds,
+                    duration=pkt.duration,
+                    is_keyframe=pkt.is_keyframe,
+                    rotation=pkt.rotation)
 
         enc = encode_frames(
-            output_path, _enhanced_packets(),
+            output_path,
+            _enhanced_packets(),
             fps=fps_in if fps_in > 0 else None,
-            audio_source=input_path, vcodec=vcodec, pix_fmt=pix_fmt,
-            audio_codec=audio_codec, rotation=decoder.rotation,
-            color=v_in.get('color'), progress_every=progress_every, log=log)
+            audio_source=input_path,
+            vcodec=vcodec,
+            pix_fmt=pix_fmt,
+            audio_codec=audio_codec,
+            rotation=decoder.rotation,
+            color=v_in.get('color'),
+            progress_every=progress_every,
+            log=log)
         frames_read = decoder.frames_read
         frames_written = enc['frames_encoded']
         if enc['interrupted']:
@@ -835,16 +841,15 @@ def process_video_av(upsampler, input_path, output_path, outscale=None,
                 duration_out = probe_out['duration'] or duration_out
                 in_ts = list(decoder.timestamps_seconds)
                 tol = max(0.02, (0.25 / fps_in) if fps_in > 0 else 0.02)
-                vfr_preserved = (len(out_ts) == len(in_ts)
-                                 and all(abs(o - i) <= tol for o, i in zip(out_ts, in_ts)))
+                vfr_preserved = (len(out_ts) == len(in_ts) and all(abs(o - i) <= tol for o, i in zip(out_ts, in_ts)))
                 if not vfr_preserved:
                     status = 'failed'
                     error = (f'output timestamps do not match the input within '
                              f'{tol:.4f}s (in: {len(in_ts)} pts, out: {len(out_ts)} pts) '
                              f'- the mux stage must not re-time frames (section 15.3)')
                 else:
-                    reported = next((s['frame_count_estimate'] for s in probe_out['streams']
-                                     if s['type'] == 'video'), None)
+                    reported = next((s['frame_count_estimate'] for s in probe_out['streams'] if s['type'] == 'video'),
+                                    None)
                     if reported is not None and reported != frames_written:
                         log.warning(f'output container reports {reported} frames for '
                                     f'{frames_written} written - container metadata can '
@@ -873,13 +878,11 @@ def process_video_av(upsampler, input_path, output_path, outscale=None,
     side_data_carried = list(enc['side_data_carried']) if enc else []
     side_data_dropped = []
     if probe_in['n_subtitle_streams']:
-        side_data_dropped.append(
-            f'{probe_in["n_subtitle_streams"]} subtitle stream(s) (inventoried, '
-            f'never written by this transport)')
+        side_data_dropped.append(f'{probe_in["n_subtitle_streams"]} subtitle stream(s) (inventoried, '
+                                 f'never written by this transport)')
     if enc is not None:
         for name in sorted(decoder.side_data_seen - {'DISPLAYMATRIX'}):
-            side_data_dropped.append(
-                f'frame side data {name} (observed in decode, not carried)')
+            side_data_dropped.append(f'frame side data {name} (observed in decode, not carried)')
 
     throughput = (frames_written / elapsed) if elapsed > 0 else 0.0
     result = {

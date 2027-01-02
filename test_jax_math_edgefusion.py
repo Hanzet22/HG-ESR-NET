@@ -28,10 +28,9 @@ Usage
     python test_jax_math_edgefusion.py
 """
 
-import sys
-
 import cv2
 import numpy as np
+import sys
 
 _OK = 0
 
@@ -62,8 +61,8 @@ def check_edge_mask():
 
     # a hard step is nonzero in sobel's 3-px band, so the ideal edge lines
     # AND their neighbours on both sides must all be lit
-    edge_px = ([(8, c) for c in range(9, 23)] + [(23, c) for c in range(9, 23)]
-               + [(r, 8) for r in range(9, 23)] + [(r, 23) for r in range(9, 23)])
+    edge_px = ([(8, c) for c in range(9, 23)] + [(23, c) for c in range(9, 23)] + [(r, 8) for r in range(9, 23)] +
+               [(r, 23) for r in range(9, 23)])
     assert all(mask[r, c] == 1.0 for r, c in edge_px), 'square edge ring must be 1.0'
     ok(f'square edge ring fully lit ({len(edge_px)} px on the 4 ideal edge lines '
        '-> 1.0, band widened by the 3x3 dilation)')
@@ -98,8 +97,8 @@ def check_edge_mask():
     ramp = ((xs * xs + ys * ys) / 31.0).astype(np.float32)
     covers = [float(edge_mask(ramp, threshold_pct=p, dilate_px=0).mean()) for p in (50, 80, 95)]
     assert covers[0] > covers[1] > covers[2], covers
-    ok('threshold_pct sweep 50/80/95 strictly decreases coverage: '
-       + ' -> '.join(f'{c:.1%}' for c in covers) + ' (relative percentile threshold)')
+    ok('threshold_pct sweep 50/80/95 strictly decreases coverage: ' + ' -> '.join(f'{c:.1%}' for c in covers) +
+       ' (relative percentile threshold)')
 
     for bad in ({'threshold_pct': -1}, {'threshold_pct': 101}, {'dilate_px': -1}):
         try:
@@ -244,8 +243,7 @@ def check_adaptive_sharpen():
 
     out_s = adaptive_sharpen(img, smooth_amount=1.5)
     assert out_s.dtype == img.dtype and not np.array_equal(out_s, out)
-    sm = cv2.GaussianBlur(img, (0, 0), sigmaX=1.5, sigmaY=1.5,
-                          borderType=cv2.BORDER_REFLECT_101)
+    sm = cv2.GaussianBlur(img, (0, 0), sigmaX=1.5, sigmaY=1.5, borderType=cv2.BORDER_REFLECT_101)
     assert np.array_equal(out_s[44:52, 44:52], sm[44:52, 44:52])
     assert np.array_equal(out_s[0:6, 0:6], sm[0:6, 0:6])
     ok('smooth_amount=1.5 engages the gaussian flat path: deep patches (alpha 0) '
@@ -279,8 +277,8 @@ def check_registry():
        'section 8.1.3 "Edge-aware fusion and mask-guided blending", '
        'parameters documented')
 
-    for name, fn in (('edge_mask', edge_mask), ('guided_fusion', guided_fusion),
-                     ('adaptive_sharpen', adaptive_sharpen)):
+    for name, fn in (('edge_mask', edge_mask), ('guided_fusion', guided_fusion), ('adaptive_sharpen',
+                                                                                  adaptive_sharpen)):
         assert '8.1.3' in fn.__doc__, name
     assert 'HEURISTIC' in edge_mask.__doc__ and 'segmentation' in edge_mask.__doc__.lower()
     assert 'fusion' in adaptive_sharpen.__doc__

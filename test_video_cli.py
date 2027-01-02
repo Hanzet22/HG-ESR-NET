@@ -27,14 +27,13 @@ Usage
     python test_video_cli.py
 """
 
+import cv2
 import json
+import numpy as np
 import os
 import subprocess
 import sys
 import tempfile
-
-import cv2
-import numpy as np
 import torch
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
@@ -60,8 +59,18 @@ def _export_tiny_onnx(path):
             path,
             input_names=['input'],
             output_names=['output'],
-            dynamic_axes={'input': {0: 'batch', 2: 'height', 3: 'width'},
-                          'output': {0: 'batch', 2: 'height', 3: 'width'}},
+            dynamic_axes={
+                'input': {
+                    0: 'batch',
+                    2: 'height',
+                    3: 'width'
+                },
+                'output': {
+                    0: 'batch',
+                    2: 'height',
+                    3: 'width'
+                }
+            },
             opset_version=17,
             dynamo=False,
         )
@@ -73,8 +82,18 @@ def _export_tiny_onnx(path):
             path,
             input_names=['input'],
             output_names=['output'],
-            dynamic_axes={'input': {0: 'batch', 2: 'height', 3: 'width'},
-                          'output': {0: 'batch', 2: 'height', 3: 'width'}},
+            dynamic_axes={
+                'input': {
+                    0: 'batch',
+                    2: 'height',
+                    3: 'width'
+                },
+                'output': {
+                    0: 'batch',
+                    2: 'height',
+                    3: 'width'
+                }
+            },
             opset_version=17,
         )
 
@@ -93,8 +112,7 @@ def _write_ramp_clip(path, fps=24, frames=12, width=64, height=48):
 
 def _run_cli(args, label):
     """Run the real CLI as a subprocess; fail loudly (nonzero exit) on rc != 0."""
-    result = subprocess.run([sys.executable, CLI] + args, cwd=ROOT,
-                            capture_output=True, text=True)
+    result = subprocess.run([sys.executable, CLI] + args, cwd=ROOT, capture_output=True, text=True)
     if result.returncode != 0:
         print(f'  FAIL {label}: CLI exited {result.returncode}')
         print('--- stdout tail ---')
@@ -139,8 +157,10 @@ def check_assets(tmp):
 def check_run1_sequential(tmp, onnx_path, src):
     print('=== 2. Run 1: --video sequential (12 frames, 128x96) ===')
     outdir = os.path.join(tmp, 'out1')
-    out = _run_cli(['-i', src, '-o', outdir, '--video', '--model_path', onnx_path,
-                    '-t', '0', '--fp32', '--outscale', '2', '--suffix', 'vout'], 'run1')
+    out = _run_cli([
+        '-i', src, '-o', outdir, '--video', '--model_path', onnx_path, '-t', '0', '--fp32', '--outscale', '2',
+        '--suffix', 'vout'
+    ], 'run1')
     dst = os.path.join(outdir, 'clip_vout.mp4')
     assert os.path.isfile(dst), f'{dst} was not written'
     n, width, height, fps, _ = _decode(dst)
@@ -156,8 +176,10 @@ def check_run1_sequential(tmp, onnx_path, src):
 def check_run2_vfi(tmp, onnx_path, src):
     print('=== 3. Run 2: --vfi 2 ((N-1)*2+1 = 23 frames at 48 fps) ===')
     outdir = os.path.join(tmp, 'out2')
-    _run_cli(['-i', src, '-o', outdir, '--video', '--model_path', onnx_path,
-              '-t', '0', '--fp32', '--outscale', '2', '--suffix', 'vout', '--vfi', '2'], 'run2')
+    _run_cli([
+        '-i', src, '-o', outdir, '--video', '--model_path', onnx_path, '-t', '0', '--fp32', '--outscale', '2',
+        '--suffix', 'vout', '--vfi', '2'
+    ], 'run2')
     dst = os.path.join(outdir, 'clip_vout.mp4')
     n, width, height, fps, _ = _decode(dst)
     assert n == 23, f'decoded {n} frames, expected (12-1)*2+1 = 23'
@@ -171,9 +193,10 @@ def check_run2_vfi(tmp, onnx_path, src):
 def check_run3_pipelined(tmp, onnx_path, src, sequential_dst):
     print('=== 4. Run 3: --video_mode pipelined (real engine, parity vs run 1) ===')
     outdir = os.path.join(tmp, 'out3')
-    out = _run_cli(['-i', src, '-o', outdir, '--video', '--model_path', onnx_path,
-                    '-t', '0', '--fp32', '--outscale', '2', '--suffix', 'vout',
-                    '--video_mode', 'pipelined'], 'run3')
+    out = _run_cli([
+        '-i', src, '-o', outdir, '--video', '--model_path', onnx_path, '-t', '0', '--fp32', '--outscale', '2',
+        '--suffix', 'vout', '--video_mode', 'pipelined'
+    ], 'run3')
     dst = os.path.join(outdir, 'clip_vout.mp4')
     n, width, height, _, frames = _decode(dst)
     assert n == 12, f'decoded {n} frames, expected 12'
@@ -183,8 +206,7 @@ def check_run3_pipelined(tmp, onnx_path, src, sequential_dst):
         'process_video_pipelined now that it exists'
     assert 'pipelined' in out.lower(), 'no pipelined-mode engine log line found'
     _, _, _, _, base_frames = _decode(sequential_dst)
-    diffs = [float(np.abs(a.astype(np.int16) - b.astype(np.int16)).mean())
-             for a, b in zip(base_frames, frames)]
+    diffs = [float(np.abs(a.astype(np.int16) - b.astype(np.int16)).mean()) for a, b in zip(base_frames, frames)]
     assert len(diffs) == 12 and all(d < 1.0 for d in diffs), \
         f'parity vs sequential broken: max mean abs diff {max(diffs):.3f}'
     print(f'  OK   real pipelined engine ran (UMRS threads); '
@@ -195,13 +217,14 @@ def check_run3_pipelined(tmp, onnx_path, src, sequential_dst):
 def check_run4_check_output(tmp, onnx_path, src):
     print('=== 5. Run 4: --check-output (validate_video CheckResults logged) ===')
     outdir = os.path.join(tmp, 'out4')
-    out = _run_cli(['-i', src, '-o', outdir, '--video', '--model_path', onnx_path,
-                    '-t', '0', '--fp32', '--outscale', '2', '--suffix', 'vout',
-                    '--check-output', '--log_level', 'debug'], 'run4')
+    out = _run_cli([
+        '-i', src, '-o', outdir, '--video', '--model_path', onnx_path, '-t', '0', '--fp32', '--outscale', '2',
+        '--suffix', 'vout', '--check-output', '--log_level', 'debug'
+    ], 'run4')
     assert 'validation of' in out, 'validation summary line missing'
     # every default check name is logged (info ones at DEBUG - hence --log_level debug)
-    for check_name in ('opens', 'frame_count', 'monotonic_timestamps', 'duration',
-                       'dimensions', 'pixel_format', 'scene_integrity', 'av_sync'):
+    for check_name in ('opens', 'frame_count', 'monotonic_timestamps', 'duration', 'dimensions', 'pixel_format',
+                       'scene_integrity', 'av_sync'):
         assert f'{check_name}:' in out, f'check {check_name} was not logged'
     dst = os.path.join(outdir, 'clip_vout.mp4')
     assert os.path.isfile(dst), 'validated output was not kept'
@@ -219,17 +242,19 @@ def check_run5_folder(tmp, onnx_path, src):
     _write_ramp_clip(src_in_folder)
     outdir = os.path.join(tmp, 'out5')
     manifest_path = os.path.join(tmp, 'manifest.json')
-    out = _run_cli(['-i', indir, '-o', outdir, '--video', '--model_path', onnx_path,
-                    '-t', '0', '--fp32', '--outscale', '2', '--suffix', 'vout',
-                    '--run_manifest', manifest_path], 'run5')
+    out = _run_cli([
+        '-i', indir, '-o', outdir, '--video', '--model_path', onnx_path, '-t', '0', '--fp32', '--outscale', '2',
+        '--suffix', 'vout', '--run_manifest', manifest_path
+    ], 'run5')
     assert 'image file' in out, 'the image-skip log line was missing'
     assert os.path.isfile(os.path.join(outdir, 'clip_vout.mp4')), 'video job did not run'
     with open(manifest_path, encoding='utf-8') as f:
         manifest = json.load(f)
     assert manifest['backend'] == 'onnxruntime' and manifest['arch'] == 'ONNX', \
         f'run-level backend/arch changed: {manifest["backend"]}/{manifest["arch"]}'
-    video_records = [r for r in manifest['records'] if r.get('status') == 'completed'
-                     and r.get('frames_read') is not None]
+    video_records = [
+        r for r in manifest['records'] if r.get('status') == 'completed' and r.get('frames_read') is not None
+    ]
     assert len(video_records) == 1, f'expected exactly 1 completed video record: {video_records}'
     rec = video_records[0]
     assert rec['frames_read'] == 12 and rec['frames_written'] == 12, rec
@@ -251,8 +276,10 @@ def check_run6_image_regression(tmp, onnx_path):
     img_path = os.path.join(indir, 'tiny.png')
     cv2.imwrite(img_path, np.full((16, 12, 3), 77, np.uint8))
     outdir = os.path.join(tmp, 'out6')
-    _run_cli(['-i', img_path, '-o', outdir, '--model_path', onnx_path,
-              '-t', '0', '--fp32', '--outscale', '2', '--suffix', 'vout'], 'run6')
+    _run_cli([
+        '-i', img_path, '-o', outdir, '--model_path', onnx_path, '-t', '0', '--fp32', '--outscale', '2', '--suffix',
+        'vout'
+    ], 'run6')
     dst = os.path.join(outdir, 'tiny_vout.png')
     assert os.path.isfile(dst), f'{dst} was not written'
     img = cv2.imread(dst, cv2.IMREAD_UNCHANGED)
@@ -267,8 +294,7 @@ def check_run6_image_regression(tmp, onnx_path):
 def check_regressions():
     print('=== 8. Regression: test_run_manifest.py + test_video_engine.py still pass ===')
     for script in ('test_run_manifest.py', 'test_video_engine.py'):
-        result = subprocess.run([sys.executable, os.path.join(ROOT, script)],
-                                cwd=ROOT, capture_output=True, text=True)
+        result = subprocess.run([sys.executable, os.path.join(ROOT, script)], cwd=ROOT, capture_output=True, text=True)
         if result.returncode != 0:
             print(f'  FAIL {script} exited {result.returncode}')
             print('--- stdout tail ---')

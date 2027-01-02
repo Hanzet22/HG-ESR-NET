@@ -80,9 +80,8 @@ duck-typed fake pipeline with no weights and no network.
 """
 
 import logging
-import re
-
 import numpy as np
+import re
 
 from .utils import denormalize_from_unit_float, normalize_to_unit_float, safe_resize
 
@@ -141,16 +140,20 @@ class DiffusionUpsampler():
     output, no quality claims.
     """
 
-    def __init__(self, pipeline_id_or_path, prompt='', num_inference_steps=20,
-                 guidance_scale=None, torch_dtype='auto', device=None):
+    def __init__(self,
+                 pipeline_id_or_path,
+                 prompt='',
+                 num_inference_steps=20,
+                 guidance_scale=None,
+                 torch_dtype='auto',
+                 device=None):
         self.pipeline_id_or_path = str(pipeline_id_or_path)
         self.prompt = '' if prompt is None else str(prompt)
 
         self.num_inference_steps = int(num_inference_steps)
         if self.num_inference_steps < 1:
-            raise ValueError(
-                f'num_inference_steps must be >= 1 (got {num_inference_steps}) - diffusion SR runs '
-                f'that many denoising passes per image; 0 would sample nothing.')
+            raise ValueError(f'num_inference_steps must be >= 1 (got {num_inference_steps}) - diffusion SR runs '
+                             f'that many denoising passes per image; 0 would sample nothing.')
         self.guidance_scale = None if guidance_scale is None else float(guidance_scale)
         if self.guidance_scale is not None and self.guidance_scale <= 0:
             raise ValueError(f'guidance_scale must be > 0 (got {guidance_scale}) - '
@@ -162,10 +165,9 @@ class DiffusionUpsampler():
         try:
             import diffusers
         except ImportError as e:
-            raise ImportError(
-                'DiffusionUpsampler needs the diffusers stack, which is not installed. '
-                f'Install it with: {_INSTALL_HINT}. '
-                f'Original import error: {e}') from e
+            raise ImportError('DiffusionUpsampler needs the diffusers stack, which is not installed. '
+                              f'Install it with: {_INSTALL_HINT}. '
+                              f'Original import error: {e}') from e
         if not hasattr(diffusers, 'StableDiffusionUpscalePipeline'):
             raise ImportError(
                 f'diffusers {getattr(diffusers, "__version__", "(unknown version)")} does not expose '
@@ -220,7 +222,7 @@ class DiffusionUpsampler():
         and is slated for removal in 1.0.0). The version is parsed rather
         than the signature probed, because from_pretrained silently swallows
         unknown kwargs into its config - a signature check cannot detect the
-        rename. Unparseable versions keep the old name (legacy installs)."""
+        rename. Unparsable versions keep the old name (legacy installs)."""
         match = re.match(r'(\d+)\.(\d+)', str(getattr(self._diffusers, '__version__', '')))
         if match and (int(match.group(1)), int(match.group(2))) >= (0, 31):
             return {'dtype': self.torch_dtype}
@@ -239,8 +241,8 @@ class DiffusionUpsampler():
         logger.info(f'loading diffusion SR pipeline {self.pipeline_id_or_path} '
                     f'(type={self.pipeline_type}, dtype={self.torch_dtype}, device={self.device}) - '
                     f'weights download on first use for hub ids')
-        pipe = self._diffusers.StableDiffusionUpscalePipeline.from_pretrained(
-            self.pipeline_id_or_path, **self._dtype_kwargs())
+        pipe = self._diffusers.StableDiffusionUpscalePipeline.from_pretrained(self.pipeline_id_or_path,
+                                                                              **self._dtype_kwargs())
         self._pipeline = pipe.to(self.device)
         return self._pipeline
 

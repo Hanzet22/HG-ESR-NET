@@ -19,10 +19,9 @@ Usage
 """
 
 import logging
+import numpy as np
 import sys
 import time
-
-import numpy as np
 
 
 class _CaptureHandler(logging.Handler):

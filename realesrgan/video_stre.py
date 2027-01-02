@@ -144,7 +144,6 @@ import abc
 import dataclasses
 import logging
 import math
-
 import numpy as np
 
 from .video_validation import SEVERITY_ERROR, SEVERITY_INFO
@@ -165,8 +164,13 @@ TIMESTAMP_POLICIES = ('monotonic', 'source')
 #: Legal values of STREngine.paradigm: the six section 15.6.1 categories plus
 #: 'pipeline' for a non-learned sequential chain (which is none of them).
 PARADIGMS = (
-    'supervised', 'self-supervised', 'event-guided', 'implicit',
-    'generative', 'hybrid', 'pipeline',
+    'supervised',
+    'self-supervised',
+    'event-guided',
+    'implicit',
+    'generative',
+    'hybrid',
+    'pipeline',
 )
 
 
@@ -243,78 +247,63 @@ class STRERequest:
     def __post_init__(self):
         # whole-number fields: reject 1.5, '2', inf, nan ... up front with a
         # caller-facing message (same shape as the V3 factor validation)
-        for field_name in ('output_scale', 'spatial_scale', 'temporal_scale',
-                           'window_size', 'overlap'):
+        for field_name in ('output_scale', 'spatial_scale', 'temporal_scale', 'window_size', 'overlap'):
             value = getattr(self, field_name)
             try:
                 integral = int(value)
             except (TypeError, ValueError, OverflowError):
-                raise ValueError(
-                    f'{field_name} must be a whole number, got {value!r}.') from None
+                raise ValueError(f'{field_name} must be a whole number, got {value!r}.') from None
             if value != integral:
-                raise ValueError(
-                    f'{field_name} must be a whole number, got {value!r}.')
+                raise ValueError(f'{field_name} must be a whole number, got {value!r}.')
             setattr(self, field_name, integral)
 
-        for field_name, minimum in (('output_scale', 1), ('spatial_scale', 1),
-                                    ('temporal_scale', 1), ('window_size', 1),
-                                    ('overlap', 0)):
+        for field_name, minimum in (('output_scale', 1), ('spatial_scale', 1), ('temporal_scale', 1),
+                                    ('window_size', 1), ('overlap', 0)):
             if getattr(self, field_name) < minimum:
-                raise ValueError(
-                    f'{field_name} must be >= {minimum}, got '
-                    f'{getattr(self, field_name)}.')
+                raise ValueError(f'{field_name} must be >= {minimum}, got '
+                                 f'{getattr(self, field_name)}.')
 
         if self.overlap >= self.window_size:
-            raise ValueError(
-                f'overlap ({self.overlap}) must be < window_size '
-                f'({self.window_size}) - a window cannot overlap itself '
-                f'entirely.')
+            raise ValueError(f'overlap ({self.overlap}) must be < window_size '
+                             f'({self.window_size}) - a window cannot overlap itself '
+                             f'entirely.')
 
         if self.boundary_policy not in BOUNDARY_POLICIES:
-            raise ValueError(
-                f'boundary_policy must be one of {BOUNDARY_POLICIES}, got '
-                f'{self.boundary_policy!r}.')
+            raise ValueError(f'boundary_policy must be one of {BOUNDARY_POLICIES}, got '
+                             f'{self.boundary_policy!r}.')
         if self.timestamp_policy not in TIMESTAMP_POLICIES:
-            raise ValueError(
-                f'timestamp_policy must be one of {TIMESTAMP_POLICIES}, got '
-                f'{self.timestamp_policy!r}.')
+            raise ValueError(f'timestamp_policy must be one of {TIMESTAMP_POLICIES}, got '
+                             f'{self.timestamp_policy!r}.')
 
         if self.output_fps is not None:
             fps = float(self.output_fps)
             if not math.isfinite(fps) or fps <= 0.0:
-                raise ValueError(
-                    f'output_fps must be a finite positive number or None, '
-                    f'got {self.output_fps!r}.')
+                raise ValueError(f'output_fps must be a finite positive number or None, '
+                                 f'got {self.output_fps!r}.')
             self.output_fps = fps
 
         self.source_frames = list(self.source_frames)
         if not self.source_frames:
-            raise ValueError(
-                'source_frames must contain at least one (frame, pts) pair.')
+            raise ValueError('source_frames must contain at least one (frame, pts) pair.')
         reference = None
         for index, item in enumerate(self.source_frames):
             if not isinstance(item, (tuple, list)) or len(item) != 2:
-                raise ValueError(
-                    f'source_frames[{index}] must be a (frame, pts_seconds) '
-                    f'pair, got {type(item).__name__}.')
+                raise ValueError(f'source_frames[{index}] must be a (frame, pts_seconds) '
+                                 f'pair, got {type(item).__name__}.')
             frame, pts = item
             if not isinstance(frame, np.ndarray):
-                raise ValueError(
-                    f'source_frames[{index}] frame must be a numpy ndarray '
-                    f'(HxWx3 BGR or HxW grayscale), got {type(frame).__name__}.')
-            if pts is not None and (isinstance(pts, bool)
-                                    or not isinstance(pts, (int, float))):
-                raise ValueError(
-                    f'source_frames[{index}] pts_seconds must be a number or '
-                    f'None, got {type(pts).__name__}.')
+                raise ValueError(f'source_frames[{index}] frame must be a numpy ndarray '
+                                 f'(HxWx3 BGR or HxW grayscale), got {type(frame).__name__}.')
+            if pts is not None and (isinstance(pts, bool) or not isinstance(pts, (int, float))):
+                raise ValueError(f'source_frames[{index}] pts_seconds must be a number or '
+                                 f'None, got {type(pts).__name__}.')
             if reference is None:
                 reference = (frame.shape, frame.dtype)
             elif (frame.shape, frame.dtype) != reference:
-                raise ValueError(
-                    f'source_frames[{index}] shape/dtype {frame.shape}/'
-                    f'{frame.dtype} differs from source_frames[0] '
-                    f'{reference[0]}/{reference[1]} - all source frames must '
-                    f'share one shape and dtype.')
+                raise ValueError(f'source_frames[{index}] shape/dtype {frame.shape}/'
+                                 f'{frame.dtype} differs from source_frames[0] '
+                                 f'{reference[0]}/{reference[1]} - all source frames must '
+                                 f'share one shape and dtype.')
 
 
 class STREngine(abc.ABC):
@@ -450,16 +439,14 @@ class ChainedSTREBaseline(STREngine):
 
     def __init__(self, enhancer, vfi_engine=None, scene_cut_threshold=28.0):
         if not callable(enhancer):
-            raise ValueError(
-                f'enhancer must be a callable frame -> frame (the SR stage), '
-                f'got {type(enhancer).__name__}.')
+            raise ValueError(f'enhancer must be a callable frame -> frame (the SR stage), '
+                             f'got {type(enhancer).__name__}.')
         if vfi_engine is None:
             vfi_engine = LinearBlendVFI()
         if not callable(getattr(vfi_engine, 'interpolate', None)):
-            raise ValueError(
-                f'vfi_engine must provide interpolate(frame_a, frame_b, t) '
-                f'(an InterpolationEngine), got '
-                f'{type(vfi_engine).__name__}.')
+            raise ValueError(f'vfi_engine must provide interpolate(frame_a, frame_b, t) '
+                             f'(an InterpolationEngine), got '
+                             f'{type(vfi_engine).__name__}.')
         self._enhancer = enhancer
         self._vfi_engine = vfi_engine
         self._scene_cut_threshold = scene_cut_threshold
@@ -525,39 +512,37 @@ class ChainedSTREBaseline(STREngine):
         (section 15.3/15.7).
         """
         if not isinstance(request, STRERequest):
-            raise ValueError(
-                f'reconstruct() takes a STRERequest, got '
-                f'{type(request).__name__} - build one from the decode '
-                f'side\'s (frame, pts_seconds) pairs.')
+            raise ValueError(f'reconstruct() takes a STRERequest, got '
+                             f'{type(request).__name__} - build one from the decode '
+                             f'side\'s (frame, pts_seconds) pairs.')
         if request.output_scale != request.spatial_scale:
-            raise ValueError(
-                f'{self.name} cannot reconcile output_scale '
-                f'({request.output_scale}) != spatial_scale '
-                f'({request.spatial_scale}) - the chain\'s output geometry is '
-                f'exactly the SR stage\'s; a reconciling engine is future '
-                f'work.')
+            raise ValueError(f'{self.name} cannot reconcile output_scale '
+                             f'({request.output_scale}) != spatial_scale '
+                             f'({request.spatial_scale}) - the chain\'s output geometry is '
+                             f'exactly the SR stage\'s; a reconciling engine is future '
+                             f'work.')
         if request.window_size != self.window_size:
             logger.debug(
                 '%s: request window_size=%d noted; this engine consumes '
                 '%d-frame windows (pairwise VFI) - the difference is '
-                'disclosed here, not silently ignored',
-                self.name, request.window_size, self.window_size)
+                'disclosed here, not silently ignored', self.name, request.window_size, self.window_size)
         if request.overlap:
-            logger.debug(
-                '%s: request overlap=%d is inert (no window sliding in a '
-                'pairwise chain)', self.name, request.overlap)
+            logger.debug('%s: request overlap=%d is inert (no window sliding in a '
+                         'pairwise chain)', self.name, request.overlap)
         if request.boundary_policy != 'replicate':
             logger.debug(
                 '%s: request boundary_policy=%r is inert (pairwise stages '
-                'never pad beyond the two sources)', self.name,
-                request.boundary_policy)
+                'never pad beyond the two sources)', self.name, request.boundary_policy)
 
         # stage 1: temporal (the V3 stream owns scene cuts, the emit rule,
         # and the rule-5 shape/dtype check on every synthesized frame)
-        temporal = list(interpolate_stream(
-            self._vfi_engine, iter(request.source_frames),
-            factor=request.temporal_scale,
-            scene_cut_threshold=self._scene_cut_threshold, logger=logger))
+        temporal = list(
+            interpolate_stream(
+                self._vfi_engine,
+                iter(request.source_frames),
+                factor=request.temporal_scale,
+                scene_cut_threshold=self._scene_cut_threshold,
+                logger=logger))
 
         # stage 2: spatial, framewise
         src0 = request.source_frames[0][0]
@@ -573,13 +558,12 @@ class ChainedSTREBaseline(STREngine):
                 got = (f'{type(enhanced).__name__} '
                        f'{getattr(enhanced, "shape", None)} '
                        f'{getattr(enhanced, "dtype", None)}')
-                raise ValueError(
-                    f'{self.name} SR stage output {got} for input shape '
-                    f'{frame.shape} dtype {frame.dtype}: expected ndarray '
-                    f'{expected_shape} dtype {frame.dtype} (dims scaled by '
-                    f'spatial_scale={request.spatial_scale}, same dtype and '
-                    f'channels) - the enhancer callable violates the '
-                    f'contract at output frame {index}.')
+                raise ValueError(f'{self.name} SR stage output {got} for input shape '
+                                 f'{frame.shape} dtype {frame.dtype}: expected ndarray '
+                                 f'{expected_shape} dtype {frame.dtype} (dims scaled by '
+                                 f'spatial_scale={request.spatial_scale}, same dtype and '
+                                 f'channels) - the enhancer callable violates the '
+                                 f'contract at output frame {index}.')
             output.append([enhanced, pts])
 
         # timestamps: honor or disclose
@@ -634,6 +618,7 @@ def validate_stre_output(request, output_frames):
           metrics  JSON-safe counters/shapes/flags for manifests
           checks   list of per-check dicts {name, passed, severity, detail}
     """
+
     def _add(name, passed, detail):
         checks.append({
             'name': name,
@@ -648,10 +633,10 @@ def validate_stre_output(request, output_frames):
     pairs = list(output_frames)
     got_count = len(pairs)
 
-    _add('frame_count', got_count == expected_count,
-         f'expected (N-1)*temporal_scale + 1 = ({n_src}-1)*'
-         f'{request.temporal_scale}+1 = {expected_count} frames, got '
-         f'{got_count}.')
+    _add(
+        'frame_count', got_count == expected_count, f'expected (N-1)*temporal_scale + 1 = ({n_src}-1)*'
+        f'{request.temporal_scale}+1 = {expected_count} frames, got '
+        f'{got_count}.')
 
     # unpack defensively: a malformed item fails geometry/content, not the
     # whole validator
@@ -673,44 +658,38 @@ def validate_stre_output(request, output_frames):
     geometry_ok = not malformed
     geometry_detail = []
     for index in malformed:
-        geometry_detail.append(
-            f'output_frames[{index}] is not a (frame, pts) pair.')
+        geometry_detail.append(f'output_frames[{index}] is not a (frame, pts) pair.')
     shared_shape = shared_dtype = None
     uniform = True
     for index, frame in enumerate(frames):
         if not isinstance(frame, np.ndarray):
             uniform = False
-            geometry_detail.append(
-                f'output_frames[{index}] is not an ndarray (None or a '
-                f'foreign type).')
+            geometry_detail.append(f'output_frames[{index}] is not an ndarray (None or a '
+                                   f'foreign type).')
             continue
         if shared_shape is None:
             shared_shape, shared_dtype = frame.shape, frame.dtype
         elif frame.shape != shared_shape or frame.dtype != shared_dtype:
             uniform = False
-            geometry_detail.append(
-                f'output_frames[{index}] shape/dtype {frame.shape}/'
-                f'{frame.dtype} differs from output_frames[0] '
-                f'{shared_shape}/{shared_dtype}.')
+            geometry_detail.append(f'output_frames[{index}] shape/dtype {frame.shape}/'
+                                   f'{frame.dtype} differs from output_frames[0] '
+                                   f'{shared_shape}/{shared_dtype}.')
     if shared_shape is None:
         geometry_ok = False
         geometry_detail.append('no ndarray frames found in the output.')
     else:
         if shared_shape != expected_shape:
             geometry_ok = False
-            geometry_detail.append(
-                f'output geometry {shared_shape} != expected '
-                f'{expected_shape} (source dims * output_scale='
-                f'{request.output_scale}).')
+            geometry_detail.append(f'output geometry {shared_shape} != expected '
+                                   f'{expected_shape} (source dims * output_scale='
+                                   f'{request.output_scale}).')
         if not uniform:
             geometry_ok = False
     if geometry_detail:
         _add('frame_geometry', geometry_ok,
-             ' '.join(geometry_detail[:4])
-             + (' ...' if len(geometry_detail) > 4 else ''))
+             ' '.join(geometry_detail[:4]) + (' ...' if len(geometry_detail) > 4 else ''))
     else:
-        _add('frame_geometry', True,
-             f'all {got_count} frames share shape {expected_shape} and dtype '
+        _add('frame_geometry', True, f'all {got_count} frames share shape {expected_shape} and dtype '
              f'{shared_dtype}.')
 
     finite_ok = nonzero_ok = True
@@ -725,15 +704,13 @@ def validate_stre_output(request, output_frames):
         if np.issubdtype(frame.dtype, np.floating) \
                 and not np.isfinite(frame).all():
             finite_ok = False
-            content_detail.append(
-                f'output_frames[{index}] contains NaN/Inf.')
+            content_detail.append(f'output_frames[{index}] contains NaN/Inf.')
         if not frame.any():
             nonzero_ok = False
-            content_detail.append(
-                f'output_frames[{index}] is all-zero (degenerate).')
-    _add('frame_content', finite_ok and nonzero_ok,
-         ' '.join(content_detail[:4]) + (' ...' if len(content_detail) > 4 else '')
-         if content_detail else 'no None / NaN/Inf / all-zero frames.')
+            content_detail.append(f'output_frames[{index}] is all-zero (degenerate).')
+    _add(
+        'frame_content', finite_ok and nonzero_ok, ' '.join(content_detail[:4]) +
+        (' ...' if len(content_detail) > 4 else '') if content_detail else 'no None / NaN/Inf / all-zero frames.')
 
     increasing = True
     first_bad = None
@@ -749,8 +726,7 @@ def validate_stre_output(request, output_frames):
                          f'increase on {prev!r}.')
             break
         prev = pts
-    _add('timestamps', increasing, first_bad
-         if first_bad else 'all pts_seconds present and strictly increasing.')
+    _add('timestamps', increasing, first_bad if first_bad else 'all pts_seconds present and strictly increasing.')
 
     passed = all(check['passed'] for check in checks)
     failed_names = [check['name'] for check in checks if not check['passed']]
@@ -770,14 +746,18 @@ def validate_stre_output(request, output_frames):
         'all_frames_nonzero': bool(nonzero_ok),
     }
     return {
-        'name': 'stre_output',
-        'passed': passed,
-        'severity': SEVERITY_INFO if passed else SEVERITY_ERROR,
-        'detail': (
-            f'{sum(c["passed"] for c in checks)}/{len(checks)} checks passed'
-            + (f'; failed: {", ".join(failed_names)}' if failed_names else '')),
-        'metrics': metrics,
-        'checks': checks,
+        'name':
+        'stre_output',
+        'passed':
+        passed,
+        'severity':
+        SEVERITY_INFO if passed else SEVERITY_ERROR,
+        'detail': (f'{sum(c["passed"] for c in checks)}/{len(checks)} checks passed' +
+                   (f'; failed: {", ".join(failed_names)}' if failed_names else '')),
+        'metrics':
+        metrics,
+        'checks':
+        checks,
     }
 
 
@@ -867,25 +847,21 @@ def audit_joint_claim(engine):
     structural_violation = chained and flag is True
     documentation_violation = bool(sentences) and flag is not True
     if structural_violation:
-        detail = (
-            f'{cls.__name__} inherits the ChainedSTREBaseline chaining '
-            f'structure but declares is_joint={flag!r} - a sequential VFI + '
-            f'ImageSR chain is NOT joint reconstruction (section 15.12 '
-            f'rule 7); the hierarchy wins, fix the flag.')
+        detail = (f'{cls.__name__} inherits the ChainedSTREBaseline chaining '
+                  f'structure but declares is_joint={flag!r} - a sequential VFI + '
+                  f'ImageSR chain is NOT joint reconstruction (section 15.12 '
+                  f'rule 7); the hierarchy wins, fix the flag.')
     elif documentation_violation:
-        detail = (
-            f'{cls.__name__} docstring claims joint reconstruction while its '
-            f'is_joint flag is {flag!r} (section 15.12 rule 7): '
-            f'{sentences[0][:120]}')
+        detail = (f'{cls.__name__} docstring claims joint reconstruction while its '
+                  f'is_joint flag is {flag!r} (section 15.12 rule 7): '
+                  f'{sentences[0][:120]}')
     elif sentences:
-        detail = (
-            f'{cls.__name__} declares is_joint={flag!r}; its docstring '
-            f'mentions joint reconstruction only in negated or descriptive '
-            f'contexts - no violation.')
+        detail = (f'{cls.__name__} declares is_joint={flag!r}; its docstring '
+                  f'mentions joint reconstruction only in negated or descriptive '
+                  f'contexts - no violation.')
     else:
-        detail = (
-            f'{cls.__name__} declares is_joint={flag!r} with no claiming '
-            f'docstring sentence - no violation.')
+        detail = (f'{cls.__name__} declares is_joint={flag!r} with no claiming '
+                  f'docstring sentence - no violation.')
     return {
         'class': f'{cls.__module__}.{cls.__qualname__}',
         'is_joint': flag,
