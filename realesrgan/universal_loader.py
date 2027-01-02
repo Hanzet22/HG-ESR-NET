@@ -587,6 +587,12 @@ def load_sr_model(model_path: str, arch_hint: str = None, device='cpu', use_extr
         'scale': getattr(model, 'scale', None) or getattr(model, 'upscale', None),
         'confidence': confidence
     }
+    if meta['scale'] is None:
+        probed = _probe_torch_scale(model)
+        if probed is not None:
+            meta['scale'] = probed
+            logger.info(f'[universal_loader] archs2 scale inferred by eager probe: {probed} '
+                        f'(arch {arch_name} does not expose a scale attribute)')
     logger.info(f'[universal_loader] Loaded via archs2/ fallback: arch={arch_name} (confidence={confidence:.2f})')
     return model, meta
 
@@ -800,6 +806,38 @@ def load_onnx_model(model_path: str, providers=None, session_options=None, provi
     if meta['scale'] is None:
         meta['scale'] = _probe_onnx_scale(session, meta)
     return session, meta
+
+
+def _probe_torch_scale(model):
+    """Determine a torch model's upscale factor by running a tiny zero input.
+
+    Best-effort fallback for archs2/ modules that build their upsampler
+    correctly but never store a scale attribute (V1.6.4 log-driven fix: the
+    official edsr_baseline_x4 release loaded fine but reported scale None,
+    so a perfectly runnable run crashed with 'Could not infer scale'). A
+    3x64x64 zero tensor goes in, the integer spatial ratio comes out. Any
+    failure - grayscale input, unusual forward signature, non-integer or
+    implausible ratio - returns None and the caller keeps requiring an
+    explicit scale; nothing is ever guessed.
+    """
+    import torch
+
+    try:
+        was_training = model.training
+        model.eval()
+        with torch.no_grad():
+            out = model(torch.zeros(1, 3, 64, 64))
+        if was_training:
+            model.train()
+        out_h, out_w = int(out.shape[-2]), int(out.shape[-1])
+        if out_h <= 0 or out_w <= 0 or out_h % 64 or out_w % 64:
+            return None
+        scale = out_h // 64
+        if scale != out_w // 64 or not 1 <= scale <= 16:
+            return None
+        return scale
+    except Exception:  # best-effort metadata probe - failure leaves scale None  # nosec B110
+        return None
 
 
 _ONNX_PROBE_SIZES = (64, 128, 256)

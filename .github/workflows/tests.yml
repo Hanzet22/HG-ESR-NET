@@ -108,6 +108,12 @@ jobs:
       - name: Exec coordinator + policy
         run: python -m pytest "ESR Test/test_exec_coordinator.py" -q -o addopts=
 
+      - name: Exec int8 AOT precision (V1.6.4)
+        run: python -m pytest "ESR Test/test_exec_int8.py" -q -o addopts=
+
+      - name: Loader log-driven fixes - EDSR scale + IMDN KAIR variant (V1.6.4)
+        run: python -m pytest "ESR Test/test_archs2_log_fixes.py" -q -o addopts=
+
       - name: RIFE neural VFI adapter conformance
         run: python "ESR Test/test_video_vfi_rife.py"
 

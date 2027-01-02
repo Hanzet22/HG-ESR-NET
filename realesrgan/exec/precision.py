@@ -13,12 +13,29 @@ from dataclasses import dataclass, field
 
 from ..spm.resolver import ACCUMULATION_DEFAULTS, resolve
 
-SUPPORTED_AOT_DTYPE_KEYS = ('fp32', 'fp16')
+SUPPORTED_AOT_DTYPE_KEYS = ('fp32', 'fp16', 'int8')
 
 # Measured on the reference harness (tiny RRDBNet, 64/120/250 inputs, torch
 # 2.16 cpu + ORT 1.32): max abs drift 8.6e-05 - ORT computes fp16 graphs with
 # fp32 accumulation internally. 0.01 leaves >100x headroom.
 FP16_DRIFT_TOLERANCE = 0.01
+
+# Measured on the reference harness (tiny RRDBNet, 64/120/250 inputs, torch
+# 2.16 cpu + ORT 1.32, onnxruntime.quantization quantize_dynamic QInt8): max
+# abs drift 1.7e-03 - two orders of magnitude above the fp16 drift because
+# dynamic quantization rounds every weight to 8 bits. 0.02 leaves ~12x
+# headroom; the honest fp32-vs-fp16-style claim does not apply here.
+INT8_DRIFT_TOLERANCE = 0.02
+
+
+def drift_tolerance_for(dtype_key, default):
+    """Return the measured drift tolerance for an AOT dtype key (18.9).
+
+    fp16 and int8 artifacts carry tolerances measured on the reference
+    harness (the constants above); every other key - including fp32 - uses
+    the caller's default so the fp32 gate stays wherever the executor set it.
+    """
+    return {'fp16': FP16_DRIFT_TOLERANCE, 'int8': INT8_DRIFT_TOLERANCE}.get(dtype_key, default)
 
 
 @dataclass
@@ -66,7 +83,7 @@ def resolve_execution_precision(requested='fp32', device_kind='auto', capability
     resolution = resolve(requested, capability=capability, device_kind=device_kind, model_dtype=model_dtype)
     aot_dtype_key = resolution.effective
     if aot_dtype_key not in SUPPORTED_AOT_DTYPE_KEYS:
-        fallback = next((k for k in ('fp16', 'fp32') if k in SUPPORTED_AOT_DTYPE_KEYS), 'fp32')
+        fallback = next((k for k in ('int8', 'fp16', 'fp32') if k in SUPPORTED_AOT_DTYPE_KEYS), 'fp32')
         aot_dtype_key = fallback
         resolution.reasons.append(f'AOT artifact produced as {fallback} (requested {requested} is not a supported '
                                   f'AOT artifact dtype; supported: {", ".join(SUPPORTED_AOT_DTYPE_KEYS)})')
@@ -74,6 +91,10 @@ def resolve_execution_precision(requested='fp32', device_kind='auto', capability
     if converted:
         resolution.warnings.append('fp16 artifact on this stack is CONVERTED execution: the ONNX graph is half '
                                    'precision but compute is fp32 accumulation - native fp16 speed is not claimed')
+    if aot_dtype_key == 'int8':
+        resolution.warnings.append('int8 artifact is QUANTIZED execution: weights are stored as int8 and every '
+                                   'matmul dequantizes to fp32 accumulation - drift against the fp32 reference is '
+                                   'measured, not assumed, and the JIT path stays fp32-only')
     if requested == 'fp16' and aot_dtype_key == 'fp16':
         resolution.warnings.append('native eager reference stays fp32: drift is measured against the fp32 reference '
                                    f'and accumulation is {ACCUMULATION_DEFAULTS.get("fp16", "fp32")}')
@@ -162,6 +183,45 @@ def _fp16_artifact_works(fp16_path):
         session = ort.InferenceSession(str(fp16_path), providers=['CPUExecutionProvider'])
         probe_shape = [d if isinstance(d, int) and d > 0 else 1 for d in session.get_inputs()[0].shape]
         feed = {session.get_inputs()[0].name: np.zeros(probe_shape, dtype=np.float16)}
+        session.run(None, feed)
+        return True, f'input type {session.get_inputs()[0].type}'
+    except Exception as error:
+        return False, f'{type(error).__name__}: {str(error)[:160]}'
+
+
+def convert_aot_int8(fp32_path, int8_path):
+    """Convert an fp32 ONNX artifact to a verified dynamic-int8 artifact (3.5, 11.8).
+
+    Uses ``onnxruntime.quantization.quantize_dynamic`` with QInt8 weights -
+    the artifact genuinely stores int8 weights, so this is quantized
+    execution, not a precision-relabeled graph. A candidate is accepted only
+    after it loads in onnxruntime and answers a zero-input probe, mirroring
+    the fp16 converter contract. Returns ``(ok, approach, detail)``; a failed
+    conversion leaves no artifact behind.
+    """
+    approaches = []
+    try:
+        from onnxruntime.quantization import QuantType, quantize_dynamic
+
+        quantize_dynamic(str(fp32_path), str(int8_path), weight_type=QuantType.QInt8)
+        ok, detail = _int8_artifact_works(int8_path)
+        if ok:
+            return True, 'onnxruntime.quantization.quantize_dynamic(QInt8)', detail
+        approaches.append(f'quantize_dynamic: verification failed - {detail}')
+    except Exception as error:
+        approaches.append(f'onnxruntime.quantization unavailable/failed: {type(error).__name__}: {str(error)[:160]}')
+    return False, 'none', '; '.join(approaches)
+
+
+def _int8_artifact_works(int8_path):
+    """Load the candidate artifact and run a zero-input probe through ORT."""
+    import numpy as np
+    import onnxruntime as ort
+
+    try:
+        session = ort.InferenceSession(str(int8_path), providers=['CPUExecutionProvider'])
+        probe_shape = [d if isinstance(d, int) and d > 0 else 1 for d in session.get_inputs()[0].shape]
+        feed = {session.get_inputs()[0].name: np.zeros(probe_shape, dtype=np.float32)}
         session.run(None, feed)
         return True, f'input type {session.get_inputs()[0].type}'
     except Exception as error:

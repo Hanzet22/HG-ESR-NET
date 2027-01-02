@@ -40,8 +40,8 @@ from .jit_path import JIT_COMPILER_NAME, prepare_jit_region, warm_jit_async
 from .onnx_path import invoke_stats, reset_invoke_stats, reset_session_cache, session_cache_stats
 from .pipeline import run_cooperative
 from .policy import AdaptiveExecutionPolicy, PressureMonitor, RuntimeState, resolve_tile_size
-from .precision import (FP16_DRIFT_TOLERANCE, SUPPORTED_AOT_DTYPE_KEYS, PrecisionPlan, convert_aot_fp16,
-                        resolve_execution_precision, resolve_for_checkpoint)
+from .precision import (FP16_DRIFT_TOLERANCE, INT8_DRIFT_TOLERANCE, SUPPORTED_AOT_DTYPE_KEYS, PrecisionPlan,
+                        convert_aot_fp16, convert_aot_int8, resolve_execution_precision, resolve_for_checkpoint)
 
 __all__ = [
     'POLICY_VERSION',
@@ -58,6 +58,7 @@ __all__ = [
     'ExecutionPath',
     'FP16_DRIFT_TOLERANCE',
     'GraphContract',
+    'INT8_DRIFT_TOLERANCE',
     'JIT_COMPILER_NAME',
     'PressureMonitor',
     'PrecisionPlan',
@@ -71,6 +72,7 @@ __all__ = [
     'build_coordinator',
     'build_graph_contract',
     'convert_aot_fp16',
+    'convert_aot_int8',
     'infer_supported_paths',
     'probe_devices',
     'report_artifact_cache',

@@ -18,6 +18,13 @@ Covers checkpoints whose keys look like:
   model.1.sub.{nb}.weight (final body conv),
   model.2.0.weight (PixelShuffle upsampling conv)
 
+Two upsampler variants exist in the wild and both load (V1.6.4 log-driven
+fix): the Sequential variant above (keys model.2.0.weight, PixelShuffle
+inside the module) and the KAIR release variant (keys model.2.weight, a bare
+upsampling conv whose spatial upsample happens in forward via pixel_shuffle -
+e.g. KAIR's imdn_x4.pth). detect() and build() branch on whichever key is
+present.
+
 Inference caveats:
 - The activation inside each IMDBlock ('L' LeakyReLU by default, 'R' ReLU in
   some AIM19 entries) is parameterless and therefore not recoverable from a
@@ -118,23 +125,41 @@ class ShortcutBlock(nn.Module):
 
 class IMDN(nn.Module):
 
-    def __init__(self, in_nc=3, out_nc=3, nc=64, nb=6, upscale=4, act_mode='L', negative_slope=0.05):
+    def __init__(self,
+                 in_nc=3,
+                 out_nc=3,
+                 nc=64,
+                 nb=6,
+                 upscale=4,
+                 act_mode='L',
+                 negative_slope=0.05,
+                 upsampler='shuffled'):
         super().__init__()
         if 'R' in act_mode:
             act = 'R'
         else:
             act = 'L'
 
+        self.upscale = upscale
+        self.upsampler = upsampler
+
         m_head = _conv(in_nc, nc, mode='C')
         m_body = [IMDBlock(nc, nc, mode='C' + act, negative_slope=negative_slope) for _ in range(nb)]
         m_body.append(_conv(nc, nc, mode='C'))
 
-        m_uper = _conv(nc, out_nc * (upscale**2), mode='C' + str(upscale), negative_slope=negative_slope)
+        if upsampler == 'shuffled':
+            m_uper = _conv(nc, out_nc * (upscale**2), mode='C' + str(upscale), negative_slope=negative_slope)
+        elif upsampler == 'plain':
+            m_uper = _conv(nc, out_nc * (upscale**2), mode='C', negative_slope=negative_slope)
+        else:
+            raise NotImplementedError(f'IMDN upsampler must be shuffled or plain, got {upsampler!r}')
 
         self.model = nn.Sequential(m_head, ShortcutBlock(nn.Sequential(*m_body)), m_uper)
 
     def forward(self, x):
         x = self.model(x)
+        if self.upsampler == 'plain':
+            x = nn.functional.pixel_shuffle(x, self.upscale)
         return x
 
 
@@ -150,9 +175,10 @@ class IMDNArch(BaseSRArch):
             'model.1.sub.0.conv1.0.weight',
             'model.1.sub.0.conv4.weight',
             'model.1.sub.0.conv1x1.weight',
-            'model.2.0.weight',
         )
         if not all(req in keys for req in required):
+            return 0.0
+        if 'model.2.0.weight' not in keys and 'model.2.weight' not in keys:
             return 0.0
         return 1.0
 
@@ -164,7 +190,8 @@ class IMDNArch(BaseSRArch):
         }
         nb = max(sub_indices)
 
-        ups_out = state_dict['model.2.0.weight'].shape[0]
+        upsampler = 'shuffled' if 'model.2.0.weight' in state_dict else 'plain'
+        ups_out = state_dict['model.2.0.weight' if upsampler == 'shuffled' else 'model.2.weight'].shape[0]
         in_nc = state_dict['model.0.weight'].shape[1]
 
         cfg = dict(
@@ -174,6 +201,7 @@ class IMDNArch(BaseSRArch):
             nb=nb,
             upscale=isqrt(ups_out // in_nc),
             act_mode='L',
+            upsampler=upsampler,
         )
         cfg.update(overrides)
 
