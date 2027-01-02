@@ -9,6 +9,24 @@ attribution specifics.
 
 ---
 
+## V1.5.8
+
+Branch merge, no feature changes: the multi-backend/video-stack branch
+(patch-3) merged with the exec-engine branch (Mistral's PR #45,
+V1.4.1-V1.5.7) - the tree now carries BOTH the cooperative JIT/AOT
+execution engine (ROADMAP 18, all 10 phases + Rust coordinator) AND the
+video stack (15) + multi-backend loaders (3/8) + jax_math (8.1) + neural
+VFI (RIFE/FILM) + coverage audit + 43+ test suites. The two branches were
+complementary, so nothing was rewritten and no feature changed hands; the
+only work in this version is aligning the tooling and docs with the
+combined tree - the regression runner's manifest now covers every
+top-level test suite (14 exec-engine suites added; the
+coordinator/precision/verification trio runs at a 600s timeout), CI gains
+the two critical exec gates (conformance + coordinator), and ROADMAP 18
+records the implementation status of the V1.4.1-V1.5.7 arc.
+
+---
+
 ## V1.5.7
 
 Event-driven dispatch and the zero-copy buffer contract at the Rust

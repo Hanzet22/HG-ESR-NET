@@ -73,6 +73,24 @@ SUITES = [
     ('test_video_vfi_film',     ('test_video_vfi_film.py',),     True,  False, 300),  # FILM weights, self-SKIPs offline
     ('test_video_benchmark_vfi', ('test_video_benchmark_vfi.py',), True, False, 600),  # RIFE A/B selftest
     ('test_video_stress',       ('test_video_stress.py',),       False, False, 600),
+    # exec engine cycle (ROADMAP 18 - contracts / policy / devices / dispatch / JIT / AOT / coordinator / precision / verification)
+    ('test_exec_api',           ('test_exec_api.py',),           False, False, 300),
+    ('test_exec_contracts',     ('test_exec_contracts.py',),     False, False, 300),
+    ('test_exec_policy',        ('test_exec_policy.py',),        False, False, 300),
+    ('test_exec_analysis',      ('test_exec_analysis.py',),      False, False, 300),
+    ('test_exec_devices',       ('test_exec_devices.py',),       False, False, 300),
+    ('test_exec_dispatch',      ('test_exec_dispatch.py',),      False, False, 300),
+    ('test_exec_jit_path',      ('test_exec_jit_path.py',),      False, False, 300),
+    ('test_exec_onnx_path',     ('test_exec_onnx_path.py',),     False, False, 300),
+    ('test_exec_boundary',      ('test_exec_boundary.py',),      False, False, 300),
+    ('test_exec_iobinding_tile', ('test_exec_iobinding_tile.py',), False, False, 300),
+    ('test_exec_maturation',    ('test_exec_maturation.py',),    False, False, 300),
+    ('test_exec_coordinator',   ('test_exec_coordinator.py',),   False, False, 600),  # Phase 4 coordinator loops
+    ('test_exec_precision',     ('test_exec_precision.py',),     False, False, 600),  # SPM-driven precision, fp16 AOT probes
+    ('test_exec_verification',  ('test_exec_verification.py',),  False, False, 600),  # sampled parity + integrity memo
+    # deliverable gates (BOTTLENECK-ANALYSIS doc gate, Colab notebook gate)
+    ('test_bottleneck_analysis', ('test_bottleneck_analysis.py',), False, False, 300),
+    ('test_colab_notebook',     ('test_colab_notebook.py',),     False, False, 300),
     # multi-backend cycle (SPM / TF / Flax / Diffusion / coverage / cross-framework)
     ('test_spm_capability',     ('test_spm_capability.py',),     False, False, 300),
     ('test_spm_formats',        ('test_spm_formats.py',),        False, False, 300),

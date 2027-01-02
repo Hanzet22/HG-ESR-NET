@@ -1099,6 +1099,8 @@ Use representative image sizes, model architectures, dynamic/static shape patter
 
 A phase is not complete because the code compiles or a single benchmark is faster. Each gate requires correctness, compatibility, resource-safety, and reproducible evidence.
 
+Implementation status (Hanzet22-patch-3): the execution engine is implemented and tested per the V1.4.1-V1.5.7 arc (see VERSION.md) — 10 phases with the Rust coordinator, SPM-driven precision, benchmark harness, qualification script, and the frozen public API.
+
 ### 18.12 Non-Goals and Design Guardrails
 
 - Do not bind JIT/AOT selection to checkpoint extension.
