@@ -178,6 +178,7 @@ def main():
     results['11_cooperative_sampled_parity']['parity_verified_tiles'] = telemetry.get('parity_verified_tiles')
     results['11_cooperative_sampled_parity']['parity_skipped_tiles'] = telemetry.get('parity_skipped_tiles')
     results['11_cooperative_sampled_parity']['invoke_feed'] = invoke_stats()
+    results['11_cooperative_sampled_parity']['buffer_registered_tasks'] = telemetry.get('buffer_registered_tasks')
 
     def _coop_auto_tile():
         executor = CooperativeExecutor(
@@ -199,6 +200,7 @@ def main():
     _record('12_cooperative_auto_tile_policy',
             time.perf_counter() - cold, _median_wall(_coop_auto_tile, args.repeats), telemetry)
     results['12_cooperative_auto_tile_policy']['tile_policy'] = telemetry.get('tile_policy')
+    results['12_cooperative_auto_tile_policy']['buffer_registered_tasks'] = telemetry.get('buffer_registered_tasks')
 
     if args.fp16:
 

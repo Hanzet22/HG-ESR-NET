@@ -212,3 +212,32 @@ recorded in `telemetry['tile_policy']`. Benchmark config
 resolved to 128 with the reason recorded, warm 0.285s on this workload.
 Reproduce with `python scripts/benchmark_exec.py` (configs 11 and 12 run
 by default).
+
+## V1.5.7 measurements: event-driven dispatch + zero-copy buffer contract at the Rust boundary (18.7)
+
+The Rust coordination core gains the same event contract the Python side got
+in V1.5.5, additively: `hg_coord_wait_dispatch(handle, timeout_ms)` blocks on
+the core's condition until a dependency-ready task exists, the new
+`hg_coord_set_feed_done` flag drains it, or the timeout elapses - replacing
+the caller-side poll loop at the boundary. And the zero-copy contract the
+IOBinding feed established (V1.5.6) now crosses the FFI: `hg_coord_
+add_task_with_buffer(handle, region, deps, ptr, bytes)` records the tile
+buffer's data pointer and its REAL byte length - the budget is charged real
+bytes instead of the caller's estimate - and the core never dereferences,
+reads, or writes the buffer. A hardening found by the tests: a task
+completed while still queued is dropped from the queue, never re-dispatched
+(enforced identically in the Rust core and the Python fallback).
+
+Isolated C-ABI measurement (300 tasks, 2 workers, 100us busy work per task,
+300us feed gap, 3 repeats each, interleaved): poll dispatch median 125.4ms
+with ~606 dispatch calls vs event-driven wait_dispatch median 135.2ms with
+~302 wait calls. Honest reading: the event contract HALVES the boundary
+wakeup count (the structural 18.7 goal - the core wakes workers, the caller
+no longer spins), but on this micro-workload of tiny tasks the condvar wake
+latency costs ~8% wall-clock; for real compute-bound tiles (tens of
+milliseconds each) that latency is negligible. On the RRDBNet mini workload
+config 4 warm measured 0.529s (vs 0.507s before, within noise), config 11
+0.371s and config 12 0.343s - the end-to-end wall-clock stays within noise
+while every tile is now budgeted at its real byte size (`buffer_registered_
+tasks`: 9 and 4) and the drained workers sleep in the core instead of
+polling.

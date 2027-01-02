@@ -9,6 +9,26 @@ attribution specifics.
 
 ---
 
+## V1.5.7
+
+Event-driven dispatch and the zero-copy buffer contract at the Rust
+boundary (18.7). The coordination core gains `hg_coord_wait_dispatch`
+(blocks on the core condition until a ready task, feed-done, or timeout -
+workers sleep in the core instead of the caller polling) plus
+`hg_coord_add_task_with_buffer`: a tile's REAL byte length becomes the
+budget cost and only the data pointer value crosses the FFI - the core
+never dereferences the buffer. The Python fallback implements the
+identical protocol, and hardening found by tests: a task completed while
+still queued is dropped, never re-dispatched. Measured honestly: the event
+contract halves boundary wakeups (~606 -> ~302 on the isolated C-ABI
+micro-workload) at ~8% wall-clock cost for tiny tasks - negligible for
+compute-bound tiles; end-to-end benchmark configs stay within noise.
+6 new Rust tests (13 total) and 5 new bridge tests (138 exec tests
+total); the C ABI grows additively and older shared libraries keep
+working through recorded fallbacks.
+
+---
+
 ## V1.5.6
 
 Zero-copy IOBinding invoke feed (finding B10) and the auto tile policy

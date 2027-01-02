@@ -75,6 +75,29 @@ class RustBridge:
             return
         self._lib = lib
         self._handle = lib.hg_coord_new(queue_capacity, budget_bytes)
+        # V1.5.7 boundary extensions are additive: an older shared library
+        # keeps working through the recorded fallbacks, never a silent
+        # substitution of semantics.
+        self._wait_dispatch = getattr(lib, 'hg_coord_wait_dispatch', None)
+        if self._wait_dispatch is not None:
+            self._wait_dispatch.argtypes = [ctypes.c_void_p, ctypes.c_ulonglong]
+            self._wait_dispatch.restype = ctypes.c_ulonglong
+        self._set_feed_done = getattr(lib, 'hg_coord_set_feed_done', None)
+        if self._set_feed_done is not None:
+            self._set_feed_done.argtypes = [ctypes.c_void_p]
+            self._set_feed_done.restype = None
+        self._add_task_with_buffer = getattr(lib, 'hg_coord_add_task_with_buffer', None)
+        if self._add_task_with_buffer is not None:
+            self._add_task_with_buffer.argtypes = [
+                ctypes.c_void_p, ctypes.c_char_p,
+                ctypes.POINTER(ctypes.c_ulonglong), ctypes.c_size_t, ctypes.c_ulonglong, ctypes.c_ulonglong
+            ]
+            self._add_task_with_buffer.restype = ctypes.c_ulonglong
+        self._committed_bytes_fn = getattr(lib, 'hg_coord_committed_bytes', None)
+        if self._committed_bytes_fn is not None:
+            self._committed_bytes_fn.argtypes = [ctypes.c_void_p]
+            self._committed_bytes_fn.restype = ctypes.c_ulonglong
+        self.supports_buffers = self._add_task_with_buffer is not None
 
     @property
     def available(self):
@@ -85,6 +108,41 @@ class RustBridge:
         """Register a task and its dependencies; returns the assigned id."""
         deps_array = (ctypes.c_ulonglong * len(deps))(*deps)
         return self._lib.hg_coord_add_task(self._handle, region_id.encode('utf-8'), deps_array, len(deps), cost_bytes)
+
+    def add_task_with_buffer(self, region_id, deps, tensor):
+        """Register a task costed at the tensor's real byte size (V1.5.7).
+
+        Zero-copy contract: only the data pointer value and the byte length
+        cross the boundary for budget accounting - the Rust core never
+        dereferences, reads, or writes the buffer.
+        """
+        deps_array = (ctypes.c_ulonglong * len(deps))(*deps)
+        return self._add_task_with_buffer(self._handle, region_id.encode('utf-8'), deps_array, len(deps),
+                                          tensor.data_ptr(),
+                                          tensor.numel() * tensor.element_size())
+
+    def wait_dispatch(self, timeout_seconds):
+        """Event-driven blocking dispatch at the boundary (V1.5.7).
+
+        Blocks inside the Rust core on its condition until a ready task, the
+        feed-done flag, or the timeout; an older library without the symbol
+        falls back to the poll-style dispatch.
+        """
+        if self._wait_dispatch is None:
+            return self.dispatch()
+        task_id = self._wait_dispatch(self._handle, max(0, int(timeout_seconds * 1000)))
+        return None if task_id == 0 else task_id
+
+    def set_feed_done(self):
+        """Tell the core the producer side is done (wakes blocked waiters)."""
+        if self._set_feed_done is not None:
+            self._set_feed_done(self._handle)
+
+    def committed_bytes(self):
+        """Live committed budget bytes, for observability and tests."""
+        if self._committed_bytes_fn is None:
+            return None
+        return self._committed_bytes_fn(self._handle)
 
     def submit(self, task_id):
         """Submit for scheduling: returns the C ABI status code."""
@@ -133,6 +191,8 @@ class PythonTaskQueue:
         self._cancelled = set()
         self._lock = threading.Lock()
         self._signal = threading.Condition(self._lock)
+        self._feed_done = False
+        self.supports_buffers = True
 
     @property
     def available(self):
@@ -145,6 +205,15 @@ class PythonTaskQueue:
             task_id = max(self._tasks, default=0) + 1
             self._tasks[task_id] = {'region_id': region_id, 'deps': list(deps), 'cost_bytes': cost_bytes}
             return task_id
+
+    def add_task_with_buffer(self, region_id, deps, tensor):
+        """Register a task costed at the tensor's real byte size (V1.5.7).
+
+        Same zero-copy contract as the Rust boundary: the tensor itself is
+        never stored or copied here - only its measured byte size is used
+        for budget admission.
+        """
+        return self.add_task(region_id, deps, tensor.numel() * tensor.element_size())
 
     def submit(self, task_id):
         """Admission control then bounded enqueue; returns a status code."""
@@ -162,16 +231,57 @@ class PythonTaskQueue:
             self._signal.notify_all()
             return SUBMIT_OK
 
+    def _take_ready_locked(self):
+        """Remove the first dependency-ready queued task (caller holds the lock).
+
+        A task completed while still queued is dropped, never re-dispatched -
+        the identical staleness guard the Rust core enforces.
+        """
+        for _ in range(self._queue.qsize()):
+            task_id = self._queue.get_nowait()
+            task = self._tasks[task_id]
+            if task_id in self._completed:
+                continue
+            if all(dep in self._completed for dep in task['deps']):
+                return task_id
+            self._queue.put_nowait(task_id)
+        return None
+
     def dispatch(self):
         """Take the next queued task whose dependencies are all completed."""
         with self._lock:
-            for _ in range(self._queue.qsize()):
-                task_id = self._queue.get_nowait()
-                task = self._tasks[task_id]
-                if all(dep in self._completed for dep in task['deps']):
+            return self._take_ready_locked()
+
+    def wait_dispatch(self, timeout_seconds):
+        """Event-driven blocking dispatch on the fallback's condition (V1.5.7).
+
+        Wakes on every submit/complete notification, when the feed-done flag
+        is set with an empty ready queue, or at the timeout - the identical
+        semantics to the Rust core's ``wait_dispatch``.
+        """
+        deadline = time.monotonic() + timeout_seconds
+        with self._signal:
+            while True:
+                task_id = self._take_ready_locked()
+                if task_id is not None:
                     return task_id
-                self._queue.put_nowait(task_id)
-            return None
+                if self._feed_done:
+                    return None
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    return None
+                self._signal.wait(remaining)
+
+    def set_feed_done(self):
+        """Mark the producer side done and wake blocked waiters."""
+        with self._signal:
+            self._feed_done = True
+            self._signal.notify_all()
+
+    def committed_bytes(self):
+        """Live committed budget bytes, for observability and tests."""
+        with self._lock:
+            return self._committed
 
     def complete(self, task_id):
         """Record a completion, release its cost, and wake waiters."""
@@ -712,6 +822,8 @@ class CooperativeExecutor:
         telemetry['backpressure_hits'] = 0
         telemetry['event_driven_dispatch'] = True
         telemetry['dispatch_waits'] = 0
+        buffer_costed = getattr(coordinator, 'supports_buffers', False)
+        telemetry['buffer_registered_tasks'] = 0
         # Event-driven dispatch (V1.5.5, finding B10): workers and the feed
         # wait on one condition instead of polling with sleeps. The feed
         # notifies after each successful submit and on drain; completing
@@ -729,8 +841,13 @@ class CooperativeExecutor:
                         if drained:
                             return
                         telemetry['dispatch_waits'] += 1
-                        wake.wait(timeout=0.005)
-                    continue
+                    # Event-driven boundary wait (V1.5.7): the coordinator
+                    # itself blocks until submit/complete/feed-done instead
+                    # of the caller polling; the bounded timeout only guards
+                    # a lost wakeup, never a hang.
+                    task_id = coordinator.wait_dispatch(0.05)
+                    if task_id is None:
+                        continue
                 with state['lock']:
                     state['concurrent'] += 1
                     telemetry['max_concurrent'] = max(telemetry['max_concurrent'], state['concurrent'])
@@ -792,10 +909,18 @@ class CooperativeExecutor:
         def _feed():
             """Submit tiles lazily so the bounded queue enforces backpressure (18.4.2)."""
             for index, (top, left, crop) in enumerate(crops):
-                task_id = coordinator.add_task(f'tile-{index}-y{top}-x{left}', [],
-                                               crop.numel() * crop.element_size() + 1)
+                if buffer_costed:
+                    # Zero-copy contract (V1.5.7): the tile's real byte size
+                    # becomes the budget cost and only the data pointer value
+                    # crosses the boundary - never the bytes themselves.
+                    task_id = coordinator.add_task_with_buffer(f'tile-{index}-y{top}-x{left}', [], crop)
+                else:
+                    task_id = coordinator.add_task(f'tile-{index}-y{top}-x{left}', [],
+                                                   crop.numel() * crop.element_size() + 1)
                 with wake:
                     task_ids.append((task_id, index, top, left, crop))
+                    if buffer_costed:
+                        telemetry['buffer_registered_tasks'] += 1
                     # In-flight is counted from task creation, not from the
                     # successful submit: a worker can dispatch and complete
                     # the task inside the submit-retry window, and counting
@@ -810,6 +935,8 @@ class CooperativeExecutor:
                         wake.wait(timeout=0.005)
                 with wake:
                     wake.notify_all()
+            if buffer_costed:
+                coordinator.set_feed_done()
             with wake:
                 state['all_submitted'] = True
                 wake.notify_all()
