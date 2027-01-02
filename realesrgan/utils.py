@@ -190,6 +190,25 @@ class RealESRGANer():
             load; True additionally warns when it is missing.
         pre_pad (int): Pad the input images to avoid border artifacts. Default: 10.
         half (float): Whether to use half precision during inference. Default: False.
+        cooperative (bool): Route every tile's forward pass through the
+            cooperative JIT/AOT execution engine (realesrgan.exec) instead of
+            plain eager torch. This is an explicit OPT-IN - the default stays
+            eager and nothing about the pipeline changes silently. Padding,
+            tiling, OOM retry, alpha handling, and canvas semantics are all
+            owned by this class exactly as before; only the per-tile model
+            call is dispatched (JIT when the compiled artifact is warm and
+            the shape signature matches, else AOT, else eager) with sampled
+            parity verification and classified fallbacks recorded in
+            ``cooperative_telemetry``. Requires fp32 (half=False) - the
+            validated JIT path is fp32-only and fp16 AOT artifacts are
+            converted execution, so a mixed-precision cooperative run is
+            refused up front instead of quietly mislabelled. Default: False.
+        cooperative_parity_sample (int): Verify every N-th tile against the
+            eager shadow forward when cooperative=True (1 = every tile).
+            Default: 1.
+        cooperative_cache_dir (str): Artifact cache directory for the
+            cooperative engine. Default: None uses HG_EXEC_CACHE or
+            ~/.cache/hg-esr-net/exec.
     """
 
     def __init__(self,
@@ -209,6 +228,9 @@ class RealESRGANer():
                  onnx_providers=None,
                  onnx_threads=None,
                  onnx_graph_opt=None,
+                 cooperative=False,
+                 cooperative_parity_sample=1,
+                 cooperative_cache_dir=None,
                  resize_filter=None):
         if model_path is None:
             raise ValueError('model_path is required.')
@@ -218,6 +240,11 @@ class RealESRGANer():
         self.mod_scale = None
         self.show_tile_progress = show_tile_progress
         self.half = half
+        self.cooperative = bool(cooperative)
+        self.cooperative_parity_sample = max(1, int(cooperative_parity_sample))
+        self.cooperative_cache_dir = cooperative_cache_dir
+        self.cooperative_telemetry = None
+        self._cooperative_executor = None
         self.resize_filter = resize_filter
 
         # initialize device
@@ -313,6 +340,10 @@ class RealESRGANer():
                     return
                 from .universal_loader import detect_checkpoint_format
                 if detect_checkpoint_format(model_path) == 'onnx':
+                    if self.cooperative:
+                        raise ValueError('cooperative=True requires a torch checkpoint: the cooperative JIT/AOT '
+                                         'engine compiles torch graphs, while a .onnx model is already executed '
+                                         'by ONNXRuntime directly. Drop --cooperative for ONNX models.')
                     # ONNX is a different runtime (graph + weights, not a torch
                     # state_dict) - keep this whole class's pipeline (padding,
                     # tiling, OOM retry, alpha handling, finalize) and swap only
@@ -359,6 +390,10 @@ class RealESRGANer():
         self.model = model.to(self.device)
         if self.half:
             self.model = self.model.half()
+        if self.cooperative and self.half:
+            raise ValueError('cooperative=True requires fp32: the validated JIT dispatch is fp32-only and fp16 AOT '
+                             'artifacts are converted execution, so cooperative fp16 would run silently slow '
+                             'while claiming acceleration. Re-run with half=False.')
 
     def _init_onnx_model(self, model_path, scale, gpu_id, onnx_providers=None, onnx_threads=None, onnx_graph_opt=None):
         """Route a .onnx checkpoint through ONNXRuntime instead of torch.
@@ -596,6 +631,19 @@ class RealESRGANer():
         batch, channel, height, width = self.img.shape
         output_height = height * self.scale
         output_width = width * self.scale
+        if self.cooperative:
+            self.cooperative_telemetry = {
+                'tile_paths': [],
+                'jit_tiles': 0,
+                'aot_tiles': 0,
+                'eager_tiles': 0,
+                'drift_max': 0.0,
+                'parity_verified_tiles': 0,
+                'parity_skipped_tiles': 0,
+                'error_kinds': [],
+                'decisions': 0,
+                'tile_latencies': [],
+            }
 
         direct = out_dtype is not None
         if direct:
@@ -672,6 +720,72 @@ class RealESRGANer():
                 self.output = self.output[0:self.output.shape[0] - self.pre_pad * self.scale,
                                           0:self.output.shape[1] - self.pre_pad * self.scale]
 
+    def _ensure_cooperative_executor(self):
+        """Build the cooperative executor lazily on the first tile (V1.5.9).
+
+        One executor lives for the whole RealESRGANer lifetime so the AOT
+        session and the bounded JIT cache stay warm across tiles and across
+        enhance() calls; assembly mirrors realesrgan.exec.run_cooperative.
+        An atexit hook joins the async JIT warm-up (bounded) so a compile
+        still running at interpreter finalization cannot segfault the
+        process - measured exit 139 without the join, 0 with it.
+        """
+        if self._cooperative_executor is not None:
+            return self._cooperative_executor
+        import atexit
+
+        from .exec.api import ArtifactRegistry, CooperativeExecutor
+        from .exec.pipeline import default_cache_dir
+
+        cache_dir = self.cooperative_cache_dir or default_cache_dir()
+        registry = ArtifactRegistry(cache_dir=cache_dir)
+        self._cooperative_executor = CooperativeExecutor(
+            self.model,
+            registry,
+            cache_dir,
+            graph_id=f'tile-{self.model.__class__.__name__}',
+            arch_name=self.model.__class__.__name__,
+            tile=self.tile_size or 128,
+            parity=True,
+            parity_sample=self.cooperative_parity_sample)
+        atexit.register(self._cooperative_executor.close)
+        return self._cooperative_executor
+
+    def _cooperative_forward(self, input_tile):
+        """Run one padded tile through the cooperative engine (V1.5.9, Gap S1).
+
+        The engine classifies its own backend failures and falls back to the
+        eager forward internally; only an exception that escapes that
+        contract is caught here, recorded as an explicit eager fallback, and
+        answered with the plain eager forward so the tile pipeline (padding,
+        OOM retry, pasting) keeps its semantics unchanged. Every per-tile
+        decision lands in ``cooperative_telemetry`` - never swallowed.
+        """
+        executor = self._ensure_cooperative_executor()
+        try:
+            output, tile_telemetry = executor.execute_tile(input_tile, dtype_key='fp32', device_class='cpu')
+        except Exception as error:
+            agg = self.cooperative_telemetry
+            if agg is not None:
+                agg['tile_paths'].append('eager')
+                agg['eager_tiles'] += 1
+                agg['error_kinds'].append(f'eager_fallback_after_engine_error: {error}')
+            with torch.no_grad():
+                return self.model(input_tile)
+        agg = self.cooperative_telemetry
+        if agg is not None:
+            agg['tile_paths'].extend(tile_telemetry.get('tile_paths', []))
+            agg['jit_tiles'] += tile_telemetry.get('jit_tiles', 0)
+            agg['aot_tiles'] += tile_telemetry.get('aot_tiles', 0)
+            agg['eager_tiles'] += tile_telemetry.get('eager_tiles', 0)
+            agg['drift_max'] = max(agg['drift_max'], tile_telemetry.get('drift_max', 0.0))
+            agg['parity_verified_tiles'] += tile_telemetry.get('parity_verified_tiles', 0)
+            agg['parity_skipped_tiles'] += tile_telemetry.get('parity_skipped_tiles', 0)
+            agg['error_kinds'].extend(tile_telemetry.get('error_kinds', []))
+            agg['decisions'] += len(tile_telemetry.get('decisions', []))
+            agg['tile_latencies'].append(tile_telemetry.get('tile_latency'))
+        return output
+
     def _paste_tile_final(self, output_tile, output_start_y, output_end_y, output_start_x, output_end_x,
                           output_start_y_tile, output_end_y_tile, output_start_x_tile, output_end_x_tile, out_dtype,
                           max_range, to_gray):
@@ -697,6 +811,8 @@ class RealESRGANer():
         this never silently drops a tile or corrupts the output.
         """
         try:
+            if self.cooperative:
+                return self._cooperative_forward(input_tile)
             with torch.no_grad():
                 return self.model(input_tile)
         except RuntimeError as error:

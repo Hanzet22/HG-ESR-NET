@@ -39,27 +39,34 @@ def weights_hash(model):
 def export_dynamic_onnx(model, example_input, out_path):
     """Export with symbolic height/width axes (finding B4).
 
+    Runs under ``torch.no_grad()``: an export is pure inference tracing, but
+    with grad mode left on the tracer retains every block's activations in
+    the autograd graph and a deep generator (23-block 8x RRDBNet measured at
+    over 4 GB peak vs about 1.2 GB with the guard) can exhaust a bounded
+    memory cgroup and get OOM-killed mid-export.
+
     Returns a small metadata dict describing the artifact. Raises on export
     failure - a failed export produces no artifact and no registry entry.
     """
-    torch.onnx.export(
-        model,
-        example_input,
-        str(out_path),
-        opset_version=ONNX_OPSET,
-        input_names=['input'],
-        output_names=['output'],
-        dynamo=False,
-        dynamic_axes={
-            'input': {
-                2: 'height',
-                3: 'width'
-            },
-            'output': {
-                2: 'height',
-                3: 'width'
-            }
-        })
+    with torch.no_grad():
+        torch.onnx.export(
+            model,
+            example_input,
+            str(out_path),
+            opset_version=ONNX_OPSET,
+            input_names=['input'],
+            output_names=['output'],
+            dynamo=False,
+            dynamic_axes={
+                'input': {
+                    2: 'height',
+                    3: 'width'
+                },
+                'output': {
+                    2: 'height',
+                    3: 'width'
+                }
+            })
     return {'artifact_path': str(out_path), 'opset': ONNX_OPSET, 'dynamic_axes': True}
 
 

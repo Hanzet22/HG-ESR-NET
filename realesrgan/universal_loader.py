@@ -291,6 +291,20 @@ def _ensure_spandrel_extras(enabled=None):
         else:
             logger.debug('[universal_loader] spandrel_extra_arches not installed - '
                          'running on the spandrel main registry only.')
+    except Exception as e:
+        # A BROKEN extras install must degrade to the main registry, never
+        # poison every load: the import itself can fail at module level in a
+        # way that is not ImportError (e.g. an arch file hitting a torch API
+        # removed in a newer torch), and before this guard that failure
+        # aborted the whole spandrel branch and fell through to archs2/, where
+        # main-registry models then failed to load at all. Recorded, not
+        # swallowed: the reason lands in the log, extras stay unavailable for
+        # the process, and the main registry keeps working.
+        _EXTRA_ARCHES_INSTALLED = True
+        logger.warning(f'[universal_loader] spandrel_extra_arches is installed but broken '
+                       f'({type(e).__name__}: {e}) - it stays unavailable this run and the '
+                       f'spandrel main registry is used instead. Reinstall or upgrade the '
+                       f'package (review their licenses in ATTRIBUTIONS.md first).')
 
 
 def spandrel_arch_names(use_extra_arches=None):
@@ -589,7 +603,7 @@ def load_onnx_model(model_path: str, providers=None, session_options=None, provi
         output_shape = list(session_outputs[0].shape)
         if len(output_shape) == 4:
             out_h, out_w = output_shape[2], output_shape[3]
-    except Exception:  # nosec B110 - the shape hint is best-effort only
+    except Exception:  # best-effort metadata read - absence just leaves scale to the probe  # nosec B110
         pass
     if all(isinstance(d, int) for d in (in_h, in_w, out_h, out_w)) and in_h and in_w:
         if out_h % in_h == 0 and out_w % in_w == 0 and out_h // in_h == out_w // in_w:
@@ -651,7 +665,7 @@ def load_onnx_model(model_path: str, providers=None, session_options=None, provi
         output_shape = list(session.get_outputs()[0].shape)
         if len(output_shape) == 4:
             out_h, out_w = output_shape[2], output_shape[3]
-    except Exception:  # nosec B110 - the shape hint is best-effort only
+    except Exception:  # best-effort metadata read - absence just leaves scale to the probe  # nosec B110
         pass
     if all(isinstance(d, int) for d in (in_h, in_w, out_h, out_w)) and in_h and in_w:
         if out_h % in_h == 0 and out_w % in_w == 0 and out_h // in_h == out_w // in_w:
@@ -682,7 +696,7 @@ def _probe_onnx_scale(session, meta):
         try:
             x = np.zeros((1, channels, size, size), dtype=dtype)
             out = session.run([meta['output_name']], {meta['input_name']: x})[0]
-        except Exception:  # nosec B112 - a failed probe size just falls through to the next
+        except Exception:  # probe sizes that the model rejects are skipped, not fatal  # nosec B112
             continue
         if out.ndim == 4 and out.shape[2] % size == 0 and out.shape[2] // size == out.shape[3] // size:
             scale = out.shape[2] // size

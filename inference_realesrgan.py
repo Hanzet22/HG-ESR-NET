@@ -746,6 +746,22 @@ def main():
               'default (all). Useful for debugging suspected misoptimizations - '
               '--onnx_graph_opt disable runs the raw graph. ONNX models only.'))
     parser.add_argument(
+        '--cooperative',
+        action='store_true',
+        help=('OPT-IN: dispatch every tile through the cooperative JIT/AOT execution engine '
+              '(torch checkpoints only, fp32 only). Each tile runs JIT when the compiled '
+              'artifact is warm and its shape matches, else AOT, else eager, with sampled '
+              'parity verification; the pipeline (padding, OOM retry, tiling) is unchanged '
+              'and every decision is reported in the summary telemetry. Default: eager.'))
+    parser.add_argument(
+        '--cooperative_parity_sample',
+        type=int,
+        default=1,
+        metavar='N',
+        help=('When --cooperative is on: verify every N-th tile against the eager shadow '
+              'forward (1 = every tile, the default). Higher values trade verification '
+              'cost for speed on trusted artifacts.'))
+    parser.add_argument(
         '--list_archs',
         action='store_true',
         help='List architecture names known to the archs2/ fallback registry and exit.')
@@ -1276,6 +1292,33 @@ def main():
                 model_path = onnx_cache_path
             netscale = args.scale  # ONNX scale may need explicit --scale
 
+    # restorer
+    logger.debug(f'Building RealESRGANer: model_path={model_path}, scale={netscale}, arch={args.arch}, '
+                 f'tile={args.tile}, tile_pad={args.tile_pad}, pre_pad={args.pre_pad}, '
+                 f'precision={precision_info["engine_executed"]}')
+    # stage telemetry accumulates across the whole batch (ROADMAP 16.2)
+    run_started = time.strftime('%Y-%m-%dT%H:%M:%S')
+    timer = StageTimer(logger)
+    with timer.stage('load'):
+        upsampler = RealESRGANer(
+            scale=netscale,
+            model_path=model_path,
+            dni_weight=dni_weight,
+            model=model,
+            arch=args.arch,
+            tile=args.tile,
+            tile_pad=args.tile_pad,
+            pre_pad=args.pre_pad,
+            half=precision_info['half'],
+            gpu_id=args.gpu_id,
+            show_tile_progress=(args.log_level != 'debug' and not args.verbose),
+            use_extra_arches=False if args.no_extra_arches else None,
+            onnx_providers=args.onnx_providers,
+            onnx_threads=args.onnx_threads,
+            onnx_graph_opt=args.onnx_graph_opt,
+            cooperative=args.cooperative,
+            cooperative_parity_sample=args.cooperative_parity_sample)
+
     if args.spm_audit and args.model_path and not args.diffusion:
         # ROADMAP 3.3: inspect what the checkpoint actually stores
         import torch as _audit_torch
@@ -1487,6 +1530,17 @@ def main():
             videos_summary += f', {video_counts["validated-with-errors"]} validated-with-errors'
         logger.info(videos_summary)
     log_summary(logger, timer.summary(), n_ok)
+
+    coop = getattr(upsampler, 'cooperative_telemetry', None)
+    if coop is not None:
+        latencies = [v for v in coop.get('tile_latencies', []) if v is not None]
+        median_latency = sorted(latencies)[len(latencies) // 2] if latencies else 0.0
+        logger.info(f'Cooperative engine: {len(coop["tile_paths"])} tiles dispatched '
+                    f'(jit={coop["jit_tiles"]}, aot={coop["aot_tiles"]}, eager={coop["eager_tiles"]}), '
+                    f'parity verified/skipped {coop["parity_verified_tiles"]}/{coop["parity_skipped_tiles"]}, '
+                    f'drift max {coop["drift_max"]:.6f}, median tile {median_latency * 1000:.1f}ms, '
+                    f'decisions recorded {coop["decisions"]}' +
+                    (f', errors: {coop["error_kinds"]}' if coop['error_kinds'] else ''))
 
     if args.run_manifest:
         # run manifest (ROADMAP 16.5): reconcile every discovered input;

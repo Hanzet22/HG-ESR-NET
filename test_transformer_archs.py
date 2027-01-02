@@ -270,8 +270,8 @@ def main():
         print('\ntransformer SR verification FAILED')
         sys.exit(1)
     if skipped_weights:
-        print('\nTransformer registry checks PASSED; weight checks SKIPPED '
-              '(network unavailable or assets out of guard).')
+        print(
+            '\nTransformer registry checks PASSED; weight checks SKIPPED (network unavailable or assets out of guard).')
     else:
         print('\nAll transformer SR load-and-run checks PASSED.')
 
