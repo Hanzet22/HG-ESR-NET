@@ -27,7 +27,13 @@ cross eligible devices with device-neutral handoff and explicit recorded
 fallback when a requested device is unavailable. V1.5.1 adds SPM-driven
 precision selection: requested/effective/accumulation precision stay
 distinguishable, fp16 AOT artifacts are verified-converted with recorded
-reasons, and converted execution is never presented as native.
+reasons, and converted execution is never presented as native. V1.6.6 adds
+mixed-region execution (Phase C): first-class regions - one path decision,
+one classified fallback, one metric set per region instead of per tile -
+with 'tile' (default, pre-V1.6.6 behavior) and 'shape' partition modes.
+V1.6.7 expands the Rust core (Phase D): run statistics and telemetry
+aggregation move into the coordination core over an integer-only FFI, with
+an identical pure-Python fallback and the live backend always reported.
 """
 from .analysis import build_graph_contract, infer_supported_paths
 from .artifacts import (ArtifactKey, ArtifactRecord, ArtifactRegistry, integrity_memo_stats, report_artifact_cache,
@@ -42,6 +48,8 @@ from .pipeline import run_cooperative
 from .policy import AdaptiveExecutionPolicy, PressureMonitor, RuntimeState, resolve_tile_size
 from .precision import (FP16_DRIFT_TOLERANCE, INT8_DRIFT_TOLERANCE, SUPPORTED_AOT_DTYPE_KEYS, PrecisionPlan,
                         convert_aot_fp16, convert_aot_int8, resolve_execution_precision, resolve_for_checkpoint)
+from .regions import REGION_MODES, partition_regions, region_summary
+from .telemetry_core import PythonTelemetryCore, RustTelemetryCore, build_telemetry_core
 
 __all__ = [
     'POLICY_VERSION',
@@ -65,8 +73,11 @@ __all__ = [
     'PythonTaskQueue',
     'RegionSpec',
     'SUPPORTED_AOT_DTYPE_KEYS',
+    'REGION_MODES',
     'RuntimeState',
     'RustBridge',
+    'RustTelemetryCore',
+    'PythonTelemetryCore',
     'ShapeDynamism',
     'TensorSpec',
     'build_coordinator',
@@ -75,7 +86,10 @@ __all__ = [
     'convert_aot_int8',
     'infer_supported_paths',
     'probe_devices',
+    'partition_regions',
+    'build_telemetry_core',
     'report_artifact_cache',
+    'region_summary',
     'resolve_execution_precision',
     'resolve_for_checkpoint',
     'prepare_jit_region',

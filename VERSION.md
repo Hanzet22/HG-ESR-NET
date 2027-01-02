@@ -9,6 +9,122 @@ attribution specifics.
 
 ---
 
+## V1.6.7
+
+Rust core expansion (V1.6.7, Phase D of the JIT/AOT maturing plan, ROADMAP
+18.7): the Rust coordination core takes over the two 18.7 responsibilities
+it did not yet own, both strictly coordination-only - no tensor data, no
+model loading, no kernels cross the FFI:
+
+- **Run statistics**: the coordinator now aggregates added/submitted/
+  dispatched/completed/cancelled task counters, queue-full and budget
+  admission rejections, and the committed-bytes peak; `hg_coord_stats`
+  returns them through a fixed-layout snapshot struct mirrored by a ctypes
+  Structure (`CoordStats`), and `RustBridge.run_stats()` surfaces them to
+  Python (returning None - never a guess - when the shared library is
+  absent or predates the symbol, the additive-boundary pattern from V1.5.7).
+- **Telemetry aggregation**: a new `TelemetryCore` in Rust
+  (`hg_tel_new/record_tile/record_region/...`) counts per-tile execution
+  paths, error kinds, per-region effective paths, drift samples (drift
+  crosses as a caller-scaled fixed-point integer so the FFI stays
+  integer-only and allocation-free), and monotonic elapsed time.
+  `realesrgan/exec/telemetry_core.py` wraps it behind a protocol with an
+  identical pure-Python implementation (`build_telemetry_core()`), so the
+  executor's telemetry now records which aggregation backend is live
+  (`telemetry_core: 'rust-prototype' | 'python-fallback'`) and appends a
+  `core_stats` snapshot to every run - a Rust FFI failure mid-run degrades
+  to no-op recording with `degraded: True`, recorded evidence rather than a
+  worker exception. A real FFI bug was caught building this: an undeclared
+  restype on `hg_tel_new` truncated the 64-bit handle to 32 bits and
+  segfaulted the first executor run - all handle-returning symbols now
+  declare `restype = c_void_p`.
+
+**Honest composition measurement** (the 18.7 planning target is ~20% Rust /
+80% Python by code): the coordination core is currently 1,083 Rust lines
+against 24,643 Python engine lines (~4.2% Rust) - well below the target,
+and per 18.7's own rule the deviation stands documented instead of chasing
+the percentage by reimplementing model loading or GPU kernels. New suite
+`ESR Test/test_exec_rust_expansion.py` (9 tests + Rust-side unit tests for
+stats and telemetry, wired into CI with a cargo build + cargo test step
+that makes CI exercise the Rust core for the first time).
+
+## V1.6.6
+
+Mixed-region execution (V1.6.6, Phase C of the JIT/AOT maturing plan,
+ROADMAP 18.6 + 18.11 gate 5): tile-level mixed dispatch is elevated to
+**first-class regions**. The new `realesrgan/exec/regions.py` partitions a
+run's tiles into regions that receive ONE path decision, ONE classified
+fallback, and ONE set of per-region metrics - the gate-5 unit ("JIT and AOT
+regions participate in one inference graph"). Two partition modes:
+`'tile'` (default - one region per tile, the exact pre-V1.6.6 behavior,
+zero silent change) and `'shape'` (tiles grouped by exact shape signature,
+first-seen order: interior tiles share one JIT-friendly region, edge tiles
+group into their own dynamic-AOT regions). With `region_mode='shape'` the
+dispatcher pins each region's path at its first tile - JIT only for an
+ALREADY-warm artifact (a pinned region never triggers a mid-run compile),
+else the AOT session, else native eager - and a classified failure of a
+pinned path routes ONLY that region to native eager with one explicit
+FALLBACK decision; sibling regions keep their paths. Telemetry gains
+`region_mode`, per-region `regions` entries (pinned `path` AND
+`effective_path`, so fallback evidence stays explicit), and
+`mixed_region_used`. **Honest measurement**: on the mixed-shape reference
+workload (300x224, tile 128 - 6 tiles, 4 distinct shapes) shape-mode output
+is bit-identical to tile-mode (cross-mode drift 0.000e+00) and wall-clock
+times are equal within noise - this phase is a contract/telemetry/fallback
+structure win, not a claimed speed win. New suite
+`ESR Test/test_exec_regions.py` (9 tests, wired into CI) covering
+partitioning, region dispatch, scoped region fallback with evidence, and
+the gate-5 run where a prewarmed JIT region and AOT regions share one
+inference. Also fixed here: the frozen public-API symbol set
+(`test_exec_api.py`) was missing the two V1.6.4 additions
+(`INT8_DRIFT_TOLERANCE`, `convert_aot_int8`) - the API policy allows adding
+symbols between minor versions, so the frozen set now lists them.
+
+## V1.6.5
+
+Dynamic-shape AOT maturity (V1.6.5, Phase B of the JIT/AOT maturing plan,
+ROADMAP 18.5): the AOT path now carries a complete **shape-constraint
+contract**. The parameterized half already existed - `export_dynamic_onnx`
+pins rank + channels and leaves H/W symbolic - and is now completed by the
+other half: `export_static_onnx` produces a fully pinned artifact on explicit
+request, keyed `shape_mode='static'` + `shape_signature` (per-shape cache
+entries, warm hits only for the identical signature), and
+`shape_constraint_reason()` validates every feed's rank and pinned axes
+against the session's declared constraints BEFORE the backend sees it - a
+violation is reported as BACKEND_FAILURE with a precise per-axis reason
+instead of a raw ORT error, and a session without usable shape metadata skips
+the pre-check honestly. `CooperativeExecutor` gains `aot_shape_mode`
+('dynamic' default - zero behavior change - or 'auto': a run whose crops are
+provably uniform exports one static artifact pinned to that shape, mixed edge
+tiles keep dynamic; execute_tile in auto mode keys one static artifact per
+signature). A real bug was caught building this: warm in-process session
+reuse ignored the shape signature, so a static 64x64 session would have been
+reused for a 96x96 crop and silently pushed tiles to eager - reuse is now
+signature-aware. **Honest measurement**: on CPUExecutionProvider (torch
+2.16 + ORT 1.32, RRDBNet f32b4, ABAB-interleaved) static and dynamic invoke
+latency are equal within noise (169.63 vs 169.89 ms/tile) - static artifacts
+exist for the shape-constraint contract and for backends where pinning helps,
+never as a claimed speed win, so 'auto' stays opt-in. New suite
+`ESR Test/test_exec_static_shape.py` (12 tests, wired into CI); full exec
+battery 87/87 PASS.
+
+Follow-up in the same release (log-driven, from the real 21-model Colab
+batch log): **machine-readable model classification for by-design
+rejections**. Frame-stacked video ONNX exports (TSCUNet's 15-channel input,
+5-D frame sequences) previously failed batch runs as plain ValueErrors -
+counted FAILED with return code 1 and no way to distinguish them from real
+bugs. The loader now raises `OnnxRejectionError` (a ValueError subclass, so
+every existing handler keeps working) with a stable `classification`
+attribute (`VIDEO_STACK_MODEL = 'video_stack'`) from all four video
+rejection sites; the CLI catches it at RealESRGANer construction, prints
+`MODEL_CLASSIFICATION=video_stack` on stdout and exits with the dedicated
+code `EXIT_VIDEO_STACK = 3` - a batch runner greps the marker (or watches
+the exit code) and auto-skips the model instead of counting it FAILED.
+New suite `ESR Test/test_video_stack_classification.py` (9 tests,
+wired into CI) covering both video rejection classes, the ValueError
+backward-compat guarantee, non-video rejections staying plain, and an
+end-to-end CLI subprocess run asserting rc=3 + marker.
+
 ## V1.6.4
 
 INT8 AOT execution (V1.6.4, Phase A of the JIT/AOT maturing plan): the exec
