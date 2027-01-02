@@ -463,7 +463,8 @@ def _run_video_jobs(upsampler, args, paths, records, timer, logger):
     'validated-with-errors'} counts - main() adds 'failed' to the shared
     n_failed counter, the rest surface only in the Videos summary line.
     """
-    from realesrgan.video_engine import SUPPORTED_CONTAINERS, process_video, process_video_pipelined
+    from realesrgan.video_engine import (SUPPORTED_CONTAINERS, process_video, process_video_exec,
+                                         process_video_pipelined)
 
     counts = {'completed': 0, 'partial': 0, 'failed': 0, 'validated-with-errors': 0}
     transport = _resolve_video_transport(args.av_transport, logger)
@@ -480,6 +481,19 @@ def _run_video_jobs(upsampler, args, paths, records, timer, logger):
         # decode loop); do not silently run a different mode than requested
         logger.warning('--video_mode pipelined does not support --vfi yet - running '
                        'the sequential engine for this run; records name the mode used.')
+    if args.exec and args.vfi is not None:
+        # the exec engine optimizes the SR model's tile execution; the VFI
+        # stream loop (interpolation BEFORE inference) runs on the native
+        # sequential engine - do not silently run a different mode than requested
+        logger.warning('--exec does not apply to --vfi runs: VFI interpolation happens BEFORE the '
+                       'exec engine, and the exec engine optimizes the SR model\'s tile execution, '
+                       'not VFI - the VFI stream loop runs per-frame on the native engine for this '
+                       'run (records name the mode used).')
+    if args.exec and args.video_mode == 'pipelined':
+        # --exec is an explicit engine selection and takes precedence over the
+        # pipelined mode; do not silently run a different mode than requested
+        logger.warning('--video_mode pipelined is ignored with --exec - the cooperative exec engine '
+                       'owns this run; records name the mode used.')
     vfi_engine = None
     if args.vfi is not None:
         from realesrgan.video_vfi import FilmOnnxVFI, LinearBlendVFI, RifeOnnxVFI
@@ -554,6 +568,9 @@ def _run_video_jobs(upsampler, args, paths, records, timer, logger):
                                                      outscale=args.outscale,
                                                      vfi_factor=args.vfi,
                                                      vfi_engine=vfi_engine)
+                elif args.exec:
+                    result = process_video_exec(upsampler, path, out_path,
+                                                outscale=args.outscale, tile=args.tile)
                 elif args.video_mode == 'pipelined':
                     result = process_video_pipelined(upsampler, path, out_path,
                                                      outscale=args.outscale)
@@ -577,6 +594,10 @@ def _run_video_jobs(upsampler, args, paths, records, timer, logger):
             mode=result.get('mode', 'sequential'),
             vfr_preserved=result.get('vfr_preserved'),
             audio_copied=result.get('audio_copied'))
+        if result.get('exec_mode'):
+            # only exec runs carry the key - native records stay byte-identical
+            # to their pre-change shape (no exec_mode field at all)
+            record['exec_mode'] = True
         if args.check_output and record['frames_written']:
             from realesrgan.video_validation import validate_video
 
@@ -823,6 +844,19 @@ def main():
               'threads over bounded UMRS channels (adaptive in-flight window, memory ledger, '
               'OOM shrink-and-retry, cooperative cancellation) with pixel-identical output; '
               'pipelined does not support --vfi yet. Default: sequential.'))
+    parser.add_argument(
+        '--exec',
+        action='store_true',
+        help=('Run --video jobs through the cooperative execution engine (realesrgan/exec, '
+              'ROADMAP 18) instead of the native eager tile loop: the video engine\'s per-tile '
+              'inference goes through process_video_exec() (realesrgan/video_engine.py), which '
+              'routes every tile through CooperativeExecutor - JIT/AOT path selection with '
+              'per-tile parity verification, a deterministic adaptive execution policy, and '
+              'bounded-memory scheduling. Output pixels are identical to the native path '
+              '(asserted max|diff| == 0 against a native run in test_exec_video.py); --tile '
+              'sets the exec tile size (0 = one tile per frame). Not applied to --vfi runs: '
+              'VFI interpolation happens before the exec engine, and the exec engine optimizes '
+              'the SR model\'s tile execution, not VFI.'))
     parser.add_argument(
         '--av_transport',
         type=str,
@@ -1193,6 +1227,8 @@ def main():
     video_counts = None
     if args.vfi is not None and not args.video:
         logger.warning('--vfi only applies with --video - it is ignored for this image run.')
+    if args.exec and not args.video:
+        logger.warning('--exec only applies with --video - it is ignored for this image run.')
     if args.video:
         # --video: the native video engine owns -i (a file goes straight to the
         # video path; a folder's non-image files each run as a video job). The
