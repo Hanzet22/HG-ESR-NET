@@ -28,6 +28,13 @@ validated fallback paths"):
     Non-Local Means, unsharp masking). They reshape or amplify structure
     that is already in the image - none recovers missing high-frequency
     detail. BM3D is deliberately NOT implemented (see denoise()).
+  - ``edge_mask()`` / ``guided_fusion()`` / ``adaptive_sharpen()`` - the
+    section 8.1.3 "Edge-aware fusion and mask-guided blending" bullet: a
+    HEURISTIC percentile-threshold mask over the 8.1.2 gradient magnitude,
+    a feathered continuous-alpha blend of two processing paths (per 8.1.4's
+    no-hard-seams rule), and the composed use case (unsharp on edge pixels,
+    flat regions untouched). cv2-backed like the rest of 8.1.3; no
+    segmentation or detail recovery is claimed.
 
 Honest scope (section 8.1 preamble): inclusion in this registry does not
 claim equal speed to optimized library paths on every device, and section
@@ -355,14 +362,17 @@ def gradient_operators(img, kind='sobel'):
 
 # --- section 8.1.3 image filtering and morphology --------------------------
 #
-# Implements three of the five section 8.1.3 bullets:
+# Implements four of the five section 8.1.3 bullets:
 #   - "Morphological operations: erosion, dilation, opening, and closing"
 #   - "Denoising methods" (Non-Local Means, treated as its own validated
 #     algorithm per the section's closing warning)
 #   - "Sharpening and unsharp-mask-style operations"
-# Honest gap for a later slice: "Edge-aware fusion and mask-guided blending"
-# - registering mask producers does not make a fuser; "Gaussian smoothing
-# and scale-space" is covered here only as the blur stage inside unsharp().
+#   - "Edge-aware fusion and mask-guided blending" - edge_mask() /
+#     guided_fusion() / adaptive_sharpen() in the next section, composed on
+#     top of the 8.1.2 operators; see that section's own honest-scope note
+# Remaining honest gap: "Gaussian smoothing and scale-space" is covered only
+# as the blur stage inside unsharp() and the optional flat-path smoothing of
+# adaptive_sharpen() - there is no standalone scale-space pyramid entry.
 #
 # All three entry points are cv2-backed (section 8.1.5's compatible-library
 # path, same reasoning as the 8.1.2 operators) and operate on structure that
@@ -561,6 +571,240 @@ def unsharp(img, amount=1.0, radius=2):
     return _cast_back(work + amount * (work - blurred), orig.dtype)
 
 
+# --- section 8.1.3 edge-aware fusion and mask-guided blending ---------------
+#
+# Implements the section 8.1.3 bullet "Edge-aware fusion and mask-guided
+# blending" - the family's last bullet without an entry point, composed on
+# top of what the module already has: gradient_operators() (8.1.2) provides
+# the MEASUREMENT, edge_mask() turns it into a mask, guided_fusion() blends
+# two PROCESSING results under that mask, and adaptive_sharpen() is the
+# practical composition (unsharp as the detail path, the input or a
+# gaussian-smoothed variant as the flat path).
+#
+# Per section 8.1.4's seam rule the blend is a CONTINUOUS alpha (the mask
+# gaussian-feathered into [0, 1]), never hard per-pixel switching.
+#
+# HONEST SCOPE: edge_mask() is a HEURISTIC edge mask, NOT a segmentation -
+# it marks where the image carries gradient energy relative to its own
+# magnitude distribution and nothing more. Like everything else in this
+# family the fusion composes structure that is already in the two input
+# images and recovers no missing high-frequency detail. All three entry
+# points are cv2-backed (section 8.1.5's compatible-library path, same
+# reasoning as morphology/denoise/unsharp above).
+
+
+def edge_mask(img, method='sobel', threshold_pct=80, dilate_px=1):
+    """Binary edge mask from a gradient-magnitude percentile threshold.
+
+    The measurement->mask half of the section 8.1.3 "Edge-aware fusion and
+    mask-guided blending" bullet: the section 8.1.2 gradient magnitude
+    (gradient_operators) is thresholded at the ``threshold_pct``-th
+    percentile of its own values - pixels strictly ABOVE the percentile
+    become edge pixels (1.0), everything else 0.0 - and the binary mask is
+    dilated by ``dilate_px`` iterations of a 3x3 element (cv2.dilate) so a
+    1-px edge line grows into a 2-4 px wide band, wide enough to steer a
+    feathered blend in guided_fusion().
+
+    THIS IS A HEURISTIC EDGE MASK, NOT A SEGMENTATION: it marks where the
+    image carries gradient energy, nothing more. The threshold is RELATIVE
+    to the image's own magnitude distribution (a completely flat image
+    yields an all-zero mask; a textured one lights up everywhere), there is
+    no semantic notion of objects or regions, and section 8.1.2's warning
+    applies unchanged: measurements and masks, not recovered detail.
+
+    Args:
+        img: (H, W) grayscale or (H, W, 3) BGR (the pipeline convention,
+            same as gradient_operators), any dtype cv2 accepts there.
+        method: gradient operator kind ('sobel' | 'scharr' | 'prewitt' |
+            'laplacian'), forwarded to gradient_operators.
+        threshold_pct: percentile of the magnitude map in [0, 100]; the
+            cut is np.percentile(magnitude, threshold_pct) and pixels
+            STRICTLY above it are kept (80 keeps the strongest ~20% of
+            gradient responses before dilation).
+        dilate_px: dilation iterations with the 3x3 element (0 disables
+            the dilation; 1-2 is the intended band width; each iteration
+            grows the band by 1 px in every direction).
+
+    Returns:
+        (H, W) float32 mask with values in {0.0, 1.0} - always 2-D (the
+        grayscale-projection edge map) so guided_fusion() can blend all
+        channels of a color image under one alpha.
+
+    Raises:
+        ValueError: threshold_pct outside [0, 100], negative dilate_px,
+            a non-2-D/3-D image, or an unknown gradient method (forwarded
+            from gradient_operators).
+
+    Boundary behavior: OpenCV's dilation default - the constant border
+    never manufactures edge pixels at the frame.
+    """
+    pct = float(threshold_pct)
+    if not (0.0 <= pct <= 100.0):
+        raise ValueError(f'threshold_pct must be in [0, 100], got {threshold_pct!r}')
+    dil = int(dilate_px)
+    if dil < 0:
+        raise ValueError(f'dilate_px must be >= 0, got {dilate_px!r}')
+    orig = np.asarray(img)
+    if orig.ndim not in (2, 3):
+        raise ValueError(f'expected a 2-D or 3-D image, got shape {orig.shape}')
+    magnitude, _, _, _ = gradient_operators(orig, kind=method)
+    threshold = float(np.percentile(magnitude, pct))
+    mask = (magnitude > threshold).astype(np.float32)
+    if dil:
+        mask = cv2.dilate(mask, cv2.getStructuringElement(cv2.MORPH_RECT, (3, 3)),
+                          iterations=dil)
+    return np.clip(mask, 0.0, 1.0).astype(np.float32)
+
+
+def guided_fusion(img_detail, img_smooth, mask, feather=2):
+    """Fuse two processing results under an edge mask with a feathered alpha.
+
+    The fusion half of the section 8.1.3 "Edge-aware fusion and
+    mask-guided blending" bullet: ``img_detail`` is the detail-preserving
+    path's result (e.g. unsharp-sharpened), ``img_smooth`` the flat-region
+    path's result (e.g. the original or a denoised/smoothed variant) and
+    ``mask`` the edge mask from edge_mask(). Where the mask is 1 the output
+    takes the detail path, where it is 0 the smooth path, and the
+    transition is a CONTINUOUS alpha - the mask is gaussian-blurred with
+    sigma ``feather`` and clipped to [0, 1] - so no hard per-pixel seam is
+    manufactured (section 8.1.4's "prefer continuous masks or weighted
+    blending" rule):
+
+        fused = alpha * img_detail + (1 - alpha) * img_smooth
+
+    Both inputs must already BE processing results: fusion composes
+    existing pixel data and recovers nothing on its own (section 8.1.3
+    scope).
+
+    Args:
+        img_detail, img_smooth: (H, W) or (H, W, C) ndarrays with the SAME
+            shape and the SAME dtype - a mismatch raises rather than
+            silently casting one path onto the other.
+        mask: (H, W) array in [0, 1] (float/bool; integer masks must be
+            0/1), same H and W as the images. Values outside [0, 1] are
+            rejected: a blend weight is not a free parameter.
+        feather: gaussian sigma in pixels for the mask blur (>= 0). 0 uses
+            the mask verbatim (only sensible for already-soft masks); the
+            default 2 spreads the transition over several pixels (cv2's
+            auto odd window at sigma 2 = 17 taps, support radius 8).
+
+    Returns:
+        A new ndarray with the inputs' dtype: blended in float64 and cast
+        back with resize's round-half-even + clip rule (integers) or plain
+        cast (floats, unclamped like resize). For multi-channel images the
+        alpha is per-PIXEL and applied jointly to all channels - a
+        channel-splitting blend would color-shift the seam.
+
+    Raises:
+        ValueError: shape/dtype mismatch between the two paths, a mask
+            whose shape is not (H, W) or whose values leave [0, 1], or a
+            negative feather.
+    """
+    detail = np.asarray(img_detail)
+    smooth = np.asarray(img_smooth)
+    if detail.ndim not in (2, 3):
+        raise ValueError(f'expected 2-D or 3-D images, got shape {detail.shape}')
+    if detail.shape != smooth.shape:
+        raise ValueError(f'the two fusion paths must share one shape, got '
+                         f'{detail.shape} vs {smooth.shape}')
+    if detail.dtype != smooth.dtype:
+        raise ValueError(f'the two fusion paths must share one dtype, got '
+                         f'{detail.dtype} vs {smooth.dtype}')
+    m = np.asarray(mask)
+    if m.ndim != 2 or m.shape != detail.shape[:2]:
+        raise ValueError(f'mask must be a 2-D (H, W) map matching the image '
+                         f'{detail.shape[:2]}, got shape {m.shape}')
+    feather = float(feather)
+    if feather < 0.0:
+        raise ValueError(f'feather (gaussian sigma in pixels) must be >= 0, got '
+                         f'{feather!r}')
+    alpha = m.astype(np.float32)
+    if m.dtype != np.bool_ and alpha.size and (alpha.min() < 0.0 or alpha.max() > 1.0):
+        raise ValueError(f'mask values must be in [0, 1] (it is a blend weight), '
+                         f'got range [{alpha.min()}, {alpha.max()}]')
+    if feather > 0.0:
+        alpha = cv2.GaussianBlur(alpha, (0, 0), sigmaX=feather, sigmaY=feather,
+                                 borderType=cv2.BORDER_REFLECT_101)
+        alpha = np.clip(alpha, 0.0, 1.0)
+    if detail.ndim == 3:
+        alpha = alpha[:, :, None]
+    alpha = alpha.astype(np.float64)
+    out = alpha * detail.astype(np.float64) + (1.0 - alpha) * smooth.astype(np.float64)
+    return _cast_back(out, detail.dtype)
+
+
+def adaptive_sharpen(img, edge_threshold_pct=80, sharpen_amount=1.0, smooth_amount=None):
+    """Sharpen edges only, under the edge mask (the composed 8.1.3 use case).
+
+    This function IS the section 8.1.3 "Edge-aware fusion and mask-guided
+    blending" bullet, end to end:
+
+        gradient_operators (8.1.2 measurement)
+          -> edge_mask (HEURISTIC percentile threshold + 3x3 dilation)
+          -> unsharp over the WHOLE image (the 8.1.3 sharpening bullet, as
+             the detail path - applied globally because its halos only
+             survive where the mask lets them through)
+          -> guided_fusion(sharpened, <flat path>, mask)
+
+    so edge pixels take the sharpened result while flat regions keep the
+    flat path - sharpening noise in flat areas is exactly the failure mode
+    this composition exists to avoid.
+
+    The flat path: ``smooth_amount=None`` uses the INPUT image itself, so
+    every pixel the feathered alpha reaches as exactly 0 comes back
+    BIT-IDENTICAL - flat regions are not merely "less sharpened", they are
+    untouched. A float ``smooth_amount > 0`` pre-smooths that path with a
+    gaussian of that sigma (the 8.1.3 gaussian-smoothing blur stage doing
+    double duty as flat-region noise suppression). For an NLM-denoised flat
+    path, call denoise() first and blend the two results with
+    guided_fusion() directly.
+
+    Args:
+        img: (H, W) grayscale or (H, W, 3) BGR ndarray.
+        edge_threshold_pct: percentile for edge_mask (default 80).
+        sharpen_amount: unsharp amount, clamped to [0, 10] by unsharp().
+            0 with ``smooth_amount=None`` is an exact passthrough: both
+            fusion paths are then the input itself, the blend is the
+            identity, and the input is returned as a copy without running
+            the pipeline.
+        smooth_amount: None (flat path = input) or a gaussian sigma > 0
+            for the flat path's pre-smoothing.
+
+    Returns:
+        New ndarray, input dtype preserved.
+
+    Raises:
+        ValueError: invalid threshold/amount/smoothing arguments, as
+            documented in edge_mask / unsharp / guided_fusion.
+
+    Validated in test_jax_math_edgefusion.py: on a blurred-square-plus-noise
+    fixture the max Sobel magnitude grows while the deep-interior and
+    deep-background patches stay bit-identical (variance unchanged);
+    amount=0 returns the input bit-for-bit.
+    """
+    orig = np.asarray(img)
+    if orig.ndim not in (2, 3):
+        raise ValueError(f'expected a 2-D or 3-D image, got shape {orig.shape}')
+    pct = float(edge_threshold_pct)
+    if not (0.0 <= pct <= 100.0):
+        raise ValueError(f'edge_threshold_pct must be in [0, 100], got '
+                         f'{edge_threshold_pct!r}')
+    amount = float(np.clip(float(sharpen_amount), 0.0, 10.0))
+    if smooth_amount is not None:
+        smooth_amount = float(smooth_amount)
+        if smooth_amount <= 0.0:
+            raise ValueError(f'smooth_amount must be None or a gaussian sigma > 0, '
+                             f'got {smooth_amount!r}')
+    if amount == 0.0 and smooth_amount is None:
+        return orig.copy()
+    mask = edge_mask(orig, method='sobel', threshold_pct=pct)
+    sharpened = unsharp(orig, amount=amount, radius=2)
+    flat = orig if smooth_amount is None else cv2.GaussianBlur(
+        orig, (0, 0), sigmaX=smooth_amount, sigmaY=smooth_amount,
+        borderType=cv2.BORDER_REFLECT_101)
+    return guided_fusion(sharpened, flat, mask, feather=2)
+
+
 FILTER_OPS = {
     'nlm': FilterSpec(
         'nlm', None, 10.0, False,
@@ -618,4 +862,26 @@ FILTER_OPS = {
         {'amount': 'default 1.0, clamped [0, 10] (0 = exact passthrough)',
          'radius': 'gaussian sigma in px, default 2 (cv2 auto odd window = '
                    '17 taps in float compute -> support radius 8)'}),
+    'edge_fusion': FilterSpec(
+        'edge_fusion', None, 8.0, False,
+        'section 8.1.3 "Edge-aware fusion and mask-guided blending" bullet - '
+        'edge_mask() thresholds the 8.1.2 gradient magnitude at a percentile '
+        'into a 3x3-dilated binary mask (a HEURISTIC edge mask, NOT a '
+        'segmentation), guided_fusion() blends a detail path and a flat path '
+        'under a feathered gaussian alpha (continuous blending per 8.1.4 - no '
+        'hard per-pixel seams), adaptive_sharpen() composes the three so edge '
+        'pixels take the unsharp result and flat regions stay untouched. '
+        'Composes measurements and existing structure only - recovers no '
+        'detail. Evidence: blurred-square-plus-noise fixture, max Sobel '
+        'magnitude grows while deep-interior pixels stay bit-identical; '
+        'sharpen_amount=0 is an exact passthrough',
+        {'threshold_pct': 'edge_mask percentile of the magnitude map, default 80',
+         'dilate_px': '3x3 dilation iterations of the binary mask, default 1 '
+                      '(2-4 px wide edge bands)',
+         'feather': 'guided_fusion gaussian sigma of the alpha blur, default 2 '
+                    '(cv2 auto odd window = 17 taps -> support radius 8)',
+         'sharpen_amount': 'adaptive_sharpen unsharp amount, default 1.0, '
+                           'clamped [0, 10] (0 = exact passthrough)',
+         'smooth_amount': 'None = flat path is the input itself; a sigma > 0 '
+                          'pre-smooths it with a gaussian'}),
 }
