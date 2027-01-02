@@ -266,7 +266,8 @@ class CooperativeExecutor:
                  orchestrator=None,
                  precision_request=None,
                  max_jit_shapes=4,
-                 prewarm_shapes=None):
+                 prewarm_shapes=None,
+                 parity_sample=1):
         self.model = model
         self.registry = registry
         self.cache_dir = cache_dir
@@ -286,6 +287,7 @@ class CooperativeExecutor:
         self.precision_request = precision_request
         self.max_jit_shapes = max(1, int(max_jit_shapes))
         self.prewarm_shapes = list(prewarm_shapes) if prewarm_shapes else []
+        self.parity_sample = max(1, int(parity_sample))
         self._aot_session = None
         self._aot_key = None
         self._jit_models = OrderedDict()
@@ -374,10 +376,18 @@ class CooperativeExecutor:
                 path=ExecutionPath.FALLBACK,
                 reason=f'{assignment.reason}; device execution failed ({error}), CPU eager fallback')
 
-    def _run_tile(self, session, crop):
-        """Execute one tile through AOT with parity and classified fallback."""
+    def _run_tile(self, session, crop, tile_index=0):
+        """Execute one tile through AOT with classified fallback and sampled parity (V1.5.4).
+
+        Parity verification is sampled: every ``parity_sample``-th tile gets
+        the native shadow forward and the drift gate, the rest trust the same
+        artifact behind the same full compatibility key. The default sample
+        of 1 verifies every tile (the pre-V1.5.4 behavior); verified and
+        skipped counts land in telemetry either way, never silently.
+        """
         started = time.perf_counter()
-        native = self._eager(crop) if self.parity or session is None else None
+        verify = self.parity and session is not None and tile_index % self.parity_sample == 0
+        native = self._eager(crop) if verify or session is None else None
         error_kind = None
         drift = None
         output = native
@@ -385,35 +395,37 @@ class CooperativeExecutor:
             output, error_kind, drift = execute_aot_region(
                 session, crop, native_output=native, drift_tolerance=self.drift_tolerance)
             if error_kind is not None:
-                output = native
+                output = native if native is not None else self._eager(crop)
         return output, error_kind, drift, time.perf_counter() - started
 
-    def _run_jit_tile(self, jit_model, crop):
-        """Execute one tile through the compiled JIT region with parity (18.5).
+    def _run_jit_tile(self, jit_model, crop, tile_index=0):
+        """Execute one tile through the compiled JIT region with sampled parity (18.5).
 
         Returns ``(output, error_kind, drift, latency, decision)``. The JIT
         artifact is keyed to one exact shape; the caller must not call this
         with a mismatched shape (that would trigger a silent recompile, B3).
-        A drift beyond tolerance is ARTIFACT_MISMATCH and a raised exception
-        is COMPILATION_FAILURE - both fall back to the native output with the
-        decision recorded as explicit fallback evidence.
+        Parity verification follows ``parity_sample`` exactly like the AOT
+        path; a drift beyond tolerance is ARTIFACT_MISMATCH and a raised
+        exception is COMPILATION_FAILURE - both fall back to the native
+        output with the decision recorded as explicit fallback evidence.
         """
         started = time.perf_counter()
-        native = self._eager(crop) if self.parity else None
+        verify = self.parity and tile_index % self.parity_sample == 0
+        native = self._eager(crop) if verify else None
         error_kind = None
         drift = None
         output = native
         try:
             with torch.no_grad():
                 output = jit_model(crop)
-            if self.parity:
+            if verify:
                 drift = max_abs_drift(native, output)
                 if drift > self.drift_tolerance:
                     error_kind = ExecutionErrorKind.ARTIFACT_MISMATCH
                     output = native
         except Exception as error:
             error_kind = ExecutionErrorKind.COMPILATION_FAILURE
-            output = native
+            output = native if native is not None else self._eager(crop)
             decision = ExecutionDecision(
                 region_id=self.graph_id,
                 path=ExecutionPath.FALLBACK,
@@ -605,6 +617,9 @@ class CooperativeExecutor:
             'tiles_completed': 0,
             'jit_overlap': False,
             'jit_ready_during_run': False,
+            'parity_sample': self.parity_sample,
+            'parity_verified_tiles': 0,
+            'parity_skipped_tiles': 0,
         }
         run_started = time.perf_counter()
         first_crop = crops[0][2]
@@ -695,10 +710,11 @@ class CooperativeExecutor:
                         output, error_kind, drift, latency, tile_decision = self._run_device_tile(assignment, crop)
                         tile_path = 'device' if error_kind is None else 'eager'
                     elif jit_model is not None:
-                        output, error_kind, drift, latency, tile_decision = self._run_jit_tile(jit_model, crop)
+                        output, error_kind, drift, latency, tile_decision = self._run_jit_tile(
+                            jit_model, crop, tile_index)
                         tile_path = 'jit' if error_kind is None else 'eager'
                     else:
-                        output, error_kind, drift, latency = self._run_tile(session, crop)
+                        output, error_kind, drift, latency = self._run_tile(session, crop, tile_index)
                         tile_decision = None
                         tile_path = 'aot' if session is not None else 'eager'
                     with state['lock']:
@@ -709,6 +725,10 @@ class CooperativeExecutor:
                             telemetry['jit_tiles'] += 1
                         elif tile_path == 'aot':
                             telemetry['aot_tiles'] += 1
+                        if drift is not None:
+                            telemetry['parity_verified_tiles'] += 1
+                        elif self.parity:
+                            telemetry['parity_skipped_tiles'] += 1
                         if tile_decision is not None:
                             telemetry['decisions'].append(tile_decision)
                         if drift is not None:

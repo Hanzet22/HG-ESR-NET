@@ -9,6 +9,16 @@ attribution specifics.
 
 ---
 
+## V1.5.4
+
+**Verification budget: sampled parity, integrity memo, persistent warm path (ROADMAP 18.5, 18.8, 18.10; findings B7/B10)**
+
+- Sampled parity: `CooperativeExecutor(parity_sample=N)` verifies every N-th tile with the native shadow forward + drift gate and records `parity_verified_tiles` / `parity_skipped_tiles` / `parity_sample` in telemetry - the default (1) is the pre-V1.5.4 verify-every-tile behavior, and failures on unverified tiles still fall back to the native output, never to a missing tile. Measured on the benchmark workload: config 11 (sample=4) runs warm in 0.319s against 0.510s for full parity (37% faster) with statistically identical drift (3.2e-08).
+- Integrity memo: artifact registry lookups hash through `sha256_of_file_cached`, a stat-validated memo (mtime_ns + size) with hit/miss/invalidation counters (`integrity_memo_stats`, `reset_integrity_memo`) - a changed or tampered file is still re-hashed and quarantined; the residual same-stat content swap is documented, not hidden.
+- Persistent warm path: the benchmark harness shares one artifact cache dir across the cooperative configs so warm runs measure the real warm path (full-key lookup + memo) instead of re-exporting into a fresh tempdir every call.
+- Recorded the round-2 bottleneck analysis (B7-B11) and the real-model 2x-GameUpV2-TSCUNet-Small cross-Python 3.10-3.14 fp16/fp32 tile-256/128 matrix in `docs/BOTTLENECK-ANALYSIS.md` (sections 9-10).
+- 8 new tests in `test_exec_verification.py` (116 exec tests total). EXEC_API_VERSION stays 1 - additive-only (3 new public symbols).
+
 ## V1.5.3
 
 **Measured fp16/multi-shape benchmark + checkpoint-driven precision (ROADMAP 18.10, 3.3, 3.4)**

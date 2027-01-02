@@ -9,7 +9,8 @@ not exported here is internal and may change without notice.
 from __future__ import annotations
 
 from .analysis import build_graph_contract, infer_supported_paths
-from .artifacts import ArtifactKey, ArtifactRecord, ArtifactRegistry, report_artifact_cache, sha256_of_file
+from .artifacts import (ArtifactKey, ArtifactRecord, ArtifactRegistry, integrity_memo_stats, report_artifact_cache,
+                        reset_integrity_memo, sha256_of_file, sha256_of_file_cached)
 from .contracts import (POLICY_VERSION, DependencyEdge, ExecutionDecision, ExecutionErrorKind, ExecutionPath,
                         GraphContract, RegionSpec, ShapeDynamism, TensorSpec)
 from .coordinator import CooperativeExecutor, PythonTaskQueue, RustBridge, build_coordinator
@@ -65,5 +66,8 @@ __all__ = [
     'resolve_execution_precision',
     'resolve_for_checkpoint',
     'sha256_of_file',
+    'sha256_of_file_cached',
+    'integrity_memo_stats',
+    'reset_integrity_memo',
     'warm_jit_async',
 ]

@@ -10,12 +10,16 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
 from .contracts import POLICY_VERSION
 
 REGISTRY_SCHEMA_VERSION = '18.8-v1'
+
+_integrity_memo = {}
+_integrity_stats = {'hits': 0, 'misses': 0, 'invalidations': 0}
 
 
 def sha256_of_file(path):
@@ -25,6 +29,41 @@ def sha256_of_file(path):
         for chunk in iter(lambda: handle.read(1024 * 1024), b''):
             digest.update(chunk)
     return digest.hexdigest()
+
+
+def sha256_of_file_cached(path):
+    """sha256_of_file with a stat-validated memo (B7).
+
+    Re-hashing an unchanged artifact on every lookup costs about as much as
+    the verified computation itself (measured, BOTTLENECK-ANALYSIS B7). The
+    memo keys on (mtime_ns, size); a changed file is re-hashed and the old
+    entry invalidated, so tampering that changes either is still caught.
+    A same-mtime same-size content swap is the documented residual risk,
+    recorded here instead of hidden.
+    """
+    stat = os.stat(path)
+    stamp = (stat.st_mtime_ns, stat.st_size)
+    cached = _integrity_memo.get(str(path))
+    if cached is not None:
+        if cached[0] == stamp:
+            _integrity_stats['hits'] += 1
+            return cached[1]
+        _integrity_stats['invalidations'] += 1
+    _integrity_stats['misses'] += 1
+    digest = sha256_of_file(path)
+    _integrity_memo[str(path)] = (stamp, digest)
+    return digest
+
+
+def integrity_memo_stats():
+    """Hit/miss/invalidation counters of the integrity memo (18.10)."""
+    return dict(_integrity_stats)
+
+
+def reset_integrity_memo():
+    """Clear the memo and its counters (tests and policy resets)."""
+    _integrity_memo.clear()
+    _integrity_stats.update(hits=0, misses=0, invalidations=0)
 
 
 @dataclass(frozen=True)
@@ -131,7 +170,7 @@ class ArtifactRegistry:
             self.quarantine(key, 'artifact file disappeared')
             return None
         if verify_integrity:
-            actual = sha256_of_file(path)
+            actual = sha256_of_file_cached(path)
             if actual != record.integrity_hash:
                 self.quarantine(key, f'integrity mismatch: expected {record.integrity_hash}, got {actual}')
                 return None

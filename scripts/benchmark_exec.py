@@ -58,6 +58,10 @@ def main():
         num_in_ch=3, num_out_ch=3, num_feat=args.num_feat, num_block=args.num_block, num_grow_ch=args.num_feat,
         scale=4).eval()
     registry = ArtifactRegistry()
+    # Persistent shared cache dir (V1.5.4): warm runs measure the real warm
+    # path - full-key registry lookup with stat-validated integrity memo -
+    # instead of re-exporting artifacts into a fresh tempdir every call.
+    shared_cache_dir = tempfile.mkdtemp()
     image = torch.rand(1, 3, args.size, args.size)
     results = {}
 
@@ -99,7 +103,7 @@ def main():
         executor = CooperativeExecutor(
             model,
             registry,
-            tempfile.mkdtemp(),
+            shared_cache_dir,
             graph_id='bench-mixed',
             arch_name='rrdbnet',
             tile=args.tile,
@@ -118,7 +122,7 @@ def main():
         executor = CooperativeExecutor(
             model,
             registry,
-            tempfile.mkdtemp(),
+            shared_cache_dir,
             graph_id='bench-parallel',
             arch_name='rrdbnet',
             tile=args.tile,
@@ -136,7 +140,7 @@ def main():
         executor = CooperativeExecutor(
             model,
             registry,
-            tempfile.mkdtemp(),
+            shared_cache_dir,
             graph_id='bench-async',
             arch_name='rrdbnet',
             tile=args.tile,
@@ -150,6 +154,29 @@ def main():
     telemetry = _coop_async()
     _record('6_cooperative_async_compilation',
             time.perf_counter() - cold, _median_wall(_coop_async, args.repeats), telemetry)
+
+    def _coop_sampled_parity():
+        executor = CooperativeExecutor(
+            model,
+            registry,
+            shared_cache_dir,
+            graph_id='bench-sampled-parity',
+            arch_name='rrdbnet',
+            tile=args.tile,
+            max_workers=2,
+            mixed_jit=True,
+            prewarm_jit=True,
+            parity_sample=4)
+        _, telemetry = executor.run(image)
+        return telemetry
+
+    cold = time.perf_counter()
+    telemetry = _coop_sampled_parity()
+    _record('11_cooperative_sampled_parity',
+            time.perf_counter() - cold, _median_wall(_coop_sampled_parity, args.repeats), telemetry)
+    results['11_cooperative_sampled_parity']['parity_sample'] = telemetry.get('parity_sample')
+    results['11_cooperative_sampled_parity']['parity_verified_tiles'] = telemetry.get('parity_verified_tiles')
+    results['11_cooperative_sampled_parity']['parity_skipped_tiles'] = telemetry.get('parity_skipped_tiles')
 
     if args.fp16:
 

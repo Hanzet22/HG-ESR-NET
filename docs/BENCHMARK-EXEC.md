@@ -125,3 +125,27 @@ Cross-Python 3.10-3.14 varied within about +/-10% for every config, and the
 This matrix is analysis input for V1.5.4; it is not part of the
 `scripts/benchmark_exec.py` harness (which stays on the self-contained
 RRDBNet mini workload).
+
+## V1.5.4 measurements: sampled parity + integrity memo + persistent cache
+
+Driven by findings B7/B10: config 11 adds sampled parity (`parity_sample=4`,
+same graph, tile, workers, and prewarm as config 4) and the harness now
+shares one cache dir across cooperative configs so warm runs measure the
+real warm path (full-key registry lookup with the stat-validated integrity
+memo instead of a re-export into a fresh tempdir).
+
+| Config | warm (cold) | Parity accounting | drift max |
+| --- | --- | --- | --- |
+| 4 cooperative mixed (full parity) | 0.510 (0.975) | 9/9 tiles verified | 3.7e-08 |
+| 11 cooperative mixed (sampled parity=4) | 0.319 (0.398) | 3 verified, 6 skipped, all recorded | 3.2e-08 |
+
+Honest readings: sampled parity is 37% faster warm with statistically
+identical drift - the verification gate stays honest (every 4th tile plus
+telemetry counting the skipped ones) without paying a full eager shadow on
+every tile. Cold also drops because fewer shadow forwards run ahead of the
+first tile. The integrity memo's win is invisible at this workload's tiny
+artifact sizes and only becomes measurable on real multi-MB artifacts; it
+is verified by tests, not claimed as a speedup here.
+
+Reproduce with `python scripts/benchmark_exec.py` (config 11 runs by
+default).

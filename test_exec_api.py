@@ -45,6 +45,9 @@ FROZEN_SYMBOLS = [
     'resolve_for_checkpoint',
     'report_artifact_cache',
     'sha256_of_file',
+    'sha256_of_file_cached',
+    'integrity_memo_stats',
+    'reset_integrity_memo',
     'warm_jit_async',
 ]
 
