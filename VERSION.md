@@ -9,6 +9,25 @@ attribution specifics.
 
 ---
 
+## V1.6.2
+
+Cooperative-executor containment hardening (ROADMAP 18.5/18.7 "never swallowed,
+never silently substituted"): an exception that escaped the classified per-tile
+handlers - a native shadow forward, a task-id lookup, a canvas stitch write -
+used to kill the tile worker threads and the run still returned success with a
+silent all-zero canvas (measured: 0/4 tiles completed, empty ``error_kinds``).
+Both cooperative loops are now contained: the worker classifies the escape as
+``backend_failure``, reports the tile as ``zero-filled`` (the canvas default)
+with a FALLBACK decision, and stays alive for the remaining tiles; the feed
+loop costs a refused task registration to exactly that one tile and always
+sets the drain condition in a ``finally`` so workers can never hang on an
+abandoned feed. Two regression tests pin the contract: a hostile model that
+raises in every worker thread (all tiles honestly zero-filled with recorded
+evidence) and a one-shot failure (one zero-filled tile, the other three still
+on their real paths).
+
+---
+
 ## V1.6.1
 
 Container/format maturity for the universal loader - the explicit extension

@@ -338,3 +338,82 @@ def test_unbounded_mode_still_completes_all_tiles(model, tmp_path):
     assert telemetry['tiles_completed'] == 4
     assert telemetry['bounded_memory'] is False
     assert telemetry['error_kinds'] == []
+
+
+class _HostileInWorkerModel(torch.nn.Module):
+    """Answers the main-thread probe and raises inside every worker thread.
+
+    Reproduces the V1.6.2 containment bug: before the fix an exception that
+    escaped the classified handlers killed the worker threads and the run
+    returned a silent all-zero canvas with 0 tiles completed and an empty
+    error list.
+    """
+
+    def __init__(self, inner):
+        super().__init__()
+        self.inner = inner
+
+    def forward(self, x):
+        if threading.current_thread().name.startswith('hg-tile'):
+            raise RuntimeError('hostile worker-thread failure')
+        return self.inner(x)
+
+
+class _HostileOnceModel(torch.nn.Module):
+    """Raises inside worker threads exactly once, then behaves."""
+
+    def __init__(self, inner):
+        super().__init__()
+        self.inner = inner
+        self.failures_left = 1
+
+    def forward(self, x):
+        if threading.current_thread().name.startswith('hg-tile') and self.failures_left > 0:
+            self.failures_left -= 1
+            raise RuntimeError('hostile one-shot failure')
+        return self.inner(x)
+
+
+def test_worker_thread_exception_is_contained_and_recorded(tmp_path):
+    torch.manual_seed(0)
+    net = RRDBNet(num_in_ch=3, num_out_ch=3, num_feat=16, num_block=1, num_grow_ch=16, scale=4)
+    hostile = _HostileInWorkerModel(net).eval()
+    registry = ArtifactRegistry(cache_dir=tmp_path)
+    executor = CooperativeExecutor(
+        hostile, registry, tmp_path, graph_id='contained', arch_name='rrdbnet', tile=128, max_workers=2)
+    image = torch.rand(1, 3, 256, 256)
+    output, telemetry = executor.run(image)
+    with torch.no_grad():
+        native = net(image)
+    assert output.shape == native.shape
+    assert telemetry['tiles_completed'] == 4
+    assert telemetry['tile_paths'] == ['zero-filled'] * 4
+    assert telemetry['error_kinds'] == ['backend_failure'] * 4
+    tile_decisions = [d for d in telemetry['decisions'] if d.region_id.startswith('contained:tile-')]
+    assert len(tile_decisions) == 4
+    assert all('zero-filled' in decision.reason for decision in tile_decisions)
+    assert all(decision.path == ExecutionPath.FALLBACK for decision in tile_decisions)
+    # the canvas default is an honest zero fill for the lost tiles
+    assert output.abs().max().item() == 0.0
+
+
+def test_worker_exception_midrun_keeps_other_tiles_running(tmp_path):
+    torch.manual_seed(0)
+    net = RRDBNet(num_in_ch=3, num_out_ch=3, num_feat=16, num_block=1, num_grow_ch=16, scale=4)
+    hostile = _HostileOnceModel(net).eval()
+    registry = ArtifactRegistry(cache_dir=tmp_path)
+    executor = CooperativeExecutor(
+        hostile,
+        registry,
+        tmp_path,
+        graph_id='contained-once',
+        arch_name='rrdbnet',
+        tile=128,
+        max_workers=2,
+        mixed_jit=False)
+    _, telemetry = executor.run(torch.rand(1, 3, 256, 256))
+    assert telemetry['tiles_completed'] == 4
+    assert telemetry['tile_paths'].count('zero-filled') == 1
+    assert len(telemetry['tile_paths']) == 4
+    assert telemetry['error_kinds'] == ['backend_failure']
+    assert set(telemetry['tile_paths']) <= {'aot', 'jit', 'device', 'eager', 'zero-filled'}

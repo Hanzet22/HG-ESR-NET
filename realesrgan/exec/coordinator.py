@@ -1007,6 +1007,9 @@ class CooperativeExecutor:
                 with state['lock']:
                     state['concurrent'] += 1
                     telemetry['max_concurrent'] = max(telemetry['max_concurrent'], state['concurrent'])
+                tile_started = time.perf_counter()
+                tile_index = -1
+                recorded = False
                 try:
                     match = next(item for item in task_ids if item[0] == task_id)
                     _, tile_index, top, left, crop = match
@@ -1048,6 +1051,7 @@ class CooperativeExecutor:
                             telemetry['drift_max'] = max(telemetry['drift_max'], drift)
                         if error_kind is not None:
                             telemetry['error_kinds'].append(error_kind.value)
+                    recorded = True
                     if output.dim() == 3:
                         output = output.unsqueeze(0)
                     tile_scale = max(1, output.shape[-1] // max(1, crop.shape[-1]))
@@ -1056,6 +1060,31 @@ class CooperativeExecutor:
                     stitch[..., top * tile_scale:top * tile_scale + out_height,
                            left * tile_scale:left * tile_scale + out_width] = (
                                output[..., :out_height, :out_width])
+                except Exception as error:
+                    # Worker containment (V1.6.2): any exception that escapes
+                    # the classified handlers (native shadow forwards, stitch
+                    # writes, task-id lookups) used to kill the thread and
+                    # leave tiles unexecuted with a silent zero canvas -
+                    # measured 0/4 tiles completed with no error recorded.
+                    # The failure is classified BACKEND_FAILURE, the tile is
+                    # reported as zero-filled (the canvas default), and the
+                    # worker stays alive for the remaining tiles - never
+                    # swallowed, never silently substituted.
+                    with state['lock']:
+                        telemetry['error_kinds'].append(ExecutionErrorKind.BACKEND_FAILURE.value)
+                        telemetry['decisions'].append(
+                            ExecutionDecision(
+                                region_id=f'{self.graph_id}:tile-{tile_index}',
+                                path=ExecutionPath.FALLBACK,
+                                reason=(f'{ExecutionErrorKind.BACKEND_FAILURE.value}: tile worker raised '
+                                        f'{type(error).__name__}: {error}; tile region left zero-filled '
+                                        '(canvas default), run continues')))
+                        if not recorded:
+                            telemetry['tile_latencies'].append(time.perf_counter() - tile_started)
+                            telemetry['tiles_completed'] += 1
+                            telemetry['tile_paths'].append('zero-filled')
+                            if self.parity:
+                                telemetry['parity_skipped_tiles'] += 1
                 finally:
                     coordinator.complete(task_id)
                     with wake:
@@ -1065,38 +1094,62 @@ class CooperativeExecutor:
 
         def _feed():
             """Submit tiles lazily so the bounded queue enforces backpressure (18.4.2)."""
-            for index, (top, left, crop) in enumerate(crops):
-                if buffer_costed:
-                    # Zero-copy contract (V1.5.7): the tile's real byte size
-                    # becomes the budget cost and only the data pointer value
-                    # crosses the boundary - never the bytes themselves.
-                    task_id = coordinator.add_task_with_buffer(f'tile-{index}-y{top}-x{left}', [], crop)
-                else:
-                    task_id = coordinator.add_task(f'tile-{index}-y{top}-x{left}', [],
-                                                   crop.numel() * crop.element_size() + 1)
-                with wake:
-                    task_ids.append((task_id, index, top, left, crop))
-                    if buffer_costed:
-                        telemetry['buffer_registered_tasks'] += 1
-                    # In-flight is counted from task creation, not from the
-                    # successful submit: a worker can dispatch and complete
-                    # the task inside the submit-retry window, and counting
-                    # afterwards would leave a phantom in-flight task that
-                    # blocks the drained check forever.
-                    state['inflight'] += 1
-                    state['inflight_peak'] = max(state['inflight_peak'], state['inflight'])
-                while coordinator.submit(task_id) != SUBMIT_OK:
-                    with state['lock']:
-                        state['backpressure_hits'] += 1
+            try:
+                for index, (top, left, crop) in enumerate(crops):
+                    try:
+                        if buffer_costed:
+                            # Zero-copy contract (V1.5.7): the tile's real byte size
+                            # becomes the budget cost and only the data pointer value
+                            # crosses the boundary - never the bytes themselves.
+                            task_id = coordinator.add_task_with_buffer(f'tile-{index}-y{top}-x{left}', [], crop)
+                        else:
+                            task_id = coordinator.add_task(f'tile-{index}-y{top}-x{left}', [],
+                                                           crop.numel() * crop.element_size() + 1)
+                    except Exception as error:
+                        # Feed containment (V1.6.2): a coordinator that refuses
+                        # task registration must cost exactly that one tile,
+                        # not the whole run - the tile is reported zero-filled
+                        # and the feed moves on to the next registration.
+                        with state['lock']:
+                            telemetry['error_kinds'].append(ExecutionErrorKind.BACKEND_FAILURE.value)
+                            telemetry['decisions'].append(
+                                ExecutionDecision(
+                                    region_id=f'{self.graph_id}:tile-{index}',
+                                    path=ExecutionPath.FALLBACK,
+                                    reason=(f'{ExecutionErrorKind.BACKEND_FAILURE.value}: coordinator refused '
+                                            f'task registration ({error}); tile region left zero-filled '
+                                            '(canvas default), run continues')))
+                            telemetry['tile_latencies'].append(0.0)
+                            telemetry['tiles_completed'] += 1
+                            telemetry['tile_paths'].append('zero-filled')
+                        continue
                     with wake:
-                        wake.wait(timeout=0.005)
+                        task_ids.append((task_id, index, top, left, crop))
+                        if buffer_costed:
+                            telemetry['buffer_registered_tasks'] += 1
+                        # In-flight is counted from task creation, not from the
+                        # successful submit: a worker can dispatch and complete
+                        # the task inside the submit-retry window, and counting
+                        # afterwards would leave a phantom in-flight task that
+                        # blocks the drained check forever.
+                        state['inflight'] += 1
+                        state['inflight_peak'] = max(state['inflight_peak'], state['inflight'])
+                    while coordinator.submit(task_id) != SUBMIT_OK:
+                        with state['lock']:
+                            state['backpressure_hits'] += 1
+                        with wake:
+                            wake.wait(timeout=0.005)
+                    with wake:
+                        wake.notify_all()
+            finally:
+                # The drain condition must be set no matter how the feed loop
+                # ends: workers wait on it, so an abandoned feed would hang
+                # every join below (V1.6.2 containment).
+                if buffer_costed:
+                    coordinator.set_feed_done()
                 with wake:
+                    state['all_submitted'] = True
                     wake.notify_all()
-            if buffer_costed:
-                coordinator.set_feed_done()
-            with wake:
-                state['all_submitted'] = True
-                wake.notify_all()
 
         workers = [
             threading.Thread(target=_worker, name=f'hg-tile-{index}', daemon=True)
