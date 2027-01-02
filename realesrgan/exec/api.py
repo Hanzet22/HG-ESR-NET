@@ -20,8 +20,8 @@ from .onnx_path import (DEFAULT_DRIFT_TOLERANCE, ONNX_OPSET, execute_aot_region,
                         open_session, prepare_aot_region, reset_invoke_stats, reset_session_cache, session_cache_stats)
 from .pipeline import run_cooperative
 from .policy import AdaptiveExecutionPolicy, PressureMonitor, RuntimeState, resolve_tile_size
-from .precision import (FP16_DRIFT_TOLERANCE, SUPPORTED_AOT_DTYPE_KEYS, PrecisionPlan, convert_aot_fp16,
-                        resolve_execution_precision, resolve_for_checkpoint)
+from .precision import (FP16_DRIFT_TOLERANCE, INT8_DRIFT_TOLERANCE, SUPPORTED_AOT_DTYPE_KEYS, PrecisionPlan,
+                        convert_aot_fp16, convert_aot_int8, resolve_execution_precision, resolve_for_checkpoint)
 
 EXEC_API_VERSION = 1
 
@@ -44,6 +44,7 @@ __all__ = [
     'ExecutionPath',
     'FP16_DRIFT_TOLERANCE',
     'GraphContract',
+    'INT8_DRIFT_TOLERANCE',
     'PressureMonitor',
     'PrecisionPlan',
     'PythonTaskQueue',
@@ -56,6 +57,7 @@ __all__ = [
     'build_coordinator',
     'build_graph_contract',
     'convert_aot_fp16',
+    'convert_aot_int8',
     'execute_aot_region',
     'export_dynamic_onnx',
     'infer_supported_paths',

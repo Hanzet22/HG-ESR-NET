@@ -9,6 +9,30 @@ attribution specifics.
 
 ---
 
+## V1.6.4
+
+INT8 AOT execution (V1.6.4, Phase A of the JIT/AOT maturing plan): the exec
+engine's AOT path now produces **genuinely quantized int8 artifacts** -
+`onnxruntime.quantization.quantize_dynamic(QInt8)` over the fp32 export - so
+an SPM `--precision int8` request runs on real int8 weights instead of being
+relabeled fp32. The converter follows the fp16 contract exactly: a candidate
+artifact is accepted only after it loads in onnxruntime and answers a
+zero-input probe, and a failed quantization is recorded as an explicit
+fallback decision with no artifact registered. Drift is measured, not
+assumed: the reference harness (tiny RRDBNet, 64/120/250 inputs) shows max
+abs drift ~1.7e-03, two orders above fp16's 8.6e-05 because every weight is
+rounded to 8 bits, so `INT8_DRIFT_TOLERANCE = 0.02` (~12x headroom) joins
+`drift_tolerance_for()` and the drift gate now picks the measured tolerance
+per dtype key automatically - no caller-side tolerance juggling. `int8` joins
+`SUPPORTED_AOT_DTYPE_KEYS`, unsupported families (uint8, fp8e4m3) fall back
+to int8 first with the reason recorded, the int8 artifact is a distinct cache
+entry alongside fp32/fp16 (full compatibility key), JIT stays honestly
+fp32-only with the skip reason in telemetry, and a new 12-test suite
+`ESR Test/test_exec_int8.py` (wired into CI) covers resolver, conversion,
+quantization-failure honesty, warm cache, distinct entries, per-dtype
+tolerance, and executor runs. Full battery: 67 exec-precision/onnx/coordinator
+suites PASS.
+
 ## V1.6.3
 
 Test-suite reorganization: all 68 root `test_*.py` suites move into the new

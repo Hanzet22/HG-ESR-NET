@@ -59,7 +59,7 @@ def test_requested_effective_accumulation_distinguishable():
 
 def test_unsupported_aot_dtype_falls_back_with_reason():
     plan = resolve_execution_precision('fp8e4m3')
-    assert plan.aot_dtype_key in ('fp16', 'fp32')
+    assert plan.aot_dtype_key in ('int8', 'fp16', 'fp32')
     assert any('not a supported AOT artifact dtype' in reason for reason in plan.reasons)
 
 

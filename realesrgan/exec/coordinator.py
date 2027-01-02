@@ -512,7 +512,7 @@ class CooperativeExecutor:
                 path=ExecutionPath.FALLBACK,
                 reason=f'{assignment.reason}; device execution failed ({error}), CPU eager fallback')
 
-    def _run_tile(self, session, crop, tile_index=0):
+    def _run_tile(self, session, crop, tile_index=0, dtype_key='fp32'):
         """Execute one tile through AOT with classified fallback and sampled parity (V1.5.4).
 
         Parity verification is sampled: every ``parity_sample``-th tile gets
@@ -529,10 +529,21 @@ class CooperativeExecutor:
         output = native
         if session is not None:
             output, error_kind, drift = execute_aot_region(
-                session, crop, native_output=native, drift_tolerance=self.drift_tolerance)
+                session, crop, native_output=native, drift_tolerance=self._drift_tolerance(dtype_key))
             if error_kind is not None:
                 output = native if native is not None else self._eager(crop)
         return output, error_kind, drift, time.perf_counter() - started
+
+    def _drift_tolerance(self, dtype_key):
+        """Measured per-dtype drift tolerance for the AOT drift gate (18.9).
+
+        fp16 and int8 artifacts carry tolerances measured on the reference
+        harness (``precision.py``); every other key - including fp32 - uses
+        the executor's configured ``drift_tolerance``.
+        """
+        from .precision import drift_tolerance_for
+
+        return drift_tolerance_for(dtype_key, self.drift_tolerance)
 
     def _run_jit_tile(self, jit_model, crop, tile_index=0):
         """Execute one tile through the compiled JIT region with sampled parity (18.5).
@@ -893,7 +904,7 @@ class CooperativeExecutor:
             if path == 'jit':
                 tile_telemetry['jit_tiles'] += 1
         elif session is not None:
-            output, error_kind, drift, latency = self._run_tile(session, crop, tile_index)
+            output, error_kind, drift, latency = self._run_tile(session, crop, tile_index, dtype_key=dtype_key)
             path = 'aot' if error_kind is None else 'eager'
             if path == 'aot':
                 tile_telemetry['aot_tiles'] += 1
@@ -1030,7 +1041,8 @@ class CooperativeExecutor:
                             jit_model, crop, tile_index)
                         tile_path = 'jit' if error_kind is None else 'eager'
                     else:
-                        output, error_kind, drift, latency = self._run_tile(session, crop, tile_index)
+                        output, error_kind, drift, latency = self._run_tile(
+                            session, crop, tile_index, dtype_key=dtype_key)
                         tile_decision = None
                         tile_path = 'aot' if session is not None else 'eager'
                     with state['lock']:

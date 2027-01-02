@@ -249,6 +249,20 @@ def prepare_aot_region(model,
         artifact_path = fp16_path
         metadata = dict(metadata, artifact_path=str(fp16_path), fp16_converter=approach)
         conversion_note = f'; fp16 graph converted via {approach} (converted execution, fp32 accumulation)'
+    elif dtype_key == 'int8':
+        from .precision import convert_aot_int8
+
+        int8_path = cache_dir_path / f'{graph_id}_{key.weights_hash[:16]}.int8.onnx'
+        ok, approach, detail = convert_aot_int8(artifact_path, int8_path)
+        if not ok:
+            decision = ExecutionDecision(
+                region_id=graph_id,
+                path=ExecutionPath.FALLBACK,
+                reason=f'int8 quantization failed ({detail}); no artifact registered for int8')
+            return None, None, decision
+        artifact_path = int8_path
+        metadata = dict(metadata, artifact_path=str(int8_path), int8_converter=approach)
+        conversion_note = f'; int8 graph quantized via {approach} (quantized execution, fp32 accumulation)'
     record = ArtifactRecord(
         key=key, artifact_path=metadata['artifact_path'], integrity_hash=sha256_of_file(artifact_path))
     issues = registry.register(record)
