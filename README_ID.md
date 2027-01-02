@@ -13,8 +13,8 @@
 
 [![License](https://img.shields.io/github/license/Hanzet22/HG-ESR-NET.svg)](LICENSE)
 [![Python](https://img.shields.io/badge/python-3.10%20%7C%203.11%20%7C%203.12%20%7C%203.13%20%7C%203.14-blue.svg)](#-dependensi-dan-instalasi)
-[![Version](https://img.shields.io/badge/version-1.6.2-orange.svg)](VERSION.md)
-[![Version](https://img.shields.io/badge/version-1.6.2-orange.svg)](VERSION.md)
+[![Version](https://img.shields.io/badge/version-1.6.3-orange.svg)](VERSION.md)
+[![Version](https://img.shields.io/badge/version-1.6.3-orange.svg)](VERSION.md)
 [![Open issue](https://img.shields.io/github/issues/Hanzet22/HG-ESR-NET)](https://github.com/Hanzet22/HG-ESR-NET/issues)
 [![Closed issue](https://img.shields.io/github/issues-closed/Hanzet22/HG-ESR-NET)](https://github.com/Hanzet22/HG-ESR-NET/issues)
 
@@ -96,7 +96,7 @@ Notebook demo memandu alur inference di runtime Colab. Gunakan gambar input mili
 | **Pemulihan OOM otomatis** | Tile yang kehabisan VRAM dicoba ulang otomatis dengan ukuran sub-tile lebih kecil, bukan crash; memory dibersihkan proaktif di antara gambar dalam batch |
 | **Logging terstruktur** | `--log_level` / `--verbose` - dari cuma-error sampai setiap skor deteksi, cache hit, dan percobaan retry |
 | **Python 3.10 - 3.14** | `requirements.txt` + `setup.py` diperbarui; `basicsr` bukan lagi dependency wajib untuk inference (extra opsional `pip install .[train]` - lihat [Training](docs/Training.md)) |
-| **Script sanity check** | `test_universal_loader.py` memverifikasi environment (torch/spandrel/CUDA), fallback registry, dan bisa forward-pass dummy checkpoint asli sebelum kamu percaya penuh |
+| **Script sanity check** | `ESR Test/test_universal_loader.py` memverifikasi environment (torch/spandrel/CUDA), fallback registry, dan bisa forward-pass dummy checkpoint asli sebelum kamu percaya penuh |
 | **Opsi asli Real-ESRGAN dipertahankan** | Toggle fp16/fp32, tiling, pre-padding, GFPGAN face enhance - semua seperti semula |
 
 Lihat **[VERSION.md](VERSION.md)** untuk riwayat versi lengkap.
@@ -123,7 +123,7 @@ pip install .[train]   # menarik basicsr, facexlib, gfpgan
 Sanity check sebelum pemakaian pertama:
 
 ```bash
-python test_universal_loader.py
+python "ESR Test/test_universal_loader.py"
 # setelah lolos, coba arahkan ke checkpoint asli:
 python test_universal_loader.py --model_path weights/model_kamu.pth
 ```

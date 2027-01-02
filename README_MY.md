@@ -90,7 +90,7 @@ Notebook demo ini pandu anda melalui aliran kerja inferens dalam runtime Colab y
 | **Pemulihan OOM automatik** | Tile yang kehabisan VRAM akan dicuba semula dengan saiz sub-tile yang lebih kecil, bukan terus crash; memori dibebaskan secara proaktif antara imej dalam batch |
 | **Pengelogan berstruktur** | `--log_level` / `--verbose` — dari error sahaja hingga setiap skor pengesanan, cache hit, dan cubaan semula |
 | **Python 3.10 - 3.14** | `requirements.txt` + `setup.py` dikemas kini; `basicsr` tak lagi wajib untuk inferens (extra pilihan `pip install .[train]` — lihat [Latihan](docs/Training.md)) |
-| **Skrip semakan (sanity check)** | `test_universal_loader.py` semak persekitaran anda (torch/spandrel/CUDA), registri fallback, dan boleh buat dummy forward pass pada checkpoint sebenar sebelum anda percaya |
+| **Skrip semakan (sanity check)** | `ESR Test/test_universal_loader.py` semak persekitaran anda (torch/spandrel/CUDA), registri fallback, dan boleh buat dummy forward pass pada checkpoint sebenar sebelum anda percaya |
 | **Opsyen Real-ESRGAN dikekalkan** | togol fp16/fp32, tiling, pre-padding, peningkatan muka GFPGAN — semua kekal seperti asal |
 
 Lihat [VERSION.md](VERSION.md) untuk sejarah versi penuh.
@@ -117,7 +117,7 @@ pip install .[train]   # akan tarik basicsr, facexlib, gfpgan
 Semakan sebelum guna pertama kali:
 
 ```bash
-python test_universal_loader.py
+python "ESR Test/test_universal_loader.py"
 # lepas lulus, arahkan pada checkpoint sebenar:
 python test_universal_loader.py --model_path weights/your_model.pth
 ```
