@@ -9,6 +9,34 @@ attribution specifics.
 
 ---
 
+## V1.6.5
+
+Dynamic-shape AOT maturity (V1.6.5, Phase B of the JIT/AOT maturing plan,
+ROADMAP 18.5): the AOT path now carries a complete **shape-constraint
+contract**. The parameterized half already existed - `export_dynamic_onnx`
+pins rank + channels and leaves H/W symbolic - and is now completed by the
+other half: `export_static_onnx` produces a fully pinned artifact on explicit
+request, keyed `shape_mode='static'` + `shape_signature` (per-shape cache
+entries, warm hits only for the identical signature), and
+`shape_constraint_reason()` validates every feed's rank and pinned axes
+against the session's declared constraints BEFORE the backend sees it - a
+violation is reported as BACKEND_FAILURE with a precise per-axis reason
+instead of a raw ORT error, and a session without usable shape metadata skips
+the pre-check honestly. `CooperativeExecutor` gains `aot_shape_mode`
+('dynamic' default - zero behavior change - or 'auto': a run whose crops are
+provably uniform exports one static artifact pinned to that shape, mixed edge
+tiles keep dynamic; execute_tile in auto mode keys one static artifact per
+signature). A real bug was caught building this: warm in-process session
+reuse ignored the shape signature, so a static 64x64 session would have been
+reused for a 96x96 crop and silently pushed tiles to eager - reuse is now
+signature-aware. **Honest measurement**: on CPUExecutionProvider (torch
+2.16 + ORT 1.32, RRDBNet f32b4, ABAB-interleaved) static and dynamic invoke
+latency are equal within noise (169.63 vs 169.89 ms/tile) - static artifacts
+exist for the shape-constraint contract and for backends where pinning helps,
+never as a claimed speed win, so 'auto' stays opt-in. New suite
+`ESR Test/test_exec_static_shape.py` (12 tests, wired into CI); full exec
+battery 87/87 PASS.
+
 ## V1.6.4
 
 INT8 AOT execution (V1.6.4, Phase A of the JIT/AOT maturing plan): the exec

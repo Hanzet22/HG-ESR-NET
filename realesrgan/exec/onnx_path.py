@@ -70,6 +70,60 @@ def export_dynamic_onnx(model, example_input, out_path):
     return {'artifact_path': str(out_path), 'opset': ONNX_OPSET, 'dynamic_axes': True}
 
 
+def export_static_onnx(model, example_input, out_path):
+    """Export a fully static-shape artifact pinned to the example's shape (18.5).
+
+    The parameterized counterpart of ``export_dynamic_onnx``: no symbolic
+    axes, the graph's input is exactly ``example_input``'s shape. Measured on
+    the reference harness (torch 2.16 cpu + ORT 1.32, RRDBNet f32b4, ABAB
+    interleaved) static and dynamic invoke latency are equal within noise -
+    on CPUExecutionProvider a static graph buys nothing - so static artifacts
+    exist for the shape-constraint contract (18.5: the backend validates
+    shape constraints at invocation time) and for backends where pinning
+    does help; they are opt-in, never a silent default.
+
+    Returns a small metadata dict describing the artifact. Raises on export
+    failure - a failed export produces no artifact and no registry entry.
+    """
+    shape = list(example_input.shape)
+    with torch.no_grad():
+        torch.onnx.export(
+            model,
+            example_input,
+            str(out_path),
+            opset_version=ONNX_OPSET,
+            input_names=['input'],
+            output_names=['output'],
+            dynamo=False)
+    return {'artifact_path': str(out_path), 'opset': ONNX_OPSET, 'dynamic_axes': False, 'shape': shape}
+
+
+def shape_constraint_reason(session, input_tensor):
+    """Check one input against the session's declared shape constraints (18.5).
+
+    The invocation-time half of the dynamic-shape AOT contract: the artifact
+    declares which axes are free (symbolic) and which are pinned (static
+    integers); this validates rank and every pinned axis before the feed so
+    a violation is reported with a precise reason instead of a raw ORT
+    error. Returns ``None`` when the input satisfies the constraints, else a
+    human-readable reason string. A session whose input metadata exposes no
+    usable shape (custom backends, test doubles) skips the pre-check and is
+    judged by the backend itself - the check never blocks an input it cannot
+    understand.
+    """
+    try:
+        declared = list(session.get_inputs()[0].shape)
+    except (AttributeError, IndexError, TypeError):
+        return None
+    actual = list(input_tensor.shape)
+    if len(declared) != len(actual):
+        return f'rank mismatch: artifact input rank {len(declared)} vs feed rank {len(actual)}'
+    for axis, (d, a) in enumerate(zip(declared, actual)):
+        if isinstance(d, int) and d > 0 and d != a:
+            return f'static dim mismatch on axis {axis}: artifact requires {d}, feed is {a}'
+    return None
+
+
 def open_session(onnx_path, intra_op_threads=None):
     """Open or reuse a validated ORT session for one artifact (18.6, V1.5.5).
 
@@ -206,14 +260,17 @@ def prepare_aot_region(model,
                        dtype_key='fp32',
                        device_class='cpu',
                        intra_op_threads=None,
-                       compiler_version='onnxruntime'):
+                       compiler_version='onnxruntime',
+                       shape_signature=''):
     """Export, register, and open the AOT artifact for one region (18.5 AOT-first).
 
-    Cold path: export with dynamic axes, register with the full compatibility
-    key, record the decision reason. Warm path: full-key lookup with integrity
-    verification, then open the cached artifact. Both paths return an
-    `ExecutionDecision` reporting what actually happened.
+    Cold path: export with dynamic axes (or a static export pinned to the
+    example's shape when ``shape_signature`` is given), register with the
+    full compatibility key, record the decision reason. Warm path: full-key
+    lookup with integrity verification, then open the cached artifact. Both
+    paths return an `ExecutionDecision` reporting what actually happened.
     """
+    shape_mode = 'static' if shape_signature else 'dynamic'
     key = ArtifactKey(
         graph_id=graph_id,
         arch_name=arch_name,
@@ -221,8 +278,9 @@ def prepare_aot_region(model,
         compiler='onnx',
         compiler_version=compiler_version,
         dtype_key=dtype_key,
-        shape_mode='dynamic',
-        device_class=device_class)
+        shape_mode=shape_mode,
+        device_class=device_class,
+        shape_signature=shape_signature)
     cached = registry.lookup(key)
     if cached is not None:
         session = open_session(cached.artifact_path, intra_op_threads=intra_op_threads)
@@ -232,8 +290,12 @@ def prepare_aot_region(model,
 
     cache_dir_path = Path(cache_dir)
     cache_dir_path.mkdir(parents=True, exist_ok=True)
-    artifact_path = cache_dir_path / f'{graph_id}_{key.weights_hash[:16]}.onnx'
-    metadata = export_dynamic_onnx(model, example_input, artifact_path)
+    if shape_mode == 'static':
+        artifact_path = cache_dir_path / f'{graph_id}_{key.weights_hash[:16]}_{shape_signature}.static.onnx'
+        metadata = export_static_onnx(model, example_input, artifact_path)
+    else:
+        artifact_path = cache_dir_path / f'{graph_id}_{key.weights_hash[:16]}.onnx'
+        metadata = export_dynamic_onnx(model, example_input, artifact_path)
     conversion_note = ''
     if dtype_key == 'fp16':
         from .precision import convert_aot_fp16
@@ -269,10 +331,12 @@ def prepare_aot_region(model,
     if issues:
         raise ValueError(f'artifact registration rejected: {issues}')
     session = open_session(artifact_path, intra_op_threads=intra_op_threads)
-    decision = ExecutionDecision(
-        region_id=graph_id,
-        path=ExecutionPath.AOT,
-        reason='no compatible artifact; exported with dynamic axes and registered (cold)' + conversion_note)
+    if shape_mode == 'static':
+        cold_reason = (f'no compatible artifact; exported with static shape {shape_signature} and '
+                       'registered (cold)')
+    else:
+        cold_reason = 'no compatible artifact; exported with dynamic axes and registered (cold)'
+    decision = ExecutionDecision(region_id=graph_id, path=ExecutionPath.AOT, reason=cold_reason + conversion_note)
     return session, record, decision
 
 
@@ -283,6 +347,9 @@ def execute_aot_region(session, input_tensor, native_output=None, drift_toleranc
     reported as BACKEND_FAILURE, never swallowed; drift beyond tolerance is
     ARTIFACT_MISMATCH - the caller decides the fallback policy (18.5).
     """
+    constraint = shape_constraint_reason(session, input_tensor)
+    if constraint is not None:
+        return None, ExecutionErrorKind.BACKEND_FAILURE, f'shape constraint violation: {constraint}'
     try:
         output = invoke(session, input_tensor)
     except Exception as error:
