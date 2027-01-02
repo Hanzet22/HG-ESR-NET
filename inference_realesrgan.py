@@ -618,6 +618,31 @@ def _run_video_jobs(upsampler, args, paths, records, timer, logger):
                 record['status'] = 'validated-with-errors'
                 logger.error(f'{imgname}: validation errors reported above - the output '
                              f'is KEPT at {out_path} (section 15.8: report, do not destroy)')
+        if args.stabilize and record['status'] in ('completed', 'validated-with-errors') and out_path:
+            try:
+                from realesrgan.video_metrics import temporal_stabilize
+                cap_s = cv2.VideoCapture(out_path)
+                frames_out = []
+                while True:
+                    ok_rd, fr = cap_s.read()
+                    if not ok_rd:
+                        break
+                    frames_out.append(fr)
+                fps_s = cap_s.get(cv2.CAP_PROP_FPS) or 24
+                cap_s.release()
+                if len(frames_out) > 1:
+                    stabilized = temporal_stabilize(frames_out, strength=args.stabilize_strength)
+                    writer_s = cv2.VideoWriter(out_path,
+                                               cv2.VideoWriter_fourcc(*'mp4v'),
+                                               fps_s,
+                                               (stabilized[0].shape[1], stabilized[0].shape[0]))
+                    for fr in stabilized:
+                        writer_s.write(fr)
+                    writer_s.release()
+                    logger.info(f'[stabilize] {os.path.basename(out_path)}: '
+                                f'{len(stabilized)} frames re-encoded (strength {args.stabilize_strength})')
+            except Exception as stab_err:
+                logger.warning(f'--stabilize post-pass failed for {out_path}: {stab_err}')
         counts[record['status']] += 1
         records.append(record)
     return counts
@@ -814,6 +839,26 @@ def main():
               'auto-detected architecture, upsampling scale and parameter count without running '
               'inference. Accepts a local path or a URL (cached like --model_url).'))
 
+    parser.add_argument(
+        '--stabilize',
+        action='store_true',
+        help=('V4 temporal stabilization prototype (ROADMAP 15.5.3, approach (a)): '
+              'after --video processing, blend each output frame with a flow-warped '
+              'previous frame to reduce framewise flicker. PROTOTYPE - no quality '
+              'claim; the TWE benchmark must measure before trusting. Ghosting on '
+              'fast motion is expected.'))
+    parser.add_argument(
+        '--stabilize_strength',
+        type=float,
+        default=0.3,
+        help=('Blend weight for --stabilize (0.0 = passthrough, 1.0 = full '
+              'replacement with the warped previous frame). Default: 0.3.'))
+    parser.add_argument(
+        '--spm_audit',
+        action='store_true',
+        help=('ROADMAP 3.3: audit the checkpoint storage dtypes before loading '
+              'and log the disclosure (per-dtype tensor counts, mixed-dtype '
+              'detection). Works with --model_path only.'))
     parser.add_argument(
         '--run_manifest',
         type=str,
@@ -1160,6 +1205,19 @@ def main():
         # official names still resolve to a concrete arch via universal_loader too
         # (model=None), so we don't need to hand-construct RRDBNet/SRVGGNetCompact here.
         model = None
+
+    if args.spm_audit and args.model_path and not args.diffusion:
+        # ROADMAP 3.3: inspect what the checkpoint actually stores
+        import torch as _audit_torch
+        from realesrgan.spm.validation import audit_checkpoint
+        try:
+            sd = _audit_torch.load(args.model_path, map_location='cpu', weights_only=True)
+            if isinstance(sd, dict) and all(hasattr(v, 'dtype') for v in sd.values()):
+                audit = audit_checkpoint(sd)
+                logger.info(f'SPM checkpoint audit: dtypes={audit.get("dtypes", {})} '
+                            f'mixed={audit.get("mixed", False)}')
+        except Exception as audit_err:
+            logger.debug(f'SPM checkpoint audit skipped: {audit_err}')
 
     # restorer (torch/ONNX path - skipped entirely for --diffusion)
     if not args.diffusion:
