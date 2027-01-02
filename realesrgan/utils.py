@@ -808,7 +808,13 @@ class RealESRGANer():
 
         if outscale is not None and outscale != float(self.scale):
             dsize = (int(w_input * outscale), int(h_input * outscale))
-            if self.resize_filter:
+            if self.resize_filter == 'smart':
+                # section 8.1.4 resolver: auto-select the reconstruction filter
+                # from the scale direction + optional noise advisory (auditable
+                # via filter_resolver.explain())
+                from .filter_resolver import resolve_and_resize
+                output = resolve_and_resize(output, dsize[1], dsize[0], purpose='general')
+            elif self.resize_filter:
                 # section 8.1.1 reconstruction filters - the explicit-scale
                 # accounting lives here: the model's native output is resized
                 # to the requested final size with the chosen kernel
