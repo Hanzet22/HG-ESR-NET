@@ -392,3 +392,384 @@ def benchmark_clip(ref_frames_iter, test_frames_iter, resample_ref=False):
         'test_size': test_size,
         'ref_resampled': bool(ref_resampled),
     }
+
+
+# ---------------------------------------------------------------------------
+# V4 measurement gate: input-anchored temporal warping error (TWE) with
+# scene-cut-aware aggregation (docs/research/V4-TEMPORAL-CONSISTENCY.md
+# section 2d; ROADMAP 15.5.3 / 15.9). Appended below the section 15.9 MAD
+# pair - the functions above are untouched.
+#
+# Why this layer exists (V4 note, section 2d): the MAD pair above is a
+# smoothness-only proxy. Real motion produces large MAD too, and an
+# over-smoothing pipeline DEFLATES MAD (texture boiling looks like
+# stability) - "stably wrong" in the ROADMAP 15.5.3 sense. TWE is the
+# motion-compensated counterpart: with optical flow u_t and consecutive
+# frames O_t, O_{t+1},
+#
+#     TWE_t = mean over x of | O_{t+1}(x + s*u_t(x/s)) - O_t(x) |
+#
+# (0-255 units like the MAD pair). The KEY anti-gaming rule of the V4
+# note, restated everywhere it matters below: the flow is estimated from
+# the INPUT/reference stream, NEVER from the output stream. Flow between
+# outputs lets over-smoothing zero the metric (self-referential gaming);
+# input-anchored flow cannot be defeated by smoothing alone - smoothing
+# the output cannot reduce TWE unless the content actually matches after
+# motion compensation. test_video_metrics_twe.py pins this: gaussian
+# blur deflates the MAD pair on a moving-textured clip while TWE stays
+# put.
+#
+# Before any temporal aggregate, scene cuts are detected with
+# SceneCutDetector (realesrgan/video_vfi.py; 64x36 grayscale MAD,
+# default threshold 28.0) and cut-straddling pairs are EXCLUDED from
+# every aggregate and reported separately (ROADMAP 15.9: metrics never
+# aggregate across cuts).
+# ---------------------------------------------------------------------------
+
+
+def _twe_frame_array(frame, label):
+    """Validate one frame for the TWE functions and return a contiguous
+    array. Accepted: HxW (grayscale) or HxWx3/x4 (BGR/A) arrays in uint8
+    (the dtype every cv2.VideoCapture read yields in this repo) or
+    float32. Other dtypes are refused rather than silently rescaled - a
+    quiet uint16->uint8 clip would falsify every 0-255 unit this module
+    reports."""
+    arr = np.asarray(frame)
+    if arr.ndim != 2 and not (arr.ndim == 3 and arr.shape[2] in (3, 4)):
+        raise ValueError(
+            f'{label} must be an HxW or HxWx3/HxWx4 (BGR/A) frame, got ndim='
+            f'{arr.ndim} with shape {arr.shape}.')
+    if arr.dtype not in (np.uint8, np.float32):
+        raise ValueError(
+            f'{label} must be uint8 or float32 (this module is validated on '
+            f'the uint8 BGR frames cv2.VideoCapture yields), got {arr.dtype}. '
+            'Rescale upstream and record it (section 15.9: report all '
+            'preprocessing).')
+    return np.ascontiguousarray(arr)
+
+
+def _twe_gray(frame):
+    """Single-channel grayscale for flow estimation: 2D frames pass
+    through, BGR(A) converted via cv2.cvtColor (channels interpreted as
+    BGR, matching every cv2.VideoCapture frame in this repo)."""
+    if frame.ndim == 3:
+        code = cv2.COLOR_BGR2GRAY if frame.shape[2] == 3 else cv2.COLOR_BGRA2GRAY
+        frame = cv2.cvtColor(frame, code)
+    return frame
+
+
+def _farneback_flow(gray_prev, gray_next):
+    """Default flow estimator for `temporal_warping_error`: OpenCV's
+    Farneback dense flow with the parameter set the V4 research note
+    names (pyr_scale 0.5, levels 3, winsize 15, iterations 3, poly_n 5,
+    poly_sigma 1.2, flags 0). Deterministic and weight-free (OpenCV,
+    Apache-2.0 - license-clean per the note, no extra model weights)."""
+    return cv2.calcOpticalFlowFarneback(
+        gray_prev, gray_next, None, 0.5, 3, 15, 3, 5, 1.2, 0)
+
+
+def _segment_pair_ranges(cut_pairs, n_pairs):
+    """Maximal runs of consecutive pair indices with no scene cut.
+
+    Pair t joins frames t and t+1 (t in [0, n_pairs-1]). Returns a list
+    of (start, end) INCLUSIVE pair-index ranges between cuts: with a cut
+    at pair 8 out of 13 pairs the segments are (0, 7) and (9, 12) - the
+    cut pair itself belongs to no segment. Shared by
+    `temporal_warping_error` and `segmented_temporal_stability` so both
+    report the same segmentation of the same stream."""
+    cut_set = set(cut_pairs)
+    segments = []
+    run_start = None
+    for t in range(n_pairs):
+        if t in cut_set:
+            if run_start is not None:
+                segments.append((run_start, t - 1))
+                run_start = None
+        elif run_start is None:
+            run_start = t
+    if run_start is not None:
+        segments.append((run_start, n_pairs - 1))
+    return segments
+
+
+def temporal_warping_error(frames, flow_fn=None):
+    """Input-anchored temporal warping error (TWE) over a frame stream -
+    the V4 measurement gate (docs/research/V4-TEMPORAL-CONSISTENCY.md 2d).
+
+    THE ANTI-GAMING RULE, first because everything else follows from it:
+    the optical flow is estimated from the INPUT/reference stream, never
+    from a pipeline's output. The frames you pass here ARE that
+    input/reference stream and the flow is estimated on them; when
+    scoring a candidate output, anchor `flow_fn` on the input pairs
+    (precompute u_t on I_t, I_{t+1} and serve it here) so the flow never
+    sees the output. Flow between outputs lets over-smoothing zero the
+    metric (self-referential gaming); input-anchored flow cannot be
+    defeated by smoothing alone - smoothing the output cannot reduce TWE
+    unless the content actually matches after motion compensation.
+
+    Per consecutive pair (t, t+1), with u_t the flow from gray(O_t) to
+    gray(O_{t+1}):
+
+        TWE_t = mean over x of | O_{t+1}(x + u_t(x)) - O_t(x) |
+
+    - flow: default `cv2.calcOpticalFlowFarneback(gray_t, gray_{t+1},
+      None, 0.5, 3, 15, 3, 5, 1.2, 0)` (the V4 note's parameter set);
+      `flow_fn(gray_prev, gray_next) -> HxWx2 float32` replaces it (a
+      custom estimator, or the input-anchored flow of a benchmark run).
+      This is the same-grid case (s = 1) of the V4 formula
+      |O_{t+1}(x + s*u_t(x/s)) - O_t(x)|; flow and frames share one grid
+      here. The cross-resolution form (upscaled output, input-resolution
+      flow) must resample the flow to the output grid upstream - this
+      function does NOT do it, stated plainly rather than silently.
+    - warp: `cv2.remap` of O_{t+1} with displacement maps (grid + flow),
+      INTER_LINEAR, BORDER_REFLECT - OpenCV's prev(x) ~= next(x + flow(x))
+      convention, so the warp is the backward map that aligns O_{t+1}
+      onto O_t. Honest approximation vs the V4 proposal: the note masks
+      to pixels whose advected coordinate lands inside the frame; this
+      implementation is mask-free and BORDER_REFLECT pads by mirroring,
+      so a rare out-of-frame coordinate at the borders takes reflected
+      border content. Recorded here so it cannot be quoted away.
+    - scene cuts: SceneCutDetector (realesrgan/video_vfi.py, default
+      threshold 28.0) flags pairs; flagged pairs are EXCLUDED from
+      twe_mean / max_twe / segments / flow magnitudes and reported in
+      `scene_cuts` (ROADMAP 15.9: metrics never aggregate across cuts).
+    - units: 0-255 mean absolute difference per pixel and channel, like
+      the MAD pair above. Bounded memory: streaming, at most the current
+      frame pair, their grayscale copies, one flow map and one remap
+      workspace alive - no whole-video tensor (section 15.3).
+
+    Known failure modes (V4 note, stated, not hidden): Farneback flow
+    error on large motion and at occlusions lands IN the metric - TWE
+    measures the motion-compensation residual, it is not a flow-quality
+    score. That is why the dict also carries mean flow magnitude: report
+    TWE WITH it, never TWE alone (a low TWE on a near-static stream and
+    a low TWE on a well-compensated one are different claims).
+
+    Args:
+        frames: iterable of uint8 (or float32) HxW/HxWx3/HxWx4 frames,
+            consumed lazily, one pair held at a time.
+        flow_fn: optional callable flow_fn(gray_prev, gray_next) ->
+            HxWx2 flow (float, u[..., 0] = dx, u[..., 1] = dy). None
+            uses the Farneback default above.
+
+    Returns:
+        dict with:
+          twe_mean (float mean over NON-cut pairs, None when no usable
+            pair - None, never a fabricated 0),
+          twe_per_frame (list, ONE ENTRY PER CONSECUTIVE PAIR including
+            cut pairs - inspect them, but they never enter aggregates),
+          max_twe (max over non-cut pairs, None when none),
+          flow_magnitude_mean (mean |u_t| in pixels over non-cut pairs,
+            None when none - the V4 note: report TWE with it, never
+            alone),
+          flow_magnitude_per_frame (list, one per pair),
+          scene_cuts (sorted list of cut PAIR indices, empty when none),
+          segments (list of {'start', 'end', 'twe_mean'} - inclusive
+            PAIR-index ranges between cuts; with a cut at pair 8 the
+            segments cover [0..7] and [9..] separately),
+          pairs_total, pairs_used, pairs_cut_excluded (ints; V4 note 2d:
+          cut pairs are counts, never silently dropped).
+
+    Raises:
+        ValueError: inconsistent frame shapes across the stream, an
+            unsupported frame dtype, or a `flow_fn` output that is not
+            an HxWx2 array for the current frame size.
+    """
+    # Local import: keeps this module importable without the VFI stack and
+    # cycle-safe (video_vfi must not grow a video_metrics dependency).
+    from realesrgan.video_vfi import SceneCutDetector
+
+    if flow_fn is None:
+        flow_fn = _farneback_flow
+
+    it = iter(frames)
+    sentinel = object()
+    prev = next(it, sentinel)
+    if prev is sentinel:
+        return {
+            'twe_mean': None, 'twe_per_frame': [], 'max_twe': None,
+            'flow_magnitude_mean': None, 'flow_magnitude_per_frame': [],
+            'scene_cuts': [], 'segments': [],
+            'pairs_total': 0, 'pairs_used': 0, 'pairs_cut_excluded': 0,
+        }
+    prev = _twe_frame_array(prev, 'frames[0]')
+    prev_gray = _twe_gray(prev)
+
+    detector = SceneCutDetector()
+    twe_per_frame = []
+    flow_mag_per_frame = []
+    cut_pairs = []
+    grid_x = grid_y = None
+
+    while True:
+        cur = next(it, sentinel)
+        if cur is sentinel:
+            break
+        cur = _twe_frame_array(cur, 'frame')
+        if cur.shape != prev.shape:
+            raise ValueError(
+                f'consecutive frames must share one shape, got '
+                f'{prev.shape} vs {cur.shape}.')
+        h, w = prev.shape[:2]
+        if grid_x is None or grid_x.shape != (h, w):
+            grid_x, grid_y = np.meshgrid(
+                np.arange(w, dtype=np.float32), np.arange(h, dtype=np.float32))
+
+        flow = np.asarray(flow_fn(prev_gray, _twe_gray(cur)), dtype=np.float32)
+        if flow.shape != (h, w, 2):
+            raise ValueError(
+                f'flow_fn must return an HxWx2 flow array for ({h}, {w}) '
+                f'frames, got shape {flow.shape}.')
+        map_x = grid_x + flow[..., 0]
+        map_y = grid_y + flow[..., 1]
+        warped = cv2.remap(cur, map_x, map_y, interpolation=cv2.INTER_LINEAR,
+                           borderMode=cv2.BORDER_REFLECT)
+        diff = warped.astype(np.float32) - prev.astype(np.float32)
+        twe_per_frame.append(float(np.mean(np.abs(diff))))
+        flow_mag_per_frame.append(
+            float(np.mean(np.sqrt(flow[..., 0] ** 2 + flow[..., 1] ** 2))))
+        if detector.is_cut(prev, cur):
+            cut_pairs.append(len(twe_per_frame) - 1)
+
+        # Shift the one-frame window: only the current pair, the flow and
+        # the remap workspace are ever alive (section 15.3 bounded-memory
+        # shape - no whole-video tensor).
+        prev, prev_gray = cur, _twe_gray(cur)
+
+    n_pairs = len(twe_per_frame)
+    cut_set = set(cut_pairs)
+    kept = [v for t, v in enumerate(twe_per_frame) if t not in cut_set]
+    kept_mag = [v for t, v in enumerate(flow_mag_per_frame) if t not in cut_set]
+    segments = [
+        {'start': start, 'end': end,
+         'twe_mean': float(np.mean(twe_per_frame[start:end + 1]))}
+        for start, end in _segment_pair_ranges(cut_pairs, n_pairs)]
+    return {
+        'twe_mean': float(np.mean(kept)) if kept else None,
+        'twe_per_frame': twe_per_frame,
+        'max_twe': float(np.max(kept)) if kept else None,
+        'flow_magnitude_mean': float(np.mean(kept_mag)) if kept_mag else None,
+        'flow_magnitude_per_frame': flow_mag_per_frame,
+        'scene_cuts': sorted(cut_pairs),
+        'segments': segments,
+        'pairs_total': n_pairs,
+        'pairs_used': len(kept),
+        'pairs_cut_excluded': len(cut_pairs),
+    }
+
+
+def segmented_temporal_stability(frames, scene_cut_threshold=28.0):
+    """The temporal_stability/motion_intensity MAD pair, SEGMENTED at
+    scene cuts - the aggregation rule ROADMAP 15.9 requires ("metrics
+    never aggregate across cuts", V4 note 2d).
+
+    Scene cuts between consecutive frames are detected with
+    SceneCutDetector (realesrgan/video_vfi.py; 64x36 grayscale MAD,
+    threshold `scene_cut_threshold`, default 28.0 - that detector's
+    default and the V4 note's). A pair straddling a cut is EXCLUDED from
+    every aggregate below - never averaged into a segment, never silently
+    dropped - and reported in the `cuts` list.
+
+    Returns a dict with:
+      temporal_stability (float): the consecutive-frame MAD over all
+        NON-cut pairs. On a stream with no cuts this is bit-identical to
+        `temporal_stability(frames)` (same accumulation, pinned by the
+        tests); with cuts it is the cut-excluded global, NOT the raw
+        value the plain function returns - that difference is the point.
+      motion_intensity (float): the same measure on this stream. The
+        module's invariant is that stability is judged next to motion,
+        never alone; on the ONE stream this function takes, the pair
+        collapses to one number and both keys carry it so segmented
+        reports keep the pair shape. The harness must still run this
+        function (or motion_intensity) over the INPUT stream separately -
+        this key does not substitute for that cross-check.
+      segments (list of {'start', 'end', 'temporal_stability',
+        'motion_intensity'}): inclusive PAIR-index ranges between cuts
+        (pair t joins frames t and t+1) with each segment's own MAD pair
+        values; cut pairs belong to no segment. On a cut stream the
+        per-segment values differ from the global mean - that is the
+        aggregation the section 15.9 rule demands.
+      cuts (sorted list of cut pair indices), pairs_total, pairs_used,
+      pairs_cut_excluded (ints), scene_cut_threshold (float, as passed).
+
+    Memory: streaming, one frame held at a time beyond the pair being
+    scored, nothing accumulated but per-pair scalars (section 15.3).
+    Fewer than two frames -> the neutral 0.0 global with empty segments
+    (the `_ConsecutiveMad.value` "no evidence" identity, not a stability
+    claim).
+
+    Args:
+        frames: iterable of uint8 (or float32) HxW/HxWx3/HxWx4 frames,
+            consumed lazily.
+        scene_cut_threshold: cut decision boundary in 0-255 MAD units
+            passed to SceneCutDetector (a pair is a cut when its
+            downscale score >= threshold).
+
+    Raises:
+        ValueError: inconsistent frame shapes across the stream, or an
+            unsupported frame dtype (validated on uint8 BGR).
+    """
+    # Local import: keeps this module importable without the VFI stack and
+    # cycle-safe (video_vfi must not grow a video_metrics dependency).
+    from realesrgan.video_vfi import SceneCutDetector
+
+    detector = SceneCutDetector(float(scene_cut_threshold))
+    it = iter(frames)
+    sentinel = object()
+    prev = next(it, sentinel)
+    if prev is sentinel:
+        return {
+            'temporal_stability': 0.0, 'motion_intensity': 0.0,
+            'segments': [], 'cuts': [],
+            'pairs_total': 0, 'pairs_used': 0, 'pairs_cut_excluded': 0,
+            'scene_cut_threshold': float(scene_cut_threshold),
+        }
+    prev = _twe_frame_array(prev, 'frames[0]')
+
+    per_pair_mad = []
+    cut_pairs = []
+    while True:
+        cur = next(it, sentinel)
+        if cur is sentinel:
+            break
+        cur = _twe_frame_array(cur, 'frame')
+        if cur.shape != prev.shape:
+            raise ValueError(
+                f'consecutive frames must share one shape, got '
+                f'{prev.shape} vs {cur.shape}.')
+        # Same expression _ConsecutiveMad.push accumulates, kept per pair
+        # so segments can re-aggregate it without re-reading frames.
+        diff = cur.astype(np.float32) - prev.astype(np.float32)
+        per_pair_mad.append(float(np.mean(np.abs(diff))))
+        if detector.is_cut(prev, cur):
+            cut_pairs.append(len(per_pair_mad) - 1)
+        prev = cur
+
+    cut_set = set(cut_pairs)
+    kept = [m for t, m in enumerate(per_pair_mad) if t not in cut_set]
+    # Accumulate exactly like _ConsecutiveMad (running total in pair
+    # order) so the no-cut global is bit-identical to temporal_stability().
+    total = 0.0
+    for value in kept:
+        total += value
+    global_stability = total / len(kept) if kept else 0.0
+
+    segments = []
+    for start, end in _segment_pair_ranges(cut_pairs, len(per_pair_mad)):
+        values = per_pair_mad[start:end + 1]
+        segment_mean = sum(values) / len(values)
+        segments.append({
+            'start': start, 'end': end,
+            'temporal_stability': segment_mean,
+            'motion_intensity': segment_mean,
+        })
+    return {
+        'temporal_stability': global_stability,
+        'motion_intensity': global_stability,
+        'segments': segments,
+        'cuts': sorted(cut_pairs),
+        'pairs_total': len(per_pair_mad),
+        'pairs_used': len(kept),
+        'pairs_cut_excluded': len(cut_pairs),
+        'scene_cut_threshold': float(scene_cut_threshold),
+    }
