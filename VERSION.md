@@ -33,6 +33,27 @@ quantization-failure honesty, warm cache, distinct entries, per-dtype
 tolerance, and executor runs. Full battery: 67 exec-precision/onnx/coordinator
 suites PASS.
 
+Same version, second front - **log-driven loader fixes** from the user's
+real 21-model Colab batch run (branch `Hanzet22-patch-4`, `text Log Error.txt`).
+Two of the four FAILED entries were genuine repo bugs, both reproduced
+against the actual public checkpoints and fixed: (1) the official
+`edsr_baseline_x4-6b446fab.pt` loaded fine via archs2/ but the EDSR module
+never stored a scale attribute, so the run died with 'Could not infer scale
+from checkpoint' - EDSR now stores `self.scale` like its sibling archs AND a
+generic `_probe_torch_scale()` eager zero-input probe infers the factor for
+any arch that lacks the attribute (honest None on grayscale/awkward/failing
+models, never a guess); (2) KAIR's `imdn_x4.pth` stores a bare upsampling
+conv (`model.2.weight`, pixel_shuffle in forward) which the IMDN detector
+rejected outright - detect/build now branch on both variants (KAIR plain vs
+ofsoundof Sequential) and both load with correct scale. The other two
+failures are not bugs: the TSCUNet frame-stacked 15-channel ONNX is the
+honest video-stack rejection working as designed (needs the model's dedicated
+video tool), and the PBRify 404 was a wrong asset name in the batch URL
+(hyphens vs underscores - the correct asset is
+`4x-PBRify_UpscalerV4.pth`, verified HTTP 200, 140 MB). New suite
+`ESR Test/test_archs2_log_fixes.py` (8 tests, wired into CI) covers both
+fixes plus probe edge cases.
+
 ## V1.6.3
 
 Test-suite reorganization: all 68 root `test_*.py` suites move into the new

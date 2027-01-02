@@ -86,6 +86,7 @@ class EDSR(nn.Module):
     def __init__(self, num_in_ch=3, num_out_ch=3, num_feat=64, num_block=16, scale=2, res_scale=1.0, rgb_range=255.0):
         super().__init__()
 
+        self.scale = scale
         self.sub_mean = MeanShift(rgb_range)
         self.add_mean = MeanShift(rgb_range, sign=1)
 
