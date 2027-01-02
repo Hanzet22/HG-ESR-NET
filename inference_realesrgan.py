@@ -1295,32 +1295,6 @@ def main():
             netscale = args.scale  # ONNX scale may need explicit --scale
 
     # restorer
-    logger.debug(f'Building RealESRGANer: model_path={model_path}, scale={netscale}, arch={args.arch}, '
-                 f'tile={args.tile}, tile_pad={args.tile_pad}, pre_pad={args.pre_pad}, '
-                 f'precision={precision_info["engine_executed"]}')
-    # stage telemetry accumulates across the whole batch (ROADMAP 16.2)
-    run_started = time.strftime('%Y-%m-%dT%H:%M:%S')
-    timer = StageTimer(logger)
-    with timer.stage('load'):
-        upsampler = RealESRGANer(
-            scale=netscale,
-            model_path=model_path,
-            dni_weight=dni_weight,
-            model=model,
-            arch=args.arch,
-            tile=args.tile,
-            tile_pad=args.tile_pad,
-            pre_pad=args.pre_pad,
-            half=precision_info['half'],
-            gpu_id=args.gpu_id,
-            show_tile_progress=(args.log_level != 'debug' and not args.verbose),
-            use_extra_arches=False if args.no_extra_arches else None,
-            onnx_providers=args.onnx_providers,
-            onnx_threads=args.onnx_threads,
-            onnx_graph_opt=args.onnx_graph_opt,
-            cooperative=args.cooperative,
-            cooperative_parity_sample=args.cooperative_parity_sample)
-
     if args.spm_audit and args.model_path and not args.diffusion:
         # ROADMAP 3.3: inspect what the checkpoint actually stores
         import torch as _audit_torch

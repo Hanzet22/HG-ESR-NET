@@ -13,8 +13,8 @@
 
 [![License](https://img.shields.io/github/license/Hanzet22/HG-ESR-NET.svg)](LICENSE)
 [![Python](https://img.shields.io/badge/python-3.10%20%7C%203.11%20%7C%203.12%20%7C%203.13%20%7C%203.14-blue.svg)](#-dependencies-and-installation)
-[![Version](https://img.shields.io/badge/version-1.6.2-orange.svg)](VERSION.md)
-[![Version](https://img.shields.io/badge/version-1.6.2-orange.svg)](VERSION.md)
+[![Version](https://img.shields.io/badge/version-1.6.3-orange.svg)](VERSION.md)
+[![Version](https://img.shields.io/badge/version-1.6.3-orange.svg)](VERSION.md)
 [![Open issue](https://img.shields.io/github/issues/Hanzet22/HG-ESR-NET)](https://github.com/Hanzet22/HG-ESR-NET/issues)
 [![Closed issue](https://img.shields.io/github/issues-closed/Hanzet22/HG-ESR-NET)](https://github.com/Hanzet22/HG-ESR-NET/issues)
 
@@ -98,7 +98,7 @@ run the cells to generate upscaled results.
 | **Automatic OOM recovery** | A tile that runs out of VRAM is retried at a reduced sub-tile size instead of crashing the run; memory is proactively freed between images in a batch |
 | **Structured logging** | `--log_level` / `--verbose` - from errors-only to every detection score, cache hit, and retry attempt |
 | **Python 3.10 - 3.14** | `requirements.txt` + `setup.py` updated; `basicsr` is no longer required for inference (optional `pip install .[train]` extra - see [Training](docs/Training.md)) |
-| **Sanity check script** | `test_universal_loader.py` verifies your environment (torch/spandrel/CUDA), the fallback registry, and can dummy-forward-pass a real checkpoint before you trust it |
+| **Sanity check script** | `ESR Test/test_universal_loader.py` verifies your environment (torch/spandrel/CUDA), the fallback registry, and can dummy-forward-pass a real checkpoint before you trust it |
 | **Real-ESRGAN options preserved** | fp16/fp32 toggle, tiling, pre-padding, GFPGAN face enhance - all as-is |
 
 See **[VERSION.md](VERSION.md)** for the full version history.
@@ -125,7 +125,7 @@ pip install .[train]   # pulls in basicsr, facexlib, gfpgan
 Sanity check before first use:
 
 ```bash
-python test_universal_loader.py
+python "ESR Test/test_universal_loader.py"
 # once that passes, point it at a real checkpoint:
 python test_universal_loader.py --model_path weights/your_model.pth
 ```

@@ -89,7 +89,7 @@ python inference_realesrgan.py -i inputs/ --dfl "https://drive.google.com/file/d
 | **Automatic OOM recovery** | VRAM不足で失敗したtileは、sub-tileサイズを縮小して自動リトライ。バッチ内の画像間で積極的にメモリを解放 |
 | **Structured logging** | `--log_level` / `--verbose` — errorのみから、detection score・cache hit・リトライ試行まで全部出力できる |
 | **Python 3.10 - 3.14** | `requirements.txt`と`setup.py`を更新。inferenceには`basicsr`が不要（学習時のみ`pip install .[train]`で追加 — 詳細は[Training](docs/Training.md)） |
-| **Sanity check script** | `test_universal_loader.py`で環境（torch/spandrel/CUDA）、fallbackレジストリ、実checkpointのdummy forward passを事前検証可能 |
+| **Sanity check script** | `ESR Test/test_universal_loader.py`で環境（torch/spandrel/CUDA）、fallbackレジストリ、実checkpointのdummy forward passを事前検証可能 |
 | **Real-ESRGAN options preserved** | fp16/fp32切り替え、tiling、pre-padding、GFPGAN face enhance — すべてそのまま使える |
 
 詳細は**[VERSION.md](VERSION.md)**を参照してな。
@@ -116,7 +116,7 @@ pip install .[train]   # basicsr、facexlib、gfpganをインストール
 初回使用前の動作確認:
 
 ```bash
-python test_universal_loader.py
+python "ESR Test/test_universal_loader.py"
 # パスしたら実際のcheckpointでテスト:
 python test_universal_loader.py --model_path weights/your_model.pth
 ```

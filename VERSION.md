@@ -9,6 +9,29 @@ attribution specifics.
 
 ---
 
+## V1.6.3
+
+Test-suite reorganization: all 68 root `test_*.py` suites move into the new
+**`ESR Test/`** folder (root stays clean, code + docs + scripts only). Each
+moved suite bootstraps the repo root onto `sys.path` before its imports, so
+`python "ESR Test/test_x.py"` works from the repo root exactly like before;
+sibling-suite imports and `__file__`-relative CLI/script invocations were
+re-pointed at the new layout. `scripts/run_all_checks.py` (60-entry manifest),
+the CI workflow's direct suite invocations, `setup.cfg` per-file-ignores (the
+`?` glob stands for the space in the folder name, which flake8's parser
+rejects literally) and the README quickstarts were updated to the new paths.
+Along the way two real latent bugs surfaced and were fixed: `--diffusion`
+image runs crashed with `UnboundLocalError: model_path` at a duplicated
+legacy restorer block that always rebuilt a second `RealESRGANer` (the
+guarded SPM-precision block below it already does the job) - `--diffusion`
+is now build-once like every other backend; and `test_run_manifest.py`
+invoked the CLI through a script-relative root. Full battery:
+53/60 suites PASS, the 7 remaining failures are the documented sandbox
+gaps (jax, flax, ffmpeg, spandrel_extra_arches/torch.jit), unchanged from
+main.
+
+---
+
 ## V1.6.2
 
 Cooperative-executor containment hardening (ROADMAP 18.5/18.7 "never swallowed,

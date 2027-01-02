@@ -80,50 +80,50 @@ jobs:
           pip install -e .
 
       - name: Environment checks and archs2 registry
-        run: python test_universal_loader.py
+        run: python "ESR Test/test_universal_loader.py"
 
       - name: Image dtype and color-mode checks
-        run: python test_image_modes.py
+        run: python "ESR Test/test_image_modes.py"
 
       - name: Load test with the real model
-        run: python test_universal_loader.py --model_path weights/test-models/8x-BoyMeBob-Redux.pth
+        run: python "ESR Test/test_universal_loader.py" --model_path weights/test-models/8x-BoyMeBob-Redux.pth
 
       - name: Spandrel architecture registry and round-trip verification
-        run: python test_spandrel_archs.py
+        run: python "ESR Test/test_spandrel_archs.py"
 
       - name: ONNX format routing and ONNXRuntime inference smoke test
-        run: python test_onnx_path.py
+        run: python "ESR Test/test_onnx_path.py"
 
       - name: Video stack integration smoke test
         run: |
           apt-get install -y --no-install-recommends ffmpeg
           pip install av
-          python test_video_integration.py
+          python "ESR Test/test_video_integration.py"
 
       - name: Exec engine conformance (ROADMAP 18)
         run: |
           pip install pytest
-          python -m pytest test_exec_contracts.py -q -o addopts=
+          python -m pytest "ESR Test/test_exec_contracts.py" -q -o addopts=
 
       - name: Exec coordinator + policy
-        run: python -m pytest test_exec_coordinator.py -q -o addopts=
+        run: python -m pytest "ESR Test/test_exec_coordinator.py" -q -o addopts=
 
       - name: RIFE neural VFI adapter conformance
-        run: python test_video_vfi_rife.py
+        run: python "ESR Test/test_video_vfi_rife.py"
 
       - name: JAX Math filter registry conformance
         run: |
           pip install jax jaxlib
-          python test_jax_math.py
+          python "ESR Test/test_jax_math.py"
 
       - name: ONNXRuntime conformance suite (real-model parity)
-        run: python test_onnx_conformance.py
+        run: python "ESR Test/test_onnx_conformance.py"
 
       - name: Benchmark VFI engine A/B
-        run: python test_video_benchmark_vfi.py
+        run: python "ESR Test/test_video_benchmark_vfi.py"
 
       - name: Filter resolver rules
-        run: python test_filter_resolver.py
+        run: python "ESR Test/test_filter_resolver.py"
 
       - name: End-to-end inference smoke test (with EXIF orientation)
         run: |

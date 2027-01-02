@@ -13,8 +13,8 @@
 
 [![License](https://img.shields.io/github/license/Hanzet22/HG-ESR-NET.svg)](LICENSE)
 [![Python](https://img.shields.io/badge/python-3.10%20%7C%203.11%20%7C%203.12%20%7C%203.13%20%7C%203.14-blue.svg)](#-依赖与安装)
-[![Version](https://img.shields.io/badge/version-1.6.2-orange.svg)](VERSION.md)
-[![Version](https://img.shields.io/badge/version-1.6.2-orange.svg)](VERSION.md)
+[![Version](https://img.shields.io/badge/version-1.6.3-orange.svg)](VERSION.md)
+[![Version](https://img.shields.io/badge/version-1.6.3-orange.svg)](VERSION.md)
 [![Open issue](https://img.shields.io/github/issues/Hanzet22/HG-ESR-NET)](https://github.com/Hanzet22/HG-ESR-NET/issues)
 [![Closed issue](https://img.shields.io/github/issues-closed/Hanzet22/HG-ESR-NET)](https://github.com/Hanzet22/HG-ESR-NET/issues)
 
@@ -94,7 +94,7 @@ python inference_realesrgan.py -i inputs/ --dfl "https://drive.google.com/file/d
 | **自动 OOM 恢复** | 显存不足的 tile 会自动以更小的子 tile 尺寸重试，而不会崩溃；批处理时在图片之间主动释放内存以减少碎片 |
 | **结构化日志** | `--log_level` / `--verbose` —— 从仅输出错误，到每一项检测得分、缓存命中和重试尝试 |
 | **支持 Python 3.10 - 3.14** | `requirements.txt` + `setup.py` 已更新；推理不再强制依赖 `basicsr`（可通过可选的 `pip install .[train]` 安装 —— 见 [Training](docs/Training.md)） |
-| **健全性检查脚本** | `test_universal_loader.py` 验证你的环境（torch/spandrel/CUDA）和回退注册表，并可对真实模型文件执行 dummy forward pass，在你信任它之前先验证 |
+| **健全性检查脚本** | `ESR Test/test_universal_loader.py` 验证你的环境（torch/spandrel/CUDA）和回退注册表，并可对真实模型文件执行 dummy forward pass，在你信任它之前先验证 |
 | **保留 Real-ESRGAN 原有选项** | fp16/fp32 切换、tiling、pre-padding、GFPGAN 人脸增强 —— 全部原样保留 |
 
 完整版本历史见 **[VERSION.md](VERSION.md)**。
@@ -121,7 +121,7 @@ pip install .[train]   # 安装 basicsr, facexlib, gfpgan
 首次使用前的健全性检查：
 
 ```bash
-python test_universal_loader.py
+python "ESR Test/test_universal_loader.py"
 # 通过后，指向一个真实模型文件：
 python test_universal_loader.py --model_path weights/your_model.pth
 ```

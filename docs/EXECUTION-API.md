@@ -7,7 +7,7 @@ from realesrgan.exec import api
 ```
 
 `EXEC_API_VERSION` is currently **1**. The symbol set is frozen by
-`test_exec_api.py` - any change to it fails CI, so the API cannot drift
+`ESR Test/test_exec_api.py` - any change to it fails CI, so the API cannot drift
 silently.
 
 ## Compatibility guarantees (API v1)
@@ -86,7 +86,7 @@ evidence - the run never reports a lost tile as a success).
 
 ## Release-hardening evidence
 
-- `test_exec_api.py`: frozen symbol set equality, version constant, per-symbol
+- `ESR Test/test_exec_api.py`: frozen symbol set equality, version constant, per-symbol
   importability, package re-export identity, and missing-symbol `AttributeError`.
 - Full exec battery (79 tests) plus the Phase 8 qualification harness
   (`scripts/qualify_exec.py`, exit non-zero on regression) gate every release.
