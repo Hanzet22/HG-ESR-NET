@@ -9,6 +9,123 @@ attribution specifics.
 
 ---
 
+## V1.5.9
+
+The first feature cycle on the merged tree, plus the first individual
+record of the 2027-01-01 multi-backend work that the V1.5.8 merge
+summary named only in passing - everything measured or skipped
+honestly, nothing claimed beyond what a suite asserts.
+
+**Added**:
+- V4 measurement gate (docs/research/V4-TEMPORAL-CONSISTENCY.md 2d):
+  `temporal_warping_error()` and `segmented_temporal_stability()` in
+  `realesrgan/video_metrics.py`. The flow is estimated from the
+  INPUT/reference stream, never a pipeline's output (Farneback
+  default), so over-smoothing cannot zero the metric - anti-gaming
+  verified: a gaussian-blurred copy of the moving-square clip halves
+  the MAD proxy while twe_mean stays exactly 3.000000, 0.0000% apart.
+  Scene-cut-aware segmentation: cut pairs (SceneCutDetector pairs,
+  threshold 28.0) are excluded from every aggregate and reported as
+  counts; segments between cuts carry their own twe_mean / MAD pair -
+  metrics never aggregate across cuts (15.9), pinned by
+  `test_video_metrics_twe.py`.
+- Section 8.1.3 closure: `edge_mask()` / `guided_fusion()` /
+  `adaptive_sharpen()` in `realesrgan/jax_math.py` - the family's last
+  bullet without an entry point ("Edge-aware fusion and mask-guided
+  blending"), composed on the 8.1.2 gradient operators; FILTER_OPS
+  gains the `edge_fusion` entry. Honest scope: a HEURISTIC edge mask,
+  NOT a segmentation; continuous feathered alpha per 8.1.4's seam
+  rule; `sharpen_amount=0` is an exact passthrough.
+- Exec engine -> video CLI (ROADMAP 18 -> 15): `--exec` routes the SR
+  model's per-tile inference through the CooperativeExecutor while the
+  read -> enhance -> write loop stays the sequential reference's.
+  `process_video_exec()` in `realesrgan/video_engine.py` dispatches
+  per tile to JIT (ready + shape match) -> ONNX AOT -> native eager,
+  every decision recorded, with the adaptive policy, bounded queue and
+  default 2-worker pool. Parity asserted, not claimed:
+  `test_exec_video.py` asserts max abs diff == 0 on every frame vs the
+  same command without `--exec`. Honest notes: exec tiles are exact
+  crops (no tile_pad reflection), ONNX-session models run native eager
+  per tile (no state_dict to re-export), and `--vfi` interpolates
+  BEFORE the exec engine (it optimizes SR tiles, not VFI).
+- STRE V5 contract (ROADMAP 15.6 / 15.6.1): `realesrgan/video_stre.py`
+  - `STRERequest` (timestamped source pairs plus the 15.6.1 controls),
+  the `STREngine` ABC, the honest deterministic `ChainedSTREBaseline`
+  (repeat runs bit-identical, endpoints SR(source) bit-exact),
+  `validate_stre_output()`, and `audit_joint_claim()` enforcing
+  section 15.12 rule 7 - a sequential VFI + ImageSR chain is NOT joint
+  reconstruction and declares False BY STRUCTURE (`test_video_stre.py`
+  covers it).
+- Cross-backend exec verification: `test_exec_cross_backend.py`
+  extends the cross-framework bit-identity matrix to the exec engine's
+  AOT path - the tiny exact model runs through the REAL loading paths
+  (torch / onnx / tf-h5 / flax) and then through coordinator + bounded
+  pool with tile=20 covering interior AND edge tile shapes, all
+  through the frozen `realesrgan.exec.api` surface (EXEC_API_VERSION
+  stays 1); the AOT refusals of the non-torch adapters are measured,
+  not assumed.
+- AMT research record: `docs/research/AMT-ADAPTER.md` (ROADMAP 15.4.3)
+  - RESEARCH ONLY, NOT IMPLEMENTED. 12 candidate sources checked with
+  evidence: every downloadable AMT artifact is a PyTorch `.pth` (no
+  verifiable ONNX export exists anywhere), and the official code AND
+  weights are CC BY-NC 4.0 - any derived export inherits it, which is
+  why no third VFI adapter ships. The DIY export probe ran end-to-end
+  (two hard constraints: /16 multiples, both sides >= 128), and the
+  verified input contract (img0/img1 NCHW RGB plus the live `embt`
+  time input, the t=0/t=1 short-circuit architecturally mandatory) is
+  recorded for a future permissive adapter; shipped adapters stay
+  RIFE (MIT) and FILM (Apache-2.0).
+- SPM CLI surface: `--precision <registry-key>` resolves against this
+  machine BEFORE any model loads, `--spm-report` prints the
+  capability/precision report and exits, and the run manifest records
+  `spm_precision` - requested / effective / accumulation /
+  execution_path / warnings stay distinguishable on purpose (V1.3.31
+  recorded `--precision`; `--spm-report` had no entry until now).
+- Transformer real-weights: `test_transformer_archs.py` downloads small
+  OFFICIAL checkpoints (SwinIR classical-SR x2, Swin2SR x2) and proves
+  load-and-run through the universal loader + RealESRGANer (shape/
+  dtype, determinism, aHash sanity); network failures SKIP, DAT stays
+  registry-level (no CI-suitable direct URL for its weights).
+- Coverage audit: `docs/MODEL-ARCH-COVERAGE.md` plus the machine-
+  readable `docs/arch-coverage.json` - the 2010-2027 audit with
+  evidence-labeled counts of 49 SUPPORTED / 1 SUPPORTED-EXTRA / 4
+  VIA-ONNX / 28 MISSING timeline entries.
+- Cross-framework conformance: `test_cross_framework.py` - the same
+  tiny exact model in six representations (torch .pth, onnx, tf-h5,
+  tf-savedmodel, flax-instance, flax-checkpoint) through the REAL
+  backend routing, all 15 pairs bit-identical (max|diff| = 0).
+
+**Changed**:
+- `docs/BACKENDS.md` carries the 7-backend checkpoint inventory
+  (torch/spandrel, archs2 fallback, safetensors, ONNXRuntime, TF/Keras,
+  JAX/Flax, Diffusion) plus the CooperativeExecutor row, the fixed
+  routing order (TF structural -> ONNX content -> Flax -> torch),
+  honest per-backend limitations (exec AOT requires a torch state_dict
+  - ONNX-session models execute native eager with per-tile parity
+  recorded), and the SPM capability/precision section.
+- `docs/FAQ.md` gains four entries: `--exec` semantics (dispatch,
+  policy, parity, the honest tile_pad/ONNX caveats), the AMT skip
+  decision (the CC BY-NC blocker plus the research record), the SPM
+  disclosure via `--precision` / `--spm-report` / manifest
+  `spm_precision`, and the architecture-coverage pointers; the
+  notebook gains the "Exec engine demo (ROADMAP 18)" section alongside
+  the multi-backend loading and diffusion sections.
+- Verification plumbing: the regression runner's manifest stands at
+  the merge's 59 suites and CI keeps the two exec gates (conformance +
+  coordinator); the five new suites of this cycle run standalone.
+
+**Fixed** - the Mitchell outer-branch note (from the multi-backend
+cycle; no earlier entry covered it): the FAQ explains why
+`--resize_filter mitchell` looks softer at the same size - Mitchell-
+Netravali kernels do not vanish at |x|=1 (w(1) = B/6, the outer
+branch always contributes), so an identity-scale resize is a mild blur
+BY DEFINITION; the `jax_math` registry marks `mitchell`/`bspline`/
+`robidoux` non-interpolating for exactly this reason, and the FAQ and
+resolver steer identity-preserving resizing to interpolating filters
+(`catmullrom` / `keys` / `lanczos3`).
+
+---
+
 ## V1.5.8
 
 Branch merge, no feature changes: the multi-backend/video-stack branch
