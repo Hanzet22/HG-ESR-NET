@@ -114,6 +114,12 @@ jobs:
       - name: Loader log-driven fixes - EDSR scale + IMDN KAIR variant (V1.6.4)
         run: python -m pytest "ESR Test/test_archs2_log_fixes.py" -q -o addopts=
 
+      - name: Dynamic-shape AOT contract (V1.6.5)
+        run: python -m pytest "ESR Test/test_exec_static_shape.py" -q -o addopts=
+
+      - name: Video-stack classification (V1.6.5)
+        run: python -m pytest "ESR Test/test_video_stack_classification.py" -q -o addopts=
+
       - name: RIFE neural VFI adapter conformance
         run: python "ESR Test/test_video_vfi_rife.py"
 
