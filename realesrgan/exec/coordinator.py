@@ -681,16 +681,26 @@ class CooperativeExecutor:
         telemetry['inflight_peak'] = 0
         telemetry['bounded_memory'] = self.bounded_memory
         telemetry['backpressure_hits'] = 0
+        telemetry['event_driven_dispatch'] = True
+        telemetry['dispatch_waits'] = 0
+        # Event-driven dispatch (V1.5.5, finding B10): workers and the feed
+        # wait on one condition instead of polling with sleeps. The feed
+        # notifies after each successful submit and on drain; completing
+        # workers notify after releasing queue budget so the backpressure
+        # path wakes without a poll loop. Every wait stays bounded so a lost
+        # wakeup can only cost a re-check, never a hang.
+        wake = threading.Condition(state['lock'])
 
         def _worker():
             while True:
                 task_id = coordinator.dispatch()
                 if task_id is None:
-                    with state['lock']:
+                    with wake:
                         drained = state['all_submitted'] and state['inflight'] == 0
-                    if drained:
-                        return
-                    time.sleep(0.0005)
+                        if drained:
+                            return
+                        telemetry['dispatch_waits'] += 1
+                        wake.wait(timeout=0.005)
                     continue
                 with state['lock']:
                     state['concurrent'] += 1
@@ -744,27 +754,36 @@ class CooperativeExecutor:
                            left * tile_scale:left * tile_scale + out_width] = (
                                output[..., :out_height, :out_width])
                 finally:
-                    with state['lock']:
+                    coordinator.complete(task_id)
+                    with wake:
                         state['concurrent'] -= 1
                         state['inflight'] -= 1
-                    coordinator.complete(task_id)
+                        wake.notify_all()
 
         def _feed():
             """Submit tiles lazily so the bounded queue enforces backpressure (18.4.2)."""
             for index, (top, left, crop) in enumerate(crops):
                 task_id = coordinator.add_task(f'tile-{index}-y{top}-x{left}', [],
                                                crop.numel() * crop.element_size() + 1)
-                with state['lock']:
+                with wake:
                     task_ids.append((task_id, index, top, left, crop))
+                    # In-flight is counted from task creation, not from the
+                    # successful submit: a worker can dispatch and complete
+                    # the task inside the submit-retry window, and counting
+                    # afterwards would leave a phantom in-flight task that
+                    # blocks the drained check forever.
+                    state['inflight'] += 1
+                    state['inflight_peak'] = max(state['inflight_peak'], state['inflight'])
                 while coordinator.submit(task_id) != SUBMIT_OK:
                     with state['lock']:
                         state['backpressure_hits'] += 1
-                    time.sleep(0.001)
-                with state['lock']:
-                    state['inflight'] += 1
-                    state['inflight_peak'] = max(state['inflight_peak'], state['inflight'])
-            with state['lock']:
+                    with wake:
+                        wake.wait(timeout=0.005)
+                with wake:
+                    wake.notify_all()
+            with wake:
                 state['all_submitted'] = True
+                wake.notify_all()
 
         workers = [
             threading.Thread(target=_worker, name=f'hg-tile-{index}', daemon=True)

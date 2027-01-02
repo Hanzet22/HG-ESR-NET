@@ -38,6 +38,8 @@ FROZEN_SYMBOLS = [
     'export_dynamic_onnx',
     'infer_supported_paths',
     'open_session',
+    'session_cache_stats',
+    'reset_session_cache',
     'prepare_aot_region',
     'prepare_jit_region',
     'probe_devices',

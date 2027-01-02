@@ -17,7 +17,7 @@ from .coordinator import CooperativeExecutor, PythonTaskQueue, RustBridge, build
 from .devices import DeviceAssignment, DeviceOrchestrator, probe_devices
 from .jit_path import JIT_COMPILER_NAME, prepare_jit_region, warm_jit_async
 from .onnx_path import (DEFAULT_DRIFT_TOLERANCE, ONNX_OPSET, execute_aot_region, export_dynamic_onnx, open_session,
-                        prepare_aot_region)
+                        prepare_aot_region, reset_session_cache, session_cache_stats)
 from .policy import AdaptiveExecutionPolicy, PressureMonitor, RuntimeState
 from .precision import (FP16_DRIFT_TOLERANCE, SUPPORTED_AOT_DTYPE_KEYS, PrecisionPlan, convert_aot_fp16,
                         resolve_execution_precision, resolve_for_checkpoint)
@@ -59,6 +59,8 @@ __all__ = [
     'export_dynamic_onnx',
     'infer_supported_paths',
     'open_session',
+    'session_cache_stats',
+    'reset_session_cache',
     'prepare_aot_region',
     'prepare_jit_region',
     'probe_devices',

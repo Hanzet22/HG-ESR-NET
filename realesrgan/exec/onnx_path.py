@@ -12,6 +12,7 @@ from __future__ import annotations
 import hashlib
 import numpy as np
 import torch
+from collections import OrderedDict
 from pathlib import Path
 
 from .artifacts import ArtifactKey, ArtifactRecord, sha256_of_file
@@ -19,6 +20,10 @@ from .contracts import ExecutionDecision, ExecutionErrorKind, ExecutionPath
 
 ONNX_OPSET = 17
 DEFAULT_DRIFT_TOLERANCE = 0.05
+MAX_CACHED_SESSIONS = 4
+
+_session_cache = OrderedDict()
+_session_stats = {'hits': 0, 'misses': 0, 'evictions': 0}
 
 
 def weights_hash(model):
@@ -58,16 +63,51 @@ def export_dynamic_onnx(model, example_input, out_path):
 
 
 def open_session(onnx_path, intra_op_threads=None):
-    """Open a validated ORT session for one artifact (18.6 runtime state)."""
+    """Open or reuse a validated ORT session for one artifact (18.6, V1.5.5).
+
+    Sessions are cached per (artifact path, stat stamp, intra_op_threads) in
+    a bounded LRU (``MAX_CACHED_SESSIONS``) with hit/miss/eviction counters:
+    once artifact re-export left the warm path (V1.5.4), opening a fresh ORT
+    session per executor instantiation became the remaining warm cost. The
+    stat stamp in the key means a re-exported artifact at the same path is
+    never served from a stale session, and ORT sessions are documented
+    thread-safe for concurrent ``run`` calls so executor workers may share
+    one. Evictions are recorded, never silent.
+    """
     import onnxruntime as ort
 
+    resolved = Path(onnx_path).resolve()
+    stat = resolved.stat()
+    key = (str(resolved), stat.st_mtime_ns, stat.st_size, None if intra_op_threads is None else int(intra_op_threads))
+    cached = _session_cache.get(key)
+    if cached is not None:
+        _session_cache.move_to_end(key)
+        _session_stats['hits'] += 1
+        return cached
     options = ort.SessionOptions()
     if intra_op_threads is not None:
         if int(intra_op_threads) < 1:
             raise ValueError(f'intra_op_threads must be >= 1, got {intra_op_threads!r}')
         options.intra_op_num_threads = int(intra_op_threads)
     providers = [provider for provider in ort.get_available_providers() if provider != 'TensorrtExecutionProvider']
-    return ort.InferenceSession(str(onnx_path), sess_options=options, providers=providers)
+    session = ort.InferenceSession(str(resolved), sess_options=options, providers=providers)
+    _session_cache[key] = session
+    _session_stats['misses'] += 1
+    while len(_session_cache) > MAX_CACHED_SESSIONS:
+        _session_cache.popitem(last=False)
+        _session_stats['evictions'] += 1
+    return session
+
+
+def session_cache_stats():
+    """Hit/miss/eviction counters of the bounded ORT session cache (18.10)."""
+    return dict(_session_stats)
+
+
+def reset_session_cache():
+    """Drop every cached session and zero the counters (tests, policy resets)."""
+    _session_cache.clear()
+    _session_stats.update(hits=0, misses=0, evictions=0)
 
 
 def invoke(session, input_tensor):

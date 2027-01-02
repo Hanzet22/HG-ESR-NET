@@ -37,6 +37,7 @@ from .contracts import (POLICY_VERSION, DependencyEdge, ExecutionDecision, Execu
 from .coordinator import CooperativeExecutor, PythonTaskQueue, RustBridge, build_coordinator
 from .devices import DeviceAssignment, DeviceOrchestrator, probe_devices
 from .jit_path import JIT_COMPILER_NAME, prepare_jit_region, warm_jit_async
+from .onnx_path import reset_session_cache, session_cache_stats
 from .policy import AdaptiveExecutionPolicy, PressureMonitor, RuntimeState
 from .precision import (FP16_DRIFT_TOLERANCE, SUPPORTED_AOT_DTYPE_KEYS, PrecisionPlan, convert_aot_fp16,
                         resolve_execution_precision, resolve_for_checkpoint)
@@ -79,5 +80,7 @@ __all__ = [
     'sha256_of_file_cached',
     'integrity_memo_stats',
     'reset_integrity_memo',
+    'session_cache_stats',
+    'reset_session_cache',
     'warm_jit_async',
 ]

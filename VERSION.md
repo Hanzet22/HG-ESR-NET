@@ -9,6 +9,14 @@ attribution specifics.
 
 ---
 
+## V1.5.5
+
+**Event-driven dispatch + bounded ORT session cache (ROADMAP 18.4.2, 18.6, 18.7; finding B10)**
+
+- Event-driven dispatch: the coordinator's workers and feed wait on a condition instead of sleep-polling - the feed notifies after each submit and on drain, completing workers notify after releasing queue budget, and every wait is bounded so a lost wakeup costs a re-check, never a hang. In-flight counting moved to task creation so the drained check can never see a phantom task. A test fails the suite if `time.sleep` is ever called in the dispatch path; telemetry records `event_driven_dispatch` and `dispatch_waits`.
+- Bounded ORT session cache: `open_session` caches sessions per (artifact path, stat stamp, intra-op thread config) in an LRU of `MAX_CACHED_SESSIONS=4` with hit/miss/eviction counters (`session_cache_stats`, `reset_session_cache`) - a re-exported artifact is never served from a stale session. Measured on a production-sized artifact: opening a session on the 81MB TSCUNet fp32 ONNX costs 0.700s cold vs 0.128ms cached (~5000x); every cooperative run previously paid a full session-open per executor instantiation and now pays it once. On the RRDBNet mini workload the warm path stays compute-bound, so wall-clock is within noise there - recorded honestly rather than claimed.
+- 7 new tests in `test_exec_dispatch.py` (123 exec tests total). EXEC_API_VERSION stays 1 - additive-only (2 new public symbols).
+
 ## V1.5.4
 
 **Verification budget: sampled parity, integrity memo, persistent warm path (ROADMAP 18.5, 18.8, 18.10; findings B7/B10)**

@@ -149,3 +149,27 @@ is verified by tests, not claimed as a speedup here.
 
 Reproduce with `python scripts/benchmark_exec.py` (config 11 runs by
 default).
+
+## V1.5.5 measurements: event-driven dispatch + bounded ORT session cache
+
+Driven by finding B10's structural half: the coordinator's worker and feed
+threads now wait on a condition instead of sleep-polling (proven by a test
+that fails if `time.sleep` is ever called in the dispatch path), with
+bounded waits so a lost wakeup costs a re-check, never a hang; in-flight
+counting moved to task creation so the drained check can never see a
+phantom task. ORT sessions are cached per (artifact path, stat stamp,
+thread config) in a bounded LRU (`MAX_CACHED_SESSIONS=4`) with hit/miss/
+eviction counters - a re-exported artifact is never served from a stale
+session.
+
+Measured on this workload (same sandbox, config 4): warm 0.544s vs 0.510s
+before - within run-to-run noise. Honest reading: on the RRDBNet mini
+workload the warm path is compute-bound (eager shadow + tile kernels), so
+neither change shows wall-clock movement here. The session cache matters
+where artifacts are real-sized: opening a session on the 81MB TSCUNet fp32
+ONNX measured 0.700s cold against 0.128ms from the cache (~5000x), i.e.
+every cooperative run over a production artifact previously paid a full
+session-open per executor instantiation and now pays it once. The dispatch
+change is about liveness and the 18.7 Rust-boundary contract (event-driven
+signaling replaces busy-wait), verified by tests rather than claimed as a
+speedup on this workload.
