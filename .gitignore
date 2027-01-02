@@ -7,3 +7,4 @@ results/
 ci-smoke/
 dist/
 node_modules/
+rust/coordinator/target/

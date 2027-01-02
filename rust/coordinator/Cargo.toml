@@ -1,0 +1,10 @@
+[package]
+name = "hg_coordinator"
+version = "0.1.0"
+edition = "2021"
+description = "HG-ESR-NET Rust coordination core prototype: dependency DAG, bounded work queues, events, and resource budgeting (ROADMAP 18.7, 18.9)."
+license = "BSD-3-Clause"
+
+[lib]
+name = "hg_coordinator"
+crate-type = ["cdylib", "rlib"]

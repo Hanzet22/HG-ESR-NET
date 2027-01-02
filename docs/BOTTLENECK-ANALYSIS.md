@@ -191,3 +191,93 @@ landing behind its gate evidence:
 
 Each phase must re-run this document's benchmark matrix on its real target
 hardware before any performance statement is made (18.10, 18.12).
+
+---
+
+## 9. Round-2 analysis: bottlenecks of the built engine (V1.5.4)
+
+Re-measured after the 10-phase arc and the SPM-driven precision increments
+(V1.4.1-V1.5.3) landed. Methodology additions: `cProfile` over the mixed-path
+cooperative executor (RRDBNet mini workload of `scripts/benchmark_exec.py`)
+and a tile-size sweep; plus a real-model cross-Python matrix (section 10).
+Every number below was measured on the same CPU sandbox as sections 1-8.
+
+**Finding B7 (verification cost is a first-class bottleneck):** in parity
+mode the cooperative executor shadows a full native eager forward for EVERY
+tile, computes float64 drift per tile, and re-hashes the artifact file
+(sha256) on every registry lookup. In the mixed-path profile, cumulative
+`max_abs_drift` time reached 0.44s against 0.53s of actual ORT compute -
+the verification math costs about 80% of the backend work it verifies.
+Parity gating is correct (18.5, 18.8) but paying it on every tile of every
+run is a policy choice, not a requirement: sampled verification with the
+verified tile indices recorded in telemetry keeps the gate honest while
+removing most of the cost.
+
+**Finding B8 (granularity optimum is model-dependent and measurable):** for
+the RRDBNet mini workload the cooperative path peaks at tile=128 (0.309s
+mixed-parity warm) against 0.678s whole-image and 0.340s at tile=64 - B6
+confirmed on the new engine. The 2x-GameUpV2-TSCUNet-Small matrix (section
+10) shows the same direction: tile 256 beats tile 128 by 15-20% warm on
+ORT paths, while tile 128 peaks at ~0.9GB RSS against ~1.4GB. Tile size is
+a time/memory tradeoff that a runtime policy can and should own.
+
+**Finding B9 (AOT advantage is architecture-dependent - never claim it
+universally):** full-frame AOT fp32 is 1.44x faster than eager for RRDBNet
+(B2) but for the Swin-based TSCUNet the official ONNX fp32 artifact is ~8%
+SLOWER than the official torch eager path (48.6s vs 45.0s warm at tile 256,
+same image, same sandbox). An artifact being precompiled does not make it
+faster; per-architecture measurement decides (18.10, 18.12).
+
+**Finding B10 (host-side copies and poll-wait are real but secondary):**
+`invoke` converts torch -> numpy -> ORT -> numpy -> torch per tile
+(cumulative `numpy.asarray` 0.63s in the mixed profile), and the prototype
+coordinator's worker threads poll with 0.5-1.0ms sleeps (0.53s cumulative).
+Both are optimization targets for the Rust coordination core (18.7):
+event-driven signaling and IOBinding-style zero-copy feeds, in that order
+of measured impact. Status: the Python half is done - V1.5.5 replaced
+sleep-polling with condition waits and V1.5.6 landed the IOBinding
+zero-copy feed with per-run copy counters; the isolated measurement
+(`docs/BENCHMARK-EXEC.md` section V1.5.6) confirms the host-side feed is
+within noise on compute-bound tiles, so the remaining B10 upside lives at
+the Rust boundary.
+
+**Finding B11 (interpreter version is not a bottleneck):** across Python
+3.10-3.14 with the same model, image, and tile size, warm times vary within
+about +/-10%, and the 3.10 outlier tracks its older torch wheel (2.14 vs
+2.16), not the interpreter. Cross-version support (2.2) costs nothing at
+runtime; effort should not be spent "optimizing for a Python version".
+
+---
+
+## 10. Real-model cross-Python matrix: 2x-GameUpV2-TSCUNet-Small
+
+A video (5-frame) Swin-based model by Kim2091 (CC-BY-NC-SA-4.0), run on one
+center-cropped 1024x576 region of a real game screenshot from `inputs/`
+(GT4_Screenshot.jpg; the crop is recorded - the full frame exceeds the
+sandbox memory cgroup on the eager path). Official artifacts from the
+author's release: torch `.pth` for the native path, ONNX op17 fp32 and fp16
+for the AOT paths. Warm = median of 3 full tiled passes (2 for the matrix),
+direct-paste stitching. Raw JSON: session scratch
+(`/tmp/bn2_<py>_<config>.json`); tables below are the durable record.
+
+Warm median seconds (cold in parentheses), tile 256 vs tile 128:
+
+| Python | torch / ORT | native fp32 t256 | AOT fp32 t256 | AOT fp16 t256 | AOT fp32 t128 | AOT fp16 t128 |
+| --- | --- | --- | --- | --- | --- | --- |
+| 3.10 | 2.14.1 / 1.23.2 | 49.5 (48.3) | 48.6 (51.0) | 78.1 (79.2) | 60.3 (58.5) | 90.8 (92.0) |
+| 3.11 | 2.16.0 / 1.32.0 | 45.5 (44.3) | 46.9 (48.1) | 66.8 (68.1) | 58.3 (60.7) | 82.5 (85.3) |
+| 3.12 | 2.16.0 / 1.32.0 | 45.0 (46.1) | 48.6 (49.2) | 68.9 (70.5) | 57.0 (58.6) | 84.5 (83.1) |
+| 3.13 | 2.16.0 / 1.32.0 | 45.3 (46.0) | 49.2 (47.5) | 69.8 (70.5) | 58.4 (57.5) | 82.9 (82.5) |
+| 3.14 | 2.16.0 / 1.32.0 | 46.4 (44.2) | 47.6 (47.2) | 68.2 (66.3) | 54.8 (58.0) | 81.1 (83.8) |
+
+Measured drift (fp16 vs fp32 stitched output, same tile size, Python 3.12):
+max abs 0.0026 (0.67 of one 8-bit LSB), mean abs 0.0001 - comfortably
+inside the 0.01 tolerance and the visual check shows no tiling seams.
+
+Readings: fp16-converted is ~40% slower than fp32 on this CPU stack (same
+honesty conclusion as the RRDBNet measurements - on CPU, fp16 artifacts are
+converted execution and buy no speed); tile 256 beats tile 128 by 15-20%
+warm while tile 128 holds peak RSS near 0.9GB against 1.4GB; the AOT fp32
+artifact is ~8% slower than the official eager path (B9); interpreter
+version is within noise (B11). Peak RSS for the tile-256 configs sat at
+about 1.4GB across all five interpreter versions.
