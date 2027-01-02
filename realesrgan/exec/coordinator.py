@@ -29,6 +29,7 @@ from .devices import DeviceOrchestrator
 from .jit_path import prepare_jit_region, warm_jit_async
 from .onnx_path import DEFAULT_DRIFT_TOLERANCE, execute_aot_region, max_abs_drift, prepare_aot_region
 from .policy import PressureMonitor, RuntimeState, resolve_tile_size
+from .regions import REGION_MODES, partition_regions, region_summary
 
 COORDINATOR_LIB_ENV = 'HG_COORDINATOR_LIB'
 DEFAULT_COORDINATOR_LIB = (
@@ -378,7 +379,9 @@ class CooperativeExecutor:
                  max_jit_shapes=4,
                  prewarm_shapes=None,
                  parity_sample=1,
-                 tile_policy='fixed'):
+                 tile_policy='fixed',
+                 aot_shape_mode='dynamic',
+                 region_mode='tile'):
         self.model = model
         self.registry = registry
         self.cache_dir = cache_dir
@@ -397,6 +400,12 @@ class CooperativeExecutor:
         self.monitor = monitor or PressureMonitor()
         self.orchestrator = orchestrator or DeviceOrchestrator(requested=['cpu'])
         self.precision_request = precision_request
+        if aot_shape_mode not in ('dynamic', 'auto'):
+            raise ValueError(f'aot_shape_mode must be dynamic or auto, got {aot_shape_mode!r}')
+        self.aot_shape_mode = aot_shape_mode
+        if region_mode not in REGION_MODES:
+            raise ValueError(f'region_mode must be one of {REGION_MODES}, got {region_mode!r}')
+        self.region_mode = region_mode
         self.max_jit_shapes = max(1, int(max_jit_shapes))
         self.prewarm_shapes = list(prewarm_shapes) if prewarm_shapes else []
         self.parity_sample = max(1, int(parity_sample))
@@ -776,7 +785,7 @@ class CooperativeExecutor:
             holder=jit_context)
         return jit_context, warm_thread
 
-    def _ensure_aot_session(self, crop, dtype_key, device_class, telemetry):
+    def _ensure_aot_session(self, crop, dtype_key, device_class, telemetry, shape_signature=''):
         """Return a warm AOT session for ``crop``, preparing it once (V1.5.9).
 
         Shared by ``run`` (whole-image) and ``execute_tile`` (single-tile,
@@ -787,7 +796,11 @@ class CooperativeExecutor:
         never raised past the caller, never silently substituted.
         """
         if self._aot_session is not None and self._aot_key is not None:
-            if self.registry.lookup(self._aot_key) is not None:
+            # Signature-aware reuse (V1.6.5): a static-shape session is only
+            # valid for its pinned signature - reusing it for another shape
+            # would trip the invocation-time shape constraint and silently
+            # push every tile to eager.
+            if (self._aot_key.shape_signature == shape_signature and self.registry.lookup(self._aot_key) is not None):
                 telemetry['decisions'].append(
                     ExecutionDecision(
                         region_id=self.graph_id,
@@ -806,7 +819,8 @@ class CooperativeExecutor:
                 self.cache_dir,
                 dtype_key=dtype_key,
                 device_class=device_class,
-                intra_op_threads=self.intra_op_threads)
+                intra_op_threads=self.intra_op_threads,
+                shape_signature=shape_signature)
             telemetry['decisions'].append(decision)
             if record is not None:
                 self._aot_session = session
@@ -895,7 +909,9 @@ class CooperativeExecutor:
             'eager_tiles': 0,
         }
         started = time.perf_counter()
-        session = self._ensure_aot_session(crop, dtype_key, device_class, tile_telemetry)
+        shape_signature = 'x'.join(map(str, crop.shape)) if self.aot_shape_mode == 'auto' else ''
+        tile_telemetry['aot_shape_mode'] = 'static' if shape_signature else 'dynamic'
+        session = self._ensure_aot_session(crop, dtype_key, device_class, tile_telemetry, shape_signature)
         jit_model = self._jit_for_shape(crop, dtype_key, device_class, tile_telemetry)
         if jit_model is not None:
             output, error_kind, drift, latency, decision = self._run_jit_tile(jit_model, crop, tile_index)
@@ -944,6 +960,96 @@ class CooperativeExecutor:
                 thread.join(timeout=max(0.0, jit_wait_timeout))
             self._jit_warm_thread = None
 
+    def _run_shape_signature(self, crops):
+        """Return one static shape signature for the whole run, or '' (18.5).
+
+        With ``aot_shape_mode='auto'`` a run whose crops are provably uniform
+        (one distinct tile shape) exports a static-shape AOT artifact pinned
+        to that shape; mixed tile shapes (edge tiles) keep the dynamic
+        artifact - a static session cannot execute shapes it was not built
+        for, and a silent mismatch is exactly what the contract forbids.
+        With the default ``aot_shape_mode='dynamic'`` this always returns ''
+        so behavior is unchanged.
+        """
+        if self.aot_shape_mode != 'auto' or not crops:
+            return ''
+        shapes = {tuple(crop.shape) for _, _, crop in crops}
+        if len(shapes) != 1:
+            return ''
+        return 'x'.join(map(str, crops[0][2].shape))
+
+    def _resolve_region_path(self, tile_regions, region_state, region_lock, tile_index, crop, session, jit_context,
+                             telemetry):
+        """One path decision per region, resolved at its first tile (V1.6.6).
+
+        Returns the region's pinned path ('jit' | 'aot' | 'eager'), or None
+        when this tile belongs to no region (region_mode='tile' - the
+        per-tile dispatch keeps the exact pre-V1.6.6 behavior). JIT is
+        pinned only when a compiled artifact for the region's exact shape
+        signature is ALREADY warm - a pinned region never triggers a mid-run
+        compile; without a warm artifact the region takes the AOT session,
+        and with no session at all the native path. A region that fell back
+        stays pinned to eager with the fallback evidence recorded once.
+        """
+        region = tile_regions.get(tile_index)
+        if region is None:
+            return None
+        region_id = region['region_id']
+        with region_lock:
+            state = region_state[region_id]
+            if state['fallback']:
+                return 'eager'
+            if state['path'] is None:
+                shape_key = tuple(crop.shape)
+                jit_ready = (jit_context['event'].is_set() and jit_context.get('shape') == shape_key
+                             and jit_context.get('model') is not None) or shape_key in self._jit_models
+                if jit_ready:
+                    state['path'] = 'jit'
+                    path_enum = ExecutionPath.JIT
+                    reason = f'region pinned jit: artifact warm for shape signature {state["shape_signature"]}'
+                elif session is not None:
+                    state['path'] = 'aot'
+                    path_enum = ExecutionPath.AOT
+                    reason = (f'region pinned aot: no warm jit artifact for shape signature '
+                              f'{state["shape_signature"]}')
+                else:
+                    state['path'] = 'eager'
+                    path_enum = ExecutionPath.NATIVE
+                    reason = 'region pinned native: no compiled artifact available'
+                telemetry['decisions'].append(
+                    ExecutionDecision(region_id=f'{self.graph_id}.region-{region_id}', path=path_enum, reason=reason))
+            return state['path']
+
+    def _record_region_result(self, tile_regions, region_state, region_lock, telemetry, tile_index, tile_path,
+                              error_kind, drift, latency):
+        """Fold one tile's result into its region's metrics (V1.6.6).
+
+        Per-region latency accumulates across the region's tiles, drift_max
+        tracks the worst verified parity drift, and the first classified
+        failure of a pinned jit/aot path flips the whole region to the
+        native eager path with one explicit FALLBACK decision - per-region
+        fallback evidence, not a silent per-tile substitution.
+        """
+        region = tile_regions.get(tile_index)
+        if region is None:
+            return
+        region_id = region['region_id']
+        with region_lock:
+            state = region_state[region_id]
+            if drift is not None:
+                state['drift_max'] = max(state['drift_max'], drift)
+            state['latency'] += latency
+            if error_kind is not None:
+                state['error_kinds'].append(error_kind.value)
+                if state['path'] in ('jit', 'aot') and not state['fallback']:
+                    state['fallback'] = True
+                    telemetry['decisions'].append(
+                        ExecutionDecision(
+                            region_id=f'{self.graph_id}.region-{region_id}',
+                            path=ExecutionPath.FALLBACK,
+                            reason=(f'region fallback: pinned path {state["path"]} failed with '
+                                    f'{error_kind.value}; the region routes to native eager')))
+
     def _run_with_coordinator(self, coordinator, tensor, crops, stitch, dtype_key, device_class, device_plan=None):
         telemetry = {
             'coordinator_backend': coordinator.backend,
@@ -961,11 +1067,13 @@ class CooperativeExecutor:
         }
         run_started = time.perf_counter()
         first_crop = crops[0][2]
-        session = self._ensure_aot_session(first_crop, dtype_key, device_class, telemetry)
+        shape_signature = self._run_shape_signature(crops)
+        session = self._ensure_aot_session(first_crop, dtype_key, device_class, telemetry, shape_signature)
         telemetry['tile_paths'] = []
         telemetry['jit_tiles'] = 0
         telemetry['aot_tiles'] = 0
         telemetry['aot_dtype_key'] = dtype_key
+        telemetry['aot_shape_mode'] = 'static' if shape_signature else 'dynamic'
         if self.mixed_jit and dtype_key != 'fp32':
             telemetry['jit_skipped_reason'] = (
                 f'JIT dispatch is fp32-only: torch.compile has no validated {dtype_key} path; '
@@ -975,6 +1083,25 @@ class CooperativeExecutor:
         else:
             jit_context = {'model': None, 'shape': None, 'event': threading.Event()}
             warm_thread = None
+        # V1.6.6 region partitioning: one path decision per region instead of
+        # one per tile. 'tile' (default) leaves tile_regions empty - the
+        # per-tile dispatch below keeps the exact pre-V1.6.6 behavior.
+        tile_regions = {}
+        region_state = {}
+        region_lock = threading.Lock()
+        if self.region_mode == 'shape':
+            for region in partition_regions(crops, self.region_mode):
+                region_state[region['region_id']] = {
+                    'path': None,
+                    'fallback': False,
+                    'error_kinds': [],
+                    'drift_max': 0.0,
+                    'latency': 0.0,
+                    'shape_signature': region['shape_signature'],
+                    'tile_count': region['tile_count'],
+                }
+                for region_tile_index in region['tile_indices']:
+                    tile_regions[region_tile_index] = region
         task_ids = []
         state = {
             'concurrent': 0,
@@ -1032,11 +1159,17 @@ class CooperativeExecutor:
                             jit_model = jit_context['model']
                         elif shape_key in self._jit_models:
                             jit_model = self._jit_models[shape_key]
+                    region_pinned = self._resolve_region_path(tile_regions, region_state, region_lock, tile_index, crop,
+                                                              session, jit_context, telemetry)
                     if assignment is not None and assignment.device != 'cpu':
                         output, error_kind, drift, latency, tile_decision = self._run_device_tile(
                             assignment, crop, tile_index)
                         tile_path = 'device' if error_kind is None else 'eager'
-                    elif jit_model is not None:
+                    elif region_pinned == 'eager':
+                        output, error_kind, drift, latency = self._run_tile(None, crop, tile_index, dtype_key=dtype_key)
+                        tile_decision = None
+                        tile_path = 'eager'
+                    elif jit_model is not None and region_pinned in (None, 'jit'):
                         output, error_kind, drift, latency, tile_decision = self._run_jit_tile(
                             jit_model, crop, tile_index)
                         tile_path = 'jit' if error_kind is None else 'eager'
@@ -1064,6 +1197,8 @@ class CooperativeExecutor:
                         if error_kind is not None:
                             telemetry['error_kinds'].append(error_kind.value)
                     recorded = True
+                    self._record_region_result(tile_regions, region_state, region_lock, telemetry, tile_index,
+                                               tile_path, error_kind, drift, latency)
                     if output.dim() == 3:
                         output = output.unsqueeze(0)
                     tile_scale = max(1, output.shape[-1] // max(1, crop.shape[-1]))
@@ -1187,5 +1322,12 @@ class CooperativeExecutor:
             telemetry['jit_overlap'] = (warm_started <= run_finished and warm_finished >= run_started)
             telemetry['jit_ready_during_run'] = warm_finished <= run_finished
         telemetry['mixed_path_used'] = telemetry['jit_tiles'] > 0 and telemetry['aot_tiles'] > 0
+        telemetry['region_mode'] = self.region_mode
+        if self.region_mode == 'shape':
+            telemetry['regions'] = region_summary(region_state)
+            telemetry['mixed_region_used'] = (len({entry['effective_path'] for entry in telemetry['regions']}) > 1)
+        else:
+            telemetry['regions'] = []
+            telemetry['mixed_region_used'] = False
         telemetry['wall_seconds'] = run_finished - run_started
         return stitch, telemetry

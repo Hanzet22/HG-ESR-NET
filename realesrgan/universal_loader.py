@@ -53,6 +53,28 @@ class UniversalLoadError(Exception):
     pass
 
 
+# Machine-readable classification for models the image pipeline rejects by
+# design (V1.6.5 log-driven): batch runners can auto-skip the class instead of
+# counting every such run as a plain failure. 'video_stack' covers frame-
+# stacked video exports (TSCUNet's 15-channel input, 5-D frame sequences).
+VIDEO_STACK_MODEL = 'video_stack'
+
+
+class OnnxRejectionError(ValueError):
+    """A model the image pipeline cannot run, with a machine-readable classification.
+
+    Subclasses ValueError so every existing caller that catches ValueError
+    keeps working; the ``classification`` attribute lets automation (batch
+    runners, the CLI's exit marker) distinguish a by-design rejection class
+    such as ``video_stack`` from any other failure. ``classification`` stays
+    a stable string constant - import it, never hard-code it.
+    """
+
+    def __init__(self, message, classification=None):
+        super().__init__(message)
+        self.classification = classification
+
+
 # The explicit extension -> runtime contract of the universal loader. Detection
 # itself is content-based (detect_checkpoint_format), so this map is the
 # documented surface - what a user may pass, and which runtime executes it -
@@ -663,10 +685,12 @@ def load_onnx_model(model_path: str, providers=None, session_options=None, provi
             frames = channels // 3
         hint = f' (channels={channels}, i.e. {frames} stacked frames x RGB)' \
             if frames else f' (channels={channels})'
-        raise ValueError(f'{model_path} is a video ONNX model: its input is a 5-D frame sequence{hint}, '
-                         f'not a single image. This image pipeline cannot run it as-is - use the model\'s '
-                         f'dedicated video tool (e.g. Kim2091\'s SCUNet for TSCUNet/SCUNet-video releases), '
-                         f'a video backend, or a single-frame (4-D input) export of the same model.')
+        raise OnnxRejectionError(
+            f'{model_path} is a video ONNX model: its input is a 5-D frame sequence{hint}, '
+            f'not a single image. This image pipeline cannot run it as-is - use the model\'s '
+            f'dedicated video tool (e.g. Kim2091\'s SCUNet for TSCUNet/SCUNet-video releases), '
+            f'a video backend, or a single-frame (4-D input) export of the same model.',
+            classification=VIDEO_STACK_MODEL)
     if rank != 4:
         raise ValueError(f'{model_path} has an unsupported ONNX input rank {rank} '
                          f'(shape={input_shape}); expected a 4-D image input [batch, channels, height, width].')
@@ -689,11 +713,13 @@ def load_onnx_model(model_path: str, providers=None, session_options=None, provi
     if isinstance(channels, int) and channels != 3:
         if channels % 3 == 0 and channels > 3:
             frames = channels // 3
-            raise ValueError(f'{model_path} is a frame-stacked video ONNX model: its input expects {channels} '
-                             f'channels ({frames} stacked frames x RGB), not a single 3-channel image. This '
-                             f'image pipeline cannot run it as-is - use the model\'s dedicated video tool '
-                             f'(e.g. Kim2091\'s SCUNet for TSCUNet/SCUNet-video releases), a video backend, or '
-                             f'a single-frame (3-channel) export of the same model.')
+            raise OnnxRejectionError(
+                f'{model_path} is a frame-stacked video ONNX model: its input expects {channels} '
+                f'channels ({frames} stacked frames x RGB), not a single 3-channel image. This '
+                f'image pipeline cannot run it as-is - use the model\'s dedicated video tool '
+                f'(e.g. Kim2091\'s SCUNet for TSCUNet/SCUNet-video releases), a video backend, or '
+                f'a single-frame (3-channel) export of the same model.',
+                classification=VIDEO_STACK_MODEL)
         raise ValueError(f'{model_path} expects {channels} input channels, but this pipeline feeds 3-channel '
                          f'(RGB/BGR) images. A matching single-image export is needed.')
 
@@ -752,10 +778,12 @@ def load_onnx_model(model_path: str, providers=None, session_options=None, provi
             frames = channels // 3
         hint = f' (channels={channels}, i.e. {frames} stacked frames x RGB)' \
             if frames else f' (channels={channels})'
-        raise ValueError(f'{model_path} is a video ONNX model: its input is a 5-D frame sequence{hint}, '
-                         f'not a single image. This image pipeline cannot run it as-is - use the model\'s '
-                         f'dedicated video tool (e.g. Kim2091\'s SCUNet for TSCUNet/SCUNet-video releases), '
-                         f'a video backend, or a single-frame (4-D input) export of the same model.')
+        raise OnnxRejectionError(
+            f'{model_path} is a video ONNX model: its input is a 5-D frame sequence{hint}, '
+            f'not a single image. This image pipeline cannot run it as-is - use the model\'s '
+            f'dedicated video tool (e.g. Kim2091\'s SCUNet for TSCUNet/SCUNet-video releases), '
+            f'a video backend, or a single-frame (4-D input) export of the same model.',
+            classification=VIDEO_STACK_MODEL)
     if rank != 4:
         raise ValueError(f'{model_path} has an unsupported ONNX input rank {rank} '
                          f'(shape={input_shape}); expected a 4-D image input [batch, channels, height, width].')
@@ -768,11 +796,13 @@ def load_onnx_model(model_path: str, providers=None, session_options=None, provi
     if isinstance(channels, int) and channels != 3:
         if channels % 3 == 0 and channels > 3:
             frames = channels // 3
-            raise ValueError(f'{model_path} is a frame-stacked video ONNX model: its input expects {channels} '
-                             f'channels ({frames} stacked frames x RGB), not a single 3-channel image. This '
-                             f'image pipeline cannot run it as-is - use the model\'s dedicated video tool '
-                             f'(e.g. Kim2091\'s SCUNet for TSCUNet/SCUNet-video releases), a video backend, or '
-                             f'a single-frame (3-channel) export of the same model.')
+            raise OnnxRejectionError(
+                f'{model_path} is a frame-stacked video ONNX model: its input expects {channels} '
+                f'channels ({frames} stacked frames x RGB), not a single 3-channel image. This '
+                f'image pipeline cannot run it as-is - use the model\'s dedicated video tool '
+                f'(e.g. Kim2091\'s SCUNet for TSCUNet/SCUNet-video releases), a video backend, or '
+                f'a single-frame (3-channel) export of the same model.',
+                classification=VIDEO_STACK_MODEL)
         raise ValueError(f'{model_path} expects {channels} input channels, but this pipeline feeds 3-channel '
                          f'(RGB/BGR) images. A matching single-image export is needed.')
 
