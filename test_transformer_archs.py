@@ -128,9 +128,7 @@ def ensure_downloaded(spec):
 
     req = urllib.request.Request(url)
     try:
-        with urllib.request.urlopen(
-                req, timeout=HEAD_TIMEOUT) as resp, open(local,
-                                                         'wb') as f:  # nosec B310 - https from the model manifest
+        with urllib.request.urlopen(req, timeout=HEAD_TIMEOUT) as resp, open(local, 'wb') as f:  # nosec B310
             n = 0
             while True:
                 chunk = resp.read(1024 * 1024)
