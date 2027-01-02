@@ -319,15 +319,14 @@ def check_opens(path) -> CheckResult:
     meta_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
     cap.release()
     if width <= 0 or height <= 0:
-        metrics = {
-            'path': str(path),
-            'container': os.path.splitext(path)[1],
-            'width': width,
-            'height': height,
-            'fps': fps,
-        }
         return CheckResult('opens', False, SEVERITY_ERROR, f'{path} opens but exposes no decodable video stream '
-                           f'(width={width}, height={height}).', metrics)
+                           f'(width={width}, height={height}).', {
+                               'path': str(path),
+                               'container': os.path.splitext(path)[1],
+                               'width': width,
+                               'height': height,
+                               'fps': fps
+                           })
     return CheckResult(
         'opens', True, SEVERITY_INFO, f'{path} opens with a decodable video stream: {width}x{height} @ {fps:g} fps, '
         f'~{meta_frames} frames per container metadata (inventory only).', {
@@ -766,12 +765,12 @@ def check_av_sync(path, expected_has_audio=None) -> CheckResult:
     has_audio = probe['has_audio']
     metrics = {'path': str(path), 'mode': 'av', 'has_audio': has_audio, 'tolerance_s': AV_SYNC_TOLERANCE_S}
     if expected_has_audio is not None and expected_has_audio != has_audio:
+        audio_state = 'an audio stream' if has_audio else 'no audio stream'
         return CheckResult(
             'av_sync', False, SEVERITY_ERROR, f'audio stream expectation mismatch: expected has_audio='
-            f'{expected_has_audio}, found '
-            f'{"an audio stream" if has_audio else "no audio stream"} - section '
-            f'15.8 requires audio streams to be preserved when requested, and '
-            f'reports of unsupported streams to be explicit.', metrics)
+            f'{expected_has_audio}, found {audio_state} - section 15.8 requires '
+            'audio streams to be preserved when requested, and reports of '
+            'unsupported streams to be explicit.', metrics)
     if not has_audio:
         return CheckResult(
             'av_sync', None, SEVERITY_INFO, f'no audio stream in {path} - A/V sync not applicable; the absence is '

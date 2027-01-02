@@ -882,3 +882,283 @@ def process_video_pipelined(upsampler,
              f'{throughput:.1f} fps, container fps {fps_in:g}, encoder {encoder}, '
              f'in-flight window {window.value}')
     return result
+
+
+#: --tile 0 (no tiling) maps to one whole-frame tile for the exec engine:
+#: the coordinator's _tile_bounds() needs a positive step, and a tile larger
+#: than any frame dimension yields exactly one crop covering the frame.
+EXEC_WHOLE_FRAME_TILE = 1 << 30
+
+
+def _exec_enhance_frame(executor, upsampler, frame, outscale, dtype_key):
+    """Enhance one decoded video frame through the CooperativeExecutor.
+
+    Mirrors RealESRGANer.enhance() for the 8-bit 3-channel BGR frames
+    cv2.VideoCapture produces - normalize -> BGR-to-RGB -> pre_process
+    (pre-pad / mod-pad) -> model -> post_process (pad crop) -> finalize to
+    the source dtype -> optional outscale resize - reusing the upsampler's
+    own pre_process/post_process so the padding and finalization math is
+    IDENTICAL to the native path. Only the middle is swapped: instead of the
+    eager tile loop inside enhance(), the padded tensor goes through
+    executor.run(), whose coordinator tiles the frame and dispatches every
+    tile through the JIT/AOT/native paths with per-tile parity verification.
+
+    Returns ``(uint8 HxWx3 BGR output, per-frame exec telemetry)``.
+    """
+    from realesrgan.utils import _finalize_tensor_to_numpy, normalize_to_unit_float, safe_resize
+
+    if not (isinstance(frame, np.ndarray) and frame.ndim == 3 and frame.shape[2] == 3):
+        raise ValueError(f'the exec engine supports the 3-channel BGR frames cv2.VideoCapture decodes, got '
+                         f'{type(frame).__name__} with shape {getattr(frame, "shape", None)}.')
+    h_input, w_input = frame.shape[0:2]
+    img, max_range, out_dtype = normalize_to_unit_float(frame)
+    img = img[:, :, [2, 1, 0]]  # BGR -> RGB, exactly what enhance() feeds pre_process
+    upsampler.pre_process(img)  # sets upsampler.img: the (1, 3, H, W) padded tensor
+    output, telemetry = executor.run(upsampler.img, dtype_key=dtype_key)
+    upsampler.output = output  # post_process() crops the mod/pre pads from this tensor
+    out_img = _finalize_tensor_to_numpy(upsampler.post_process(), out_dtype, max_range)
+    if outscale is not None and outscale != float(upsampler.scale):
+        dsize = (int(w_input * outscale), int(h_input * outscale))
+        out_img = safe_resize(out_img, dsize)
+    return out_img, telemetry
+
+
+def process_video_exec(upsampler,
+                       input_path,
+                       output_path,
+                       outscale=None,
+                       tile=0,
+                       encoder_chain=DEFAULT_ENCODER_CHAIN,
+                       progress_every=30,
+                       log=None,
+                       fps_override=None,
+                       max_workers=2,
+                       cache_dir=None):
+    """process_video() with the per-tile inference routed through the
+    CooperativeExecutor (realesrgan/exec, ROADMAP 18) - the --exec video mode.
+
+    The stream transport is the SEQUENTIAL reference's read -> enhance ->
+    write loop (same pre-flight, same in-flight window <= 2 frames, same
+    result contract); what changes is the SR model's tile execution: each
+    decoded frame is pre-processed exactly like RealESRGANer.enhance() does
+    (the upsampler's own pre_process/post_process are reused), then handed to
+    a CooperativeExecutor created once for the whole video. The executor
+    adds what the native eager loop does not have:
+
+      - JIT/AOT path selection: tiles dispatch to the torch.compile JIT
+        artifact when it is ready and the tile's shape signature matches,
+        else to the ONNXRuntime AOT artifact, else to the native eager path -
+        every decision and error kind recorded, never a silent substitution
+        (for ONNX-session models artifact preparation is not applicable - the
+        adapter has no torch state_dict to re-export - and tiles execute
+        native with the classified fallback decision recorded).
+      - per-tile parity: every tile is shadow-checked against the native
+        eager output and falls back to it when drift exceeds the tolerance,
+        so output pixels match the native path (asserted max|diff| == 0
+        against a native run in test_exec_video.py; tiles are exact crops
+        here, without RealESRGANer's tile_pad reflection padding, which for
+        models with large receptive fields can shift border pixels).
+      - a deterministic adaptive execution policy (pressure / recent error
+        kinds decide the path, safe recorded fallback to native) and
+        bounded-memory scheduling (lazy tile submission through the
+        coordinator's bounded queue with counted backpressure).
+
+    Args:
+        upsampler: a RealESRGANer-style upsampler exposing .model, .scale,
+            pre_process()/post_process() - the cooperative engine reuses the
+            native preprocessing/finalization and swaps only the tile
+            execution.
+        input_path: source media file for cv2.VideoCapture.
+        output_path: destination file; container comes from the extension
+            (.mp4 or .avi). An existing file is overwritten.
+        outscale: passed through to the final resize exactly like enhance();
+            None means the model's own scale factor.
+        tile: exec tile size from the CLI --tile flag; 0 (no tiling) maps to
+            one whole-frame tile (EXEC_WHOLE_FRAME_TILE).
+        encoder_chain: fourcc tags tried in order with cv2.VideoWriter; the
+            first that opens wins.
+        progress_every: log one progress line every N decoded frames
+            (0 disables).
+        log: optional logging.Logger; defaults to the module logger.
+        fps_override: output frame rate handed to cv2.VideoWriter and
+            reported as fps_out; None keeps the source average fps (same
+            meaning as in process_video).
+        max_workers: bounded tile worker pool size for the executor.
+        cache_dir: executor artifact cache directory; a fresh TemporaryDirectory
+            (cleaned up when the run ends) is used when omitted, so AOT
+            artifacts are re-exported per run until a persistent cache flag
+            exists.
+
+    Returns:
+        dict with the process_video() keys (status, frames_read,
+        frames_written, elapsed, fps_in, fps_out, encoder, throughput_fps,
+        'error' on failure) plus 'mode': 'exec', 'exec_mode': True and
+        'exec': a compact per-run summary (coordinator backend, total tiles,
+        drift and classified error kinds observed). 'partial' is returned on
+        KeyboardInterrupt (writer closed, partial output kept); pre-flight
+        and codec errors raise, as in the sequential reference.
+    """
+    log = log or logger
+
+    import tempfile
+
+    from realesrgan.exec import AdaptiveExecutionPolicy, ArtifactRegistry, CooperativeExecutor
+
+    model = getattr(upsampler, 'model', None)
+    pre_process = getattr(upsampler, 'pre_process', None)
+    post_process = getattr(upsampler, 'post_process', None)
+    if model is None or pre_process is None or post_process is None or \
+            getattr(upsampler, 'scale', None) is None:
+        raise ValueError('process_video_exec needs a RealESRGANer-style upsampler exposing .model, .scale, '
+                         'pre_process() and post_process() - the cooperative engine reuses the native '
+                         'preprocessing/finalization and swaps only the per-tile execution.')
+
+    _validate_io_args(input_path, output_path, encoder_chain)
+    cap, fps_in, _, _, meta_frames = _open_source(input_path, log)
+
+    if fps_override is not None:
+        fps_override = float(fps_override)
+        if not (0.0 < fps_override < float('inf')):
+            cap.release()
+            raise ValueError(f'fps_override must be a positive, finite frame rate, got {fps_override!r}.')
+    fps_out = fps_in if fps_override is None else fps_override
+
+    cache_ctx = None
+    if cache_dir is None:
+        cache_ctx = tempfile.TemporaryDirectory(prefix='realesrgan_exec_cache_')
+        cache_dir = cache_ctx.name
+    registry = ArtifactRegistry(cache_dir=cache_dir)
+    exec_tile = int(tile) if tile and int(tile) > 0 else EXEC_WHOLE_FRAME_TILE
+    meta = getattr(upsampler, '_load_meta', None) or {}
+    dtype_key = 'fp16' if getattr(upsampler, 'half', False) else 'fp32'
+    executor = CooperativeExecutor(
+        model,
+        registry,
+        cache_dir,
+        graph_id='video',
+        arch_name=meta.get('arch'),
+        tile=exec_tile,
+        max_workers=max(1, int(max_workers)),
+        bounded_memory=True,
+        policy=AdaptiveExecutionPolicy(),
+    )
+    log.info(f'exec engine: CooperativeExecutor tile={exec_tile}, max_workers={executor.max_workers}, '
+             f'bounded-memory scheduling, adaptive policy, dtype_key={dtype_key} - per-tile '
+             'inference routed through realesrgan/exec (JIT/AOT path selection with per-tile '
+             'parity; output pixels match the native path)')
+
+    started = time.monotonic()
+    frames_read = 0
+    frames_written = 0
+    writer = None
+    encoder = None
+    frame_size = None
+    status = 'failed'
+    error = None
+    frame = None
+    out = None
+    exec_summary = {'coordinator_backend': None, 'tiles': 0, 'drift_max': 0.0, 'error_kinds': []}
+    try:
+        while True:
+            ok, frame = cap.read()
+            if not ok:
+                break
+            frames_read += 1
+
+            # Per-frame cooperative execution: preprocess like enhance(), run
+            # every tile through the executor, finalize like enhance(). At most
+            # two frames are alive at once, as in the sequential reference.
+            out, telemetry = _exec_enhance_frame(executor, upsampler, frame, outscale, dtype_key)
+
+            if writer is None:
+                if not (isinstance(out, np.ndarray) and out.ndim == 3 and out.shape[2] == 3 and out.dtype == np.uint8):
+                    raise ValueError(f'the exec engine produced {type(out).__name__} with dtype '
+                                     f'{getattr(out, "dtype", None)} - cv2.VideoWriter needs a '
+                                     f'uint8 HxWx3 (BGR) array.')
+                frame_size = (out.shape[1], out.shape[0])
+                writer, encoder = _open_writer(output_path, frame_size, fps_out, encoder_chain)
+            elif (out.shape[1], out.shape[0]) != frame_size:
+                raise ValueError(f'exec engine output size changed mid-stream: first frame was '
+                                 f'{frame_size[0]}x{frame_size[1]}, frame {frames_read} is '
+                                 f'{out.shape[1]}x{out.shape[0]}.')
+
+            writer.write(out)
+            frames_written += 1
+            exec_summary['coordinator_backend'] = telemetry.get('coordinator_backend',
+                                                                exec_summary['coordinator_backend'])
+            exec_summary['tiles'] += int(telemetry.get('tiles_completed', 0))
+            exec_summary['drift_max'] = max(exec_summary['drift_max'], float(telemetry.get('drift_max', 0.0)))
+            exec_summary['error_kinds'].extend(telemetry.get('error_kinds', []))
+            if progress_every > 0 and frames_read % progress_every == 0:
+                log.info(f'progress: {frames_read} frames decoded / {frames_written} '
+                         f'written, {time.monotonic() - started:.1f}s elapsed (exec)')
+            frame = None
+            out = None  # drop the in-flight window before reading the next frame
+
+        if frames_written == 0:
+            raise ValueError(f'No frames could be decoded from {input_path} '
+                             f'(container metadata claimed ~{meta_frames}).')
+        status = 'completed'
+    except KeyboardInterrupt:
+        status = 'partial'
+        log.warning(f'interrupted after {frames_written} written / {frames_read} read '
+                    f'frames - writer closed cleanly, partial output kept at {output_path}')
+    except VideoEncodeError:
+        raise  # codec selection failure is a caller-facing configuration error
+    except Exception as e:  # noqa: BLE001 - reported in the result, not raised
+        status = 'failed'
+        error = f'{type(e).__name__}: {e}'
+        log.error(f'exec video processing failed after {frames_written} written / '
+                  f'{frames_read} read frames: {error}')
+    finally:
+        if writer is not None:
+            writer.release()
+        cap.release()
+        if cache_ctx is not None:
+            cache_ctx.cleanup()
+        frame = None
+        out = None  # release the in-flight window whatever happened
+    elapsed = time.monotonic() - started
+
+    if status == 'completed':
+        if frames_written != frames_read:
+            status = 'failed'
+            error = (f'internal inconsistency: {frames_read} frames read but '
+                     f'{frames_written} written')
+        else:
+            # Baseline validation: the just-encoded file must at least reopen.
+            check = cv2.VideoCapture(output_path)
+            if not check.isOpened():
+                status = 'failed'
+                error = f'just-encoded output {output_path} cannot be reopened by cv2.VideoCapture'
+            else:
+                reported = int(check.get(cv2.CAP_PROP_FRAME_COUNT))
+                check.release()
+                if reported > 0 and reported != frames_written:
+                    log.warning(f'output container reports {reported} frames for '
+                                f'{frames_written} written - container metadata can '
+                                f'disagree with the stream; decode-verify the output '
+                                f'for ground truth')
+
+    throughput = (frames_written / elapsed) if elapsed > 0 else 0.0
+    result = {
+        'status': status,
+        'frames_read': frames_read,
+        'frames_written': frames_written,
+        'elapsed': elapsed,
+        'fps_in': fps_in,
+        'fps_out': fps_out,  # CFR baseline: output timing = source average fps, or fps_override
+        'encoder': encoder,
+        'throughput_fps': throughput,
+        'mode': 'exec',
+        'exec_mode': True,
+        'exec': exec_summary,
+    }
+    if error is not None:
+        result['error'] = error
+    log.info(f'video {status} [exec]: in={frames_read} out={frames_written} frames, '
+             f'{elapsed:.2f}s wall, throughput {throughput:.1f} fps, '
+             f'container fps {fps_in:g}, output fps {fps_out:g}, encoder {encoder}, '
+             f'{exec_summary["tiles"]} exec tiles on {exec_summary["coordinator_backend"]}, '
+             f'drift max {exec_summary["drift_max"]:g}')
+    return result

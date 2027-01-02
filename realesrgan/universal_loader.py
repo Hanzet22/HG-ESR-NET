@@ -603,7 +603,7 @@ def load_onnx_model(model_path: str, providers=None, session_options=None, provi
         output_shape = list(session_outputs[0].shape)
         if len(output_shape) == 4:
             out_h, out_w = output_shape[2], output_shape[3]
-    except Exception:  # nosec B110 - shape metadata is optional; dims stay unset and are checked below
+    except Exception:  # best-effort metadata read - absence just leaves scale to the probe  # nosec B110
         pass
     if all(isinstance(d, int) for d in (in_h, in_w, out_h, out_w)) and in_h and in_w:
         if out_h % in_h == 0 and out_w % in_w == 0 and out_h // in_h == out_w // in_w:
@@ -665,7 +665,7 @@ def load_onnx_model(model_path: str, providers=None, session_options=None, provi
         output_shape = list(session.get_outputs()[0].shape)
         if len(output_shape) == 4:
             out_h, out_w = output_shape[2], output_shape[3]
-    except Exception:  # nosec B110 - shape metadata is optional; dims stay unset and are checked below
+    except Exception:  # best-effort metadata read - absence just leaves scale to the probe  # nosec B110
         pass
     if all(isinstance(d, int) for d in (in_h, in_w, out_h, out_w)) and in_h and in_w:
         if out_h % in_h == 0 and out_w % in_w == 0 and out_h // in_h == out_w // in_w:
@@ -696,7 +696,7 @@ def _probe_onnx_scale(session, meta):
         try:
             x = np.zeros((1, channels, size, size), dtype=dtype)
             out = session.run([meta['output_name']], {meta['input_name']: x})[0]
-        except Exception:  # nosec B112 - probe size unsupported for this model; try the next size
+        except Exception:  # probe sizes that the model rejects are skipped, not fatal  # nosec B112
             continue
         if out.ndim == 4 and out.shape[2] % size == 0 and out.shape[2] // size == out.shape[3] // size:
             scale = out.shape[2] // size

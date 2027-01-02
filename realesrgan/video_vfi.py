@@ -77,6 +77,7 @@ import abc
 import cv2
 import logging
 import numpy as np
+import os
 
 logger = logging.getLogger('realesrgan.video_vfi')
 
@@ -193,6 +194,297 @@ class LinearBlendVFI(InterpolationEngine):
         # integer dtypes: round half-to-even, clip to range, cast back
         info = np.iinfo(frame_a.dtype)
         return np.rint(out).clip(info.min, info.max).astype(frame_a.dtype)
+
+
+class RifeOnnxVFI(InterpolationEngine):
+    """Neural RIFE adapter (ROADMAP sections 15.4.2/15.4.3) over an ONNX export.
+
+    Accepts the common RIFE export signature - two image inputs
+    ``img0/img1`` shaped [1, 3, H, W] (float, 0-1 samples) plus a scalar
+    ``timestep`` (and, in newer exports, a scalar ``scale`` tiling
+    parameter) - and satisfies the InterpolationEngine contract on top:
+    t=0/t=1 return the exact source frames, every other t runs the network.
+    Frames are padded to the RIFE architecture's /32 spatial requirement
+    and cropped back, BGR<->RGB is converted around the session (the repo's
+    cv2 convention vs RIFE's RGB training data), and the input dtype is
+    preserved on output.
+
+    Honest scope: this adapter wires a user-supplied RIFE ONNX export
+    behind the contract; it makes NO quality claim (the synthesis quality
+    is the model's own, measurable through the 15.9 benchmark). The
+    session is created DIRECTLY rather than through
+    ``universal_loader.load_onnx_model`` - that loader's strict single-
+    image NCHW contract rightly rejects multi-input SR models, and a VFI
+    model is a different contract, validated here instead (>= 2 image
+    inputs plus >= 1 scalar, with actionable errors otherwise). Model
+    files are NOT shipped with this repo - point --vfi_model at a RIFE
+    ONNX export you trust; URLs download+cache like --model_url.
+    """
+
+    _PAD_MULTIPLE = 32  # RIFE's IFNet requires spatial dims divisible by 32
+
+    def __init__(self, model_path, providers=None):
+        self._model_path = str(model_path)
+        # fail fast on local paths (URLs resolve lazily - construction must
+        # not touch the network)
+        if not self._model_path.startswith(('http://', 'https://')) \
+                and not os.path.isfile(self._model_path):
+            raise FileNotFoundError(f'RIFE ONNX model not found: {self._model_path}. Point --vfi_model at '
+                                    f'a RIFE ONNX export (img0/img1/timestep signature), or pass a URL to '
+                                    f'download+cache it like --model_url.')
+        self._providers = providers
+        self._session = None
+        self.session = None
+        if not self._model_path.startswith(('http://', 'https://')):
+            # local file: validate the export signature eagerly so a wrong
+            # model fails at construction, not at the first frame
+            self._ensure_session()
+
+    def _ensure_session(self):
+        """Create the ORT session lazily so construction never touches the network."""
+        if self._session is not None:
+            return
+        import onnxruntime as ort
+
+        path = self._model_path
+        if path.startswith(('http://', 'https://')):
+            from .model_url import resolve_model_url
+            from .utils import ROOT_DIR
+            path = resolve_model_url(path, ROOT_DIR)
+        self.session = ort.InferenceSession(path, providers=self._providers) \
+            if self._providers else ort.InferenceSession(path)
+        image_inputs, scalar_inputs = [], []
+        for inp in self.session.get_inputs():
+            shape = list(inp.shape)
+            if len(shape) == 4:
+                image_inputs.append(inp)
+            elif len(shape) <= 1:
+                scalar_inputs.append(inp)
+        if len(image_inputs) < 2 or not scalar_inputs:
+            got = [(i.name, list(i.shape)) for i in self.session.get_inputs()]
+            raise ValueError(f'{path} does not look like a RIFE VFI export: expected at least two '
+                             f'image inputs [1, 3, H, W] plus a scalar timestep input, got {got}. '
+                             f'Point --vfi_model at a RIFE ONNX export (img0/img1/timestep[, scale]).')
+        self.img0_name = image_inputs[0].name
+        self.img1_name = image_inputs[1].name
+        self.t_name = scalar_inputs[0].name
+        self.scale_name = scalar_inputs[1].name if len(scalar_inputs) > 1 else None
+        self._output_name = self.session.get_outputs()[0].name
+        self._session = self.session
+
+    def close(self):
+        self._session = None
+
+    @property
+    def name(self):
+        return 'rife-onnx'
+
+    def interpolate(self, frame_a, frame_b, t):
+        _check_pair(frame_a, frame_b)
+        t = float(t)
+        if not (0.0 <= t <= 1.0):
+            raise ValueError(f't must be in [0, 1] (0.0 = frame_a, 1.0 = frame_b), got {t!r}.')
+        if t <= 0.0:
+            return frame_a.copy()
+        if t >= 1.0:
+            return frame_b.copy()
+        self._ensure_session()
+
+        if frame_a.ndim != 3 or frame_a.shape[2] != 3:
+            raise ValueError(f'RifeOnnxVFI feeds an RGB model - expected HxWx3 BGR frames, '
+                             f'got shape {frame_a.shape}. Grayscale engines stay with the '
+                             f'linear-blend baseline.')
+        h, w = frame_a.shape[:2]
+        pad_h = (-h) % self._PAD_MULTIPLE
+        pad_w = (-w) % self._PAD_MULTIPLE
+        a8 = np.pad(frame_a, ((0, pad_h), (0, pad_w), (0, 0)), mode='reflect')
+        b8 = np.pad(frame_b, ((0, pad_h), (0, pad_w), (0, 0)), mode='reflect')
+        # cv2 convention is BGR; RIFE is trained on RGB
+        a = np.ascontiguousarray(a8[:, :, [2, 1, 0]].astype(np.float32) / 255.0)
+        b = np.ascontiguousarray(b8[:, :, [2, 1, 0]].astype(np.float32) / 255.0)
+        feed = {
+            self.img0_name: np.transpose(a, (2, 0, 1))[None],
+            self.img1_name: np.transpose(b, (2, 0, 1))[None],
+            self.t_name: np.array([t], dtype=np.float32),
+        }
+        if self.scale_name:
+            feed[self.scale_name] = np.array([1.0], dtype=np.float32)
+        out = self.session.run([self._output_name], feed)[0]
+        out = np.clip(out[0].transpose(1, 2, 0), 0.0, 1.0)[:, :, [2, 1, 0]]  # RGB -> BGR
+        out = out[:h, :w]
+        return np.rint(out * 255.0).astype(frame_a.dtype)
+
+
+class FilmOnnxVFI(InterpolationEngine):
+    """Neural FILM adapter (ROADMAP sections 15.4.2/15.4.3) over an ONNX export.
+
+    Accepts the TF-style FILM (Frame Interpolation for Large Motion, Reda
+    et al. 2022) export signature - two channel-last image inputs
+    ``x0/x1`` shaped [batch, H, W, 3] (float, 0-1 samples, NHWC) plus a
+    ``time`` input [batch, 1] - as published by the ailia-models
+    conversion (tf2onnx, opset 12; verified signature and probe evidence
+    in docs/research/FILM-ADAPTER.md) - and satisfies the
+    InterpolationEngine contract on top: t=0/t=1 return the exact source
+    frames, every other t runs the network. FILM's time semantics match
+    this repo's t exactly (0.0 = x0/frame_a, 1.0 = x1/frame_b; probe-
+    verified: MAE-to-x0 rises and MAE-to-x1 falls monotonically with t).
+
+    Frames are padded to the export's working size - the FILM pyramid is
+    designed on /32 tiles, and probe runs additionally showed the raw
+    export CRASHES (ONNXRuntime gather out-of-bounds inside
+    dense_image_warp) on odd sizes and on small near-square frames
+    (every square below 64 failed; every /32-multiple >= 64 ran) - so
+    each side is padded up to max(64, next /32 multiple) and cropped
+    back. Padding uses SYMMETRIC mirroring, matching FILM's own TF
+    preprocessing (tf.pad SYMMETRIC) and staying valid for pads larger
+    than the frame, which reflect does not allow. BGR<->RGB is converted
+    around the session (the repo's cv2 convention vs FILM's RGB training
+    data), the [0, 1]-range output is clipped (the export can overshoot
+    slightly outside [0, 1]) and cast back to the input dtype.
+
+    Honest scope: this adapter wires a user-supplied FILM ONNX export
+    behind the contract; it makes NO quality claim (the synthesis quality
+    is the model's own, measurable through the 15.9 benchmark). The
+    session is created DIRECTLY rather than through
+    ``universal_loader.load_onnx_model`` - that loader's strict single-
+    image NCHW contract rightly rejects multi-input SR models, and a VFI
+    model is a different contract, validated here instead (two channel-
+    last image inputs plus a time input, with actionable errors
+    otherwise: a channels-first NCHW export - e.g. a RIFE checkpoint or a
+    plain SR model - is named as such instead of producing garbage). The
+    export carries 27 outputs (flow/residual pyramids, warped images and
+    the fused image); only the named ``image`` output is consumed. Model
+    files are NOT shipped with this repo - point --vfi_model at a FILM
+    ONNX export you trust; URLs download+cache like --model_url.
+    """
+
+    _PAD_MULTIPLE = 32  # FILM's 5-level flow pyramid is built on /32 tiles
+    _MIN_DIM = 64  # probe-derived floor: smaller frames crash the warp gather
+
+    def __init__(self, model_path, providers=None):
+        self._model_path = str(model_path)
+        # fail fast on local paths (URLs resolve lazily - construction must
+        # not touch the network)
+        if not self._model_path.startswith(('http://', 'https://')) \
+                and not os.path.isfile(self._model_path):
+            raise FileNotFoundError(f'FILM ONNX model not found: {self._model_path}. Point --vfi_model at '
+                                    f'a FILM ONNX export (x0/x1/time NHWC signature), or pass a URL to '
+                                    f'download+cache it like --model_url.')
+        self._providers = providers
+        self._session = None
+        self.session = None
+        if not self._model_path.startswith(('http://', 'https://')):
+            # local file: validate the export signature eagerly so a wrong
+            # model fails at construction, not at the first frame
+            self._ensure_session()
+
+    def _ensure_session(self):
+        """Create the ORT session lazily so construction never touches the network."""
+        if self._session is not None:
+            return
+        import onnxruntime as ort
+
+        path = self._model_path
+        if path.startswith(('http://', 'https://')):
+            from .model_url import resolve_model_url
+            from .utils import ROOT_DIR
+            path = resolve_model_url(path, ROOT_DIR)
+        self.session = ort.InferenceSession(path, providers=self._providers) \
+            if self._providers else ort.InferenceSession(path)
+        image_inputs, nchw_inputs, time_inputs = [], [], []
+        for inp in self.session.get_inputs():
+            shape = list(inp.shape)
+            if len(shape) == 4:
+                # the TF-style FILM export pins channels LAST (NHWC): the
+                # static dim at index 3 is 3. A channels-first NCHW export
+                # (RIFE, SR models) pins index 1 instead - a different
+                # contract that must not be fed NHWC-style.
+                if shape[3] == 3:
+                    image_inputs.append(inp)
+                else:
+                    nchw_inputs.append(inp)
+            elif len(shape) <= 2:
+                time_inputs.append(inp)
+        if len(image_inputs) < 2 or not time_inputs:
+            got = [(i.name, list(i.shape)) for i in self.session.get_inputs()]
+            if nchw_inputs:
+                raise ValueError(f'{path} looks like a channels-first (NCHW, PyTorch-style) export - '
+                                 f'FilmOnnxVFI consumes the TF-style NHWC FILM export '
+                                 f'(x0/x1 [batch, H, W, 3] + time [batch, 1], output "image"), got {got}. '
+                                 f'Point --vfi_model at a FILM ONNX export (NHWC x0/x1 + time).')
+            if len(image_inputs) < 2:
+                raise ValueError(f'{path} does not look like a FILM VFI export: expected two channel-'
+                                 f'last image inputs x0/x1 [batch, H, W, 3] plus a time input '
+                                 f'[batch, 1], got {got}. Point --vfi_model at a FILM ONNX export '
+                                 f'(NHWC x0/x1 + time).')
+            raise ValueError(f'{path} has image inputs but no time input: a FILM export takes '
+                             f'x0/x1 [batch, H, W, 3] plus time [batch, 1] (0.0 = x0, 1.0 = x1), '
+                             f'got {got}. Point --vfi_model at a FILM ONNX export '
+                             f'(NHWC x0/x1 + time).')
+        # bind x0/x1 by name when the export names them, so a reordered
+        # graph cannot silently swap the two source frames
+        if len(image_inputs) == 2 and {i.name for i in image_inputs} == {'x0', 'x1'}:
+            image_inputs.sort(key=lambda i: i.name)
+        self.x0_name = image_inputs[0].name
+        self.x1_name = image_inputs[1].name
+        self.t_name = time_inputs[0].name
+        self._t_rank = len(list(time_inputs[0].shape))
+        # consume only the fused image output - the export also publishes
+        # flow/residual pyramids and warped intermediates never used here
+        outs = self.session.get_outputs()
+        named = [o for o in outs if o.name == 'image']
+        if not named:
+            named = [o for o in outs if len(list(o.shape)) == 4 and list(o.shape)[3] == 3]
+        if not named:
+            got = [o.name for o in outs]
+            raise ValueError(f'{path} publishes no image output: FilmOnnxVFI expects the fused '
+                             f'"image" output [batch, H, W, 3], got outputs {got}. Point '
+                             f'--vfi_model at a FILM ONNX export (NHWC x0/x1 + time).')
+        self._output_name = named[0].name
+        self._session = self.session
+
+    def close(self):
+        self._session = None
+
+    @property
+    def name(self):
+        return 'film-onnx'
+
+    def interpolate(self, frame_a, frame_b, t):
+        _check_pair(frame_a, frame_b)
+        t = float(t)
+        if not (0.0 <= t <= 1.0):
+            raise ValueError(f't must be in [0, 1] (0.0 = frame_a, 1.0 = frame_b), got {t!r}.')
+        if t <= 0.0:
+            return frame_a.copy()
+        if t >= 1.0:
+            return frame_b.copy()
+        self._ensure_session()
+
+        if frame_a.ndim != 3 or frame_a.shape[2] != 3:
+            raise ValueError(f'FilmOnnxVFI feeds an RGB model - expected HxWx3 BGR frames, '
+                             f'got shape {frame_a.shape}. Grayscale engines stay with the '
+                             f'linear-blend baseline.')
+        h, w = frame_a.shape[:2]
+        th = max(self._MIN_DIM, -(-h // self._PAD_MULTIPLE) * self._PAD_MULTIPLE)
+        tw = max(self._MIN_DIM, -(-w // self._PAD_MULTIPLE) * self._PAD_MULTIPLE)
+        # SYMMETRIC mirroring matches FILM's own TF preprocessing (tf.pad
+        # SYMMETRIC) and, unlike reflect, stays valid for pads wider than
+        # the frame (tiny frames need a 64-px floor here)
+        a8 = np.pad(frame_a, ((0, th - h), (0, tw - w), (0, 0)), mode='symmetric')
+        b8 = np.pad(frame_b, ((0, th - h), (0, tw - w), (0, 0)), mode='symmetric')
+        # cv2 convention is BGR; FILM is trained on RGB
+        a = np.ascontiguousarray(a8[:, :, [2, 1, 0]].astype(np.float32) / 255.0)
+        b = np.ascontiguousarray(b8[:, :, [2, 1, 0]].astype(np.float32) / 255.0)
+        feed = {
+            self.x0_name: a[None],  # NHWC: frames are already HWC
+            self.x1_name: b[None],
+            self.t_name: np.array([[t]], dtype=np.float32) if self._t_rank == 2 else np.array([t], dtype=np.float32),
+        }
+        out = self.session.run([self._output_name], feed)[0]
+        out = np.clip(out[0], 0.0, 1.0)[:, :, [2, 1, 0]]  # RGB -> BGR
+        out = out[:h, :w]
+        return np.rint(out * 255.0).astype(frame_a.dtype)
 
 
 class SceneCutDetector:

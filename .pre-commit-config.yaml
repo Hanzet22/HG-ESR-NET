@@ -4,7 +4,7 @@ repos:
     rev: 7.1.1
     hooks:
       - id: flake8
-        args: ["--config=setup.cfg", "--ignore=W504, W503"]
+        args: ["--config=setup.cfg", "--ignore=W504, W503, E126"]
 
   # modify known_third_party
   # isort

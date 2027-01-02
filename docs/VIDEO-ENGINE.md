@@ -44,7 +44,14 @@ python inference_realesrgan.py -i folder/ --model_path weights/model.pth -o resu
   the stream plumbing, and scene-cut handling (cuts are detected and not
   blended across), not neural-VFI quality (`realesrgan/video_vfi.py`).
   `--video_mode pipelined` does not support `--vfi` yet - a warning says
-  so and the run stays sequential.
+  so and the run stays sequential. The engine is selectable:
+  `--vfi_engine linear-blend` (default) or `--vfi_engine rife
+  --vfi_model PATH_OR_URL` - a neural RIFE ONNX export (img0/img1/timestep
+  signature, e.g. the MIT-licensed v4.17-lite on HuggingFace; weights are
+  NOT shipped with this repo, URLs cache like --model_url). RIFE runs
+  behind the same contract (endpoints exact, scene cuts replicated) and
+  its synthesis quality is the model's own - measure it with the
+  benchmark, do not assume it.
 - The encoder chain is `mp4v` → `avc1` → `XVID`; the first `cv2.VideoWriter`
   that opens wins (avc1 encoding has no usable device on many Linux OpenCV
   builds). A caller that changes the frame count upstream passes the new
@@ -79,6 +86,33 @@ What stays dropped (the module's own honest list): subtitle streams
 (inventoried, never written), frame-level side data beyond the display
 matrix (SEI user data, closed captions - observed and reported by name),
 chapters/attachments/container-level metadata, and 10/12-bit sources (decoded to 8-bit BGR).
+
+### Filter resolver (section 8.1.4)
+
+The `jax_math` FILTERS registry that `--resize_filter` draws from also has an
+automatic selection layer: [`realesrgan/filter_resolver.py`](../realesrgan/filter_resolver.py).
+`recommend_filter(w_in, h_in, w_out, h_out, purpose=..., noise_level=...)`
+returns one filter plus the `antialias` value, an auditable `reason` naming
+the rule that fired, and next-best `alternatives` (`explain()` dumps the full
+per-rule audit trail); `resolve_and_resize()` runs recommendation +
+`jax_math.resize` in one call. First match wins:
+
+| ID | Condition | Method |
+| --- | --- | --- |
+| R1 | same-size passthrough | nearest |
+| R2 | integer-factor downscale, max <= 3x | box |
+| R3 | noisy downscale (noise_level >= 0.5) | triangle |
+| R4 | aggressive decimation (> 4x) | triangle |
+| R5 | purpose='sharpen-down' (pure downscale) | catmullrom |
+| R6 | downscale general | lanczos3 |
+| R7 | mixed-direction resize | lanczos3 |
+| R8 | purpose='preview' (pure upscale) | triangle |
+| R9 | purpose='photo-fast' (pure upscale) | catmullrom |
+| R10 | upscale general | lanczos3 |
+
+Honest scope: this is a documented policy, not a learned model, and it
+selects ONE filter per call - 8.1.4's continuous-mask / weighted blending
+of local methods is future work, deliberately not claimed here.
 
 ## Validation and benchmarking
 

@@ -117,5 +117,12 @@ if __name__ == '__main__':
             'train': ['basicsr>=1.4.2', 'facexlib>=0.3.0', 'gfpgan>=1.3.8'],
             # architectures under non-commercial / restrictive licenses
             'extra-arches': ['spandrel_extra_arches>=0.2.0'],
+            # optional inference backends - each one pulls a second (or third)
+            # in-process neural runtime, so none of them is a core dependency
+            'tf': ['tensorflow-cpu'],
+            'jax': ['jax', 'jaxlib', 'flax'],
+            'diffusion': ['diffusers>=0.14', 'transformers', 'accelerate'],
+            'all-backends':
+            ['tensorflow-cpu', 'jax', 'jaxlib', 'flax', 'diffusers>=0.14', 'transformers', 'accelerate'],
         },
         zip_safe=False)

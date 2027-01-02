@@ -92,3 +92,27 @@ preferred: spandrel detects the architecture instantly, fp16 execution is suppor
 is no dependence on the exported opset or fixed input sizing. The known exception in this batch
 is 2x-GameUpV2-TSCUNet-Small, whose video-only 15-channel input excludes it from image batches
 entirely.
+
+
+## Neural VFI weights (for `--vfi_engine rife|film`)
+
+The neural frame-interpolation engines consume RIFE/FILM ONNX exports supplied by the user
+(`--vfi_model PATH_OR_URL`; URLs download+cache like `--model_url`). The repo ships NO weights.
+Both entries below were probed and graph-parsed on 2027-01-01:
+
+| Engine | Verified URL | Format | Size | License | Notes |
+|---|---|---|---|---|---|
+| RIFE (v4.17-lite) | `https://huggingface.co/archgod94/tellcue-models/resolve/main/rife-v4.17-lite.onnx` | .onnx | 10,587,467 B | MIT (per the HF repo) | Inputs img0/img1 `[1,3,h,w]` + scalar `timestep`/`scale`; producer pytorch 2.5; sha256 `c0887c5a...41125889`. HEAD 200 + ranged GET 206 with the ONNX protobuf header verified. Runtime pads to /32 (RifeOnnxVFI). |
+| FILM (film_net) | `https://storage.googleapis.com/ailia-models/film/film_net.onnx` | .onnx | 139,474,502 B | Apache-2.0 (google-research/frame-interpolation; ailia-models carries the per-model LICENSE) | Inputs `time [B,1]` + `x0/x1 [B,H,W,3]` NHWC; 27 outputs, fused result named `image`; producer tf2onnx 1.12.1. Third-party conversion hosted by ailia-models - the per-model folder carries the original repo's license. Ranged GET 206, header parsed (`tf2onnx 1.11`). Runtime pads symmetrically to max(64, ceil(side/32)*32) (FilmOnnxVFI). |
+
+Usage notes:
+
+- Both load through `--vfi_engine rife|film --vfi_model` (requires `--vfi FACTOR` - the engine is
+  inert without it). The synthesis quality is each model's OWN and is measured, not claimed -
+  see `docs/research/VFI-QUALITY-EVIDENCE.md`.
+- FILM is CPU-heavy (139 MB graph, 27-output pyramid); RIFE-lite is the fast option.
+- RIFE rejected candidates are not listed here because they never produced a verifiable file;
+  FILM's rejected candidates (PINTO fixed-size tarball, safetensors-only, TorchScript-only
+  repos) are documented in `docs/research/FILM-ADAPTER.md`.
+- HF caveat from the main table applies: HEAD may 429 at the CDN edge from some networks -
+  a ranged GET (206) with the ONNX protobuf header is the accepted fallback evidence.

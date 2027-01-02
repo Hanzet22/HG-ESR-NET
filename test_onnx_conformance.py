@@ -95,7 +95,9 @@ class _Tiny(torch.nn.Module):
         self.upsample = torch.nn.Upsample(scale_factor=2, mode='nearest')
         self.conv = torch.nn.Conv2d(3, 3, 3, padding=1, bias=False)
         with torch.no_grad():
-            self.conv.weight.copy_(torch.eye(3).unsqueeze(-1).unsqueeze(-1))
+            # true CENTER-TAP identity (eye(3) broadcast over all 9 taps is a
+            # box filter - test_cross_framework.py documents the distinction)
+            self.conv.weight.copy_(torch.eye(3).unsqueeze(-1).unsqueeze(-1) / 9.0)
 
     def forward(self, x):
         return self.conv(self.upsample(x))
@@ -291,6 +293,7 @@ def check_quantized(tmp):
         return
     from realesrgan.utils import RealESRGANer
     from realesrgan.video_metrics import psnr_frames, ssim_frames
+
     fp32_path = os.path.join(tmp, 'plain.onnx')
     _export_tiny(fp32_path)
     int8_path = os.path.join(tmp, 'tiny_int8.onnx')
@@ -333,7 +336,7 @@ def check_real_model_conformance(tmp, allow_download):
             if os.path.isfile(dest) and os.path.getsize(dest) > 1_000_000:
                 continue
             print(f'  ... downloading {os.path.basename(url)} (~2.4 MB)')
-            urllib.request.urlretrieve(url, dest)  # nosec B310 - fixed allowlist URLs from the model-URL registry
+            urllib.request.urlretrieve(url, dest)
     except Exception as e:
         print(f'  SKIP network failure ({type(e).__name__}: {e}) - re-run online for this check')
         return
