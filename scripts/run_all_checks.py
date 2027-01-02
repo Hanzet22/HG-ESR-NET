@@ -57,6 +57,7 @@ SUITES = [
     ('test_video_vfi', ('test_video_vfi.py', ), False, False, 300),
     ('test_video_vfi_edges', ('test_video_vfi_edges.py', ), False, False, 300),
     ('test_universal_loader', ('test_universal_loader.py', ), False, False, 300),
+    ('test_format_support', ('test_format_support.py', ), False, False, 300),
     ('test_run_manifest', ('test_run_manifest.py', ), False, False, 300),
     ('test_onnx_path', ('test_onnx_path.py', ), False, False, 300),
     ('test_onnx_fp16', ('test_onnx_fp16.py', ), False, False, 300),
