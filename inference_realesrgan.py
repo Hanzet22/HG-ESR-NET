@@ -908,9 +908,10 @@ def main():
         help=('Reconstruction filter for the final --outscale resize (section 8.1.1 '
               'registry, realesrgan/jax_math.py): box | triangle | hermite | catmullrom '
               '| mitchell | bicubic | bspline | robidoux | robidouxsharp | lanczos2 | '
-              'lanczos3 | lanczos5 | gaussian | nearest. Default: cv2 Lanczos4 '
-              '(safe_resize, unchanged behavior). Applies to image and video jobs; '
-              'alpha channels keep bicubic.'))
+              'lanczos3 | lanczos5 | gaussian | nearest | smart. Default: cv2 Lanczos4 '
+              '(safe_resize, unchanged behavior). "smart" uses the section 8.1.4 resolver '
+              '(realesrgan/filter_resolver.py) to auto-select from the scale direction. '
+              'Applies to image and video jobs; alpha channels keep bicubic.'))
     parser.add_argument(
         '--check-output',
         action='store_true',

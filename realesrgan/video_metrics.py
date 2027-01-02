@@ -773,3 +773,87 @@ def segmented_temporal_stability(frames, scene_cut_threshold=28.0):
         'pairs_cut_excluded': len(cut_pairs),
         'scene_cut_threshold': float(scene_cut_threshold),
     }
+
+
+# --- section 15.5.3 V4 temporal stabilization prototype -------------------
+# (docs/research/V4-TEMPORAL-CONSISTENCY.md, approach (a): stabilization
+# post-pass. Everything below is a PROTOTYPE — no quality claim is made.
+# The 15.9 benchmark (TWE + segmented MAD) is the measurement tool.)
+
+
+def temporal_stabilize(frames, strength=0.3, scene_cut_threshold=28.0,
+                       flow_fn=None):
+    """Reduce framewise flicker by blending each frame with a warped
+    version of the previous ENHANCED frame (V4 approach (a) prototype).
+
+    NOT joint reconstruction (15.12 rule 7) and NOT a temporal model —
+    it is a post-pass over already-enhanced frames. The optical flow is
+    estimated from the ENHANCED sequence (unlike TWE, which uses the
+    input), so this function CHANGES content: ghosting increases with
+    strength and fast motion produces visible trails.
+
+    Args:
+        frames: list of uint8 BGR ndarrays (the enhanced output sequence).
+        strength: blend weight for the warped previous frame, [0, 1].
+            0 = passthrough (bit-identical), 1 = full replacement with the
+            warped previous frame (extreme — never useful). Default 0.3.
+        scene_cut_threshold: SceneCutDetector threshold; a cut resets the
+            blend chain (the first frame after a cut is passed through
+            unmodified — 15.9: metrics and stabilization never aggregate
+            across cuts).
+        flow_fn: optional callable (prev_gray, next_gray) -> flow map.
+            Default: cv2.calcOpticalFlowFarneback.
+
+    Returns:
+        list of stabilized frames, same shapes/dtypes as the inputs.
+        Bit-identical to the input when strength == 0.
+
+    Honest limitations (all from V4-TEMPORAL-CONSISTENCY.md):
+        - ghosting on fast motion / occlusion (inherent to the approach)
+        - no occlusion reasoning, no learned synthesis
+        - the flow is estimated on the ENHANCED sequence, so enhancement
+          artifacts propagate through the flow estimate
+        - the 15.9 benchmark (TWE + segmented MAD) must be run before and
+          after to measure whether stabilization actually helped — no
+          blanket claim is made here
+    """
+    if not frames:
+        return list(frames)
+    strength = max(0.0, min(1.0, float(strength)))
+    if strength <= 0.0:
+        return [f.copy() for f in frames]
+
+    from realesrgan.video_vfi import SceneCutDetector
+
+    detector = SceneCutDetector(scene_cut_threshold)
+    out = [frames[0].copy()]
+    prev_gray = cv2.cvtColor(frames[0], cv2.COLOR_BGR2GRAY) \
+        if frames[0].ndim == 3 else frames[0]
+
+    for i in range(1, len(frames)):
+        frame = frames[i]
+        gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY) \
+            if frame.ndim == 3 else frame
+        if detector.is_cut(prev_gray, gray):
+            out.append(frame.copy())
+            prev_gray = gray
+            continue
+        flow = flow_fn(prev_gray, gray) if flow_fn \
+            else cv2.calcOpticalFlowFarneback(
+                prev_gray, gray, None, 0.5, 3, 15, 3, 5, 1.2, 0)
+        h, w = frame.shape[:2]
+        grid = np.meshgrid(np.arange(w, dtype=np.float32),
+                           np.arange(h, dtype=np.float32))
+        map_x = grid[0] - flow[:, :, 0]
+        map_y = grid[1] - flow[:, :, 1]
+        warped_prev = cv2.remap(frames[i - 1], map_x, map_y,
+                                cv2.INTER_LINEAR, borderMode=cv2.BORDER_REFLECT)
+        blended = ((1.0 - strength) * frame.astype(np.float32)
+                   + strength * warped_prev.astype(np.float32))
+        if np.issubdtype(frame.dtype, np.floating):
+            out.append(blended.astype(frame.dtype, copy=False))
+        else:
+            info = np.iinfo(frame.dtype)
+            out.append(np.rint(blended).clip(info.min, info.max).astype(frame.dtype))
+        prev_gray = gray
+    return out
