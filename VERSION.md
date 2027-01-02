@@ -9,6 +9,39 @@ attribution specifics.
 
 ---
 
+## V1.6.1
+
+Container/format maturity for the universal loader - the explicit extension
+contract grows from 4 to 11 extensions, and the content-based detection that
+was already the loader's rule now covers every one of them. **New containers:**
+`.bin` (the HuggingFace `pytorch_model.bin` convention), `.pkl` (legacy pickle
+state_dicts), `.pth.tar`/`.pt.tar` (legacy dual-extension saves) - all torch
+zip or pickle bytes the loader already executes, now first-class documented
+members of the contract (`supported_extensions()`); `.npz` numpy weight
+archives get a real load path (arrays converted to a torch state_dict,
+non-array payloads skipped, an array-less archive rejected) with zip-entry
+sniffing that distinguishes npz from torch zip (both start with the PK magic;
+npz carries `.npy` entries and no `data.pkl`); and `.ort` - ONNXRuntime's
+optimized format - gets its own content verdict from the ORTM magic at offset
+4, wired through the same ONNXRuntime path as `.onnx` (routing in
+`RealESRGANer`, the `--model_info` view, and the URL canonicalizer all accept
+the new verdict). **Hardening:** empty files, missing paths and directories
+are rejected with clear diagnoses before any reader runs; a truncated or
+corrupt safetensors header is caught by a header-length-vs-file-size check
+instead of crashing inside the reader; known-foreign extensions (.tflite,
+.engine/.plan, .xml, .pdparams, .gguf) fail up front with an actionable
+conversion pointer instead of a cryptic torch.load pickle error (Keras/TF and
+Flax checkpoints are intentionally absent from that list - they have their own
+backends). The exec-AOT image gate now accepts every torch-container
+extension (.bin/.pkl/.safetensors/.npz included), since all of them compile to
+the same torch modules. `test_format_support.py` pins the whole surface: 16
+checks including a 7-container round-trip of one real tiny RRDBNet (forward
+parity vs the reference on every container), wrong-name detection (npz named
+.pth, torch zip named .npz), onnx-vs-ort output identity, and the honest
+rejection messages.
+
+---
+
 ## V1.6.0
 
 The cooperative execution engine is wired into the real inference pipeline

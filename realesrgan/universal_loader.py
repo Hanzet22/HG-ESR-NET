@@ -36,7 +36,10 @@ would be unreliable and dishonest.
 
 import logging
 import numpy as np
+import os
+import struct
 import torch
+import zipfile
 
 logger = logging.getLogger('realesrgan.universal_loader')
 
@@ -48,6 +51,72 @@ _EXTRA_ARCHES_INSTALLED = False
 class UniversalLoadError(Exception):
     """Raised when no backend (spandrel, archs2 fallback) can load the checkpoint."""
     pass
+
+
+# The explicit extension -> runtime contract of the universal loader. Detection
+# itself is content-based (detect_checkpoint_format), so this map is the
+# documented surface - what a user may pass, and which runtime executes it -
+# not the dispatch mechanism. torch-container extensions all land in
+# torch.load (zip archive or legacy pickle, either extension); .safetensors
+# goes through the safetensors reader; .npz is a numpy weights archive that is
+# converted to a torch state_dict on load; .onnx/.ort are graph+weights for
+# ONNXRuntime and are routed to that runtime by RealESRGANer.
+SUPPORTED_EXTENSIONS = {
+    '.pth': 'torch (spandrel / archs2 state_dict)',
+    '.pt': 'torch (spandrel / archs2 state_dict)',
+    '.ckpt': 'torch (spandrel / archs2 state_dict)',
+    '.bin': 'torch (HF pytorch_model.bin convention, same container)',
+    '.pkl': 'torch (legacy pickle state_dict)',
+    '.pth.tar': 'torch (legacy dual-extension save)',
+    '.pt.tar': 'torch (legacy dual-extension save)',
+    '.safetensors': 'safetensors (spandrel / archs2 state_dict)',
+    '.npz': 'numpy weights archive (converted to a torch state_dict on load)',
+    '.onnx': 'ONNXRuntime (graph + weights, separate runtime)',
+    '.ort': 'ONNXRuntime optimized format (graph + weights, separate runtime)',
+}
+
+
+def supported_extensions():
+    """Return the loader's extension -> runtime contract as a new dict.
+
+    Keys are lowercase extensions (including the dot, with the legacy
+    dual-extension saves as '.pth.tar'/'.pt.tar'); values name the runtime
+    that actually executes the file. Detection is content-based, so a file
+    with any of these extensions whose bytes belong to a different supported
+    format still loads as that format.
+    """
+    return dict(SUPPORTED_EXTENSIONS)
+
+
+# Extensions of KNOWN foreign runtimes: rejected up front with an actionable
+# conversion pointer instead of a cryptic torch.load pickle error. Keras/TF
+# (.h5, SavedModel dirs) and Flax (.msgpack/.flax) are NOT here - they have
+# their own backends (tf_backend / jax_backend) that RealESRGANer routes to
+# before ever reaching this loader.
+UNRECOGNIZED_EXTENSION_HINTS = {
+    '.tflite': 'TensorFlow Lite flatbuffer',
+    '.engine': 'TensorRT engine (device-specific serialization)',
+    '.plan': 'TensorRT engine plan (device-specific serialization)',
+    '.xml': 'OpenVINO IR graph (pairs with a .bin weights file)',
+    '.pdparams': 'PaddlePaddle state_dict',
+    '.gguf': 'GGUF (llama.cpp-family container)',
+}
+
+
+def unsupported_extension_message(model_path: str) -> str:
+    """Build the actionable rejection message for a known-foreign extension."""
+    lower = model_path.lower()
+    for ext, runtime in UNRECOGNIZED_EXTENSION_HINTS.items():
+        if lower.endswith(ext):
+            return (f'{model_path} is a {runtime} - this loader executes torch state_dicts '
+                    f'(spandrel / archs2), safetensors, numpy .npz weight archives, and '
+                    f'ONNXRuntime graphs (.onnx/.ort); Keras/TF and Flax checkpoints route '
+                    f'to their own backends in RealESRGANer. Convert the model to one of '
+                    f'the supported formats first - e.g. export to ONNX from its native '
+                    f'framework, or re-export the state_dict as .pth - and pass the '
+                    f'converted file.')
+    return (f'{model_path} carries an extension this loader does not know. Supported: '
+            f'{", ".join(sorted(SUPPORTED_EXTENSIONS))}.')
 
 
 # ---------------------------------------------------------------------------
@@ -72,32 +141,60 @@ def looks_like_onnx_header(header: bytes) -> bool:
 def detect_checkpoint_format(path: str) -> str:
     """Identify the checkpoint format from the file's magic bytes, not its name.
 
-    Returns 'onnx', 'safetensors', or 'torch' (torch zip archives and legacy
-    pickle checkpoints are both handled by torch.load, so they share one
-    verdict).
+    Returns 'onnx', 'ort', 'safetensors', 'npz', or 'torch' (torch zip
+    archives and legacy pickle checkpoints are both handled by torch.load, so
+    they share one verdict).
+
+    ORT-format models (onnxruntime's optimized format) carry the 'ORTM' magic
+    at offset 4 (an int32 length prefix precedes it), a different container
+    from plain ONNX protobuf, so they get their own verdict - both run on the
+    ONNXRuntime path.
 
     Downloaded files often carry a wrong or meaningless extension (URL caches,
     Google Drive serving everything as 'download', .onnx models saved as
     .pth), so dispatching on the extension alone silently feeds ONNX bytes
     into torch.load - which crashes with an unreadable "invalid load key,
     '\\x08'" pickle error instead of a real diagnosis.
+
+    torch zip archives and .npz weight archives BOTH start with the PK zip
+    magic, so the verdict needs the zip entry names: a torch archive carries
+    a 'data.pkl' entry, a numpy archive's entries all end in '.npy'.
     """
+    if os.path.isdir(path):
+        raise UniversalLoadError(f'{path} is a directory, not a checkpoint file.')
+    if not os.path.exists(path):
+        raise UniversalLoadError(f'{path} does not exist.')
+    file_size = os.path.getsize(path)
+    if file_size == 0:
+        raise UniversalLoadError(f'{path} is empty (0 bytes) - not a loadable checkpoint.')
     with open(path, 'rb') as f:
         header = f.read(16)
     if looks_like_onnx_header(header):
         return 'onnx'
+    if len(header) >= 8 and header[4:8] == b'ORTM':
+        return 'ort'
     if len(header) >= 9 and header[8:9] == b'{':
         # safetensors: 8-byte little-endian header length, then a JSON '{'
         return 'safetensors'
+    if header[:4] == b'PK\x03\x04':
+        try:
+            with zipfile.ZipFile(path) as archive:
+                names = archive.namelist()
+        except zipfile.BadZipFile:
+            return 'torch'
+        has_npy = any(name.endswith('.npy') for name in names)
+        has_pkl = any(name.endswith('data.pkl') for name in names)
+        if has_npy and not has_pkl:
+            return 'npz'
     return 'torch'
 
 
 def _onnx_unsupported_message(model_path: str) -> str:
-    return (f'{model_path} is an ONNX model (detected from its bytes, not its name) - spandrel '
-            f'and the archs2/ registry only load PyTorch state_dicts. RealESRGANer routes .onnx '
-            f'files to an ONNXRuntime inference path automatically (requires the onnxruntime '
-            f'package); alternatively use the .pth release asset of the same model, which loads '
-            f'through the standard torch/spandrel pipeline.')
+    return (f'{model_path} is an ONNX/ORT-format model (detected from its bytes, not its name) - '
+            f'spandrel and the archs2/ registry only load PyTorch state_dicts. RealESRGANer routes '
+            f'.onnx and .ort files to an ONNXRuntime inference path automatically (requires the '
+            f'onnxruntime package); alternatively use the .pth release asset of the same model, '
+            f'which loads through the standard torch/spandrel pipeline.')
 
 
 # Declared ONNX input element type -> numpy dtype the adapter feeds the session.
@@ -214,9 +311,10 @@ def _build_onnx_session_options(session_options):
 
 
 def _read_checkpoint(model_path: str, device='cpu'):
-    """Read a .pth/.ckpt/.pt/.safetensors file into a raw state_dict (dict[str, Tensor]).
-    Does NOT normalize wrapping (params_ema/params/etc) - callers normalize
-    via BaseSRArch.strip_prefix() or let spandrel handle its own unwrapping.
+    """Read a .pth/.ckpt/.pt/.bin/.pkl/.safetensors/.npz file into a raw state_dict
+    (dict[str, Tensor]). Does NOT normalize wrapping (params_ema/params/etc) -
+    callers normalize via BaseSRArch.strip_prefix() or let spandrel handle its
+    own unwrapping.
 
     Dispatches on the file's actual bytes (detect_checkpoint_format), not the
     extension: downloaded checkpoints frequently carry a wrong extension, and
@@ -225,12 +323,30 @@ def _read_checkpoint(model_path: str, device='cpu'):
     """
     fmt = detect_checkpoint_format(model_path)
 
-    if fmt == 'onnx':
+    if fmt in ('onnx', 'ort'):
         raise UniversalLoadError(_onnx_unsupported_message(model_path))
 
     if fmt == 'safetensors':
         from safetensors.torch import load_file
+        with open(model_path, 'rb') as f:
+            header_len = struct.unpack('<Q', f.read(8))[0]
+        if header_len < 1 or 8 + header_len > os.path.getsize(model_path):
+            raise UniversalLoadError(f'{model_path} has a corrupt safetensors header: the header length '
+                                     f'({header_len} bytes) does not fit inside the {os.path.getsize(model_path)} '
+                                     f'byte file - the download is truncated or the file is not safetensors.')
         return load_file(model_path, device=device)
+
+    if fmt == 'npz':
+        # numpy weights archive -> torch state_dict. Host arrays arrive as
+        # float32/float64/int64 just like a saved state_dict; non-array
+        # payloads (pickled objects inside the npz) are skipped rather than
+        # silently converted - a weights archive has no business carrying them.
+        with np.load(model_path) as data:
+            state_dict = {key: torch.from_numpy(value) for key, value in data.items() if isinstance(value, np.ndarray)}
+        if not state_dict:
+            raise UniversalLoadError(f'{model_path} is a valid .npz archive but contains no numpy weight '
+                                     f'arrays - nothing to load as a state_dict.')
+        return state_dict
 
     # torch zip archive or legacy pickle checkpoint, regardless of extension.
     # weights_only=True where possible: community checkpoints are
@@ -344,7 +460,12 @@ def load_sr_model(model_path: str, arch_hint: str = None, device='cpu', use_extr
     Parameters
     ----------
     model_path : str
-        Path to a .pth / .ckpt / .pt / .safetensors file.
+        Path to a torch-container checkpoint (.pth / .ckpt / .pt / .bin /
+        .pkl / .pth.tar / .pt.tar), a .safetensors file, or a .npz numpy
+        weights archive - all content-sniffed, so a wrong extension is
+        tolerated. .onnx/.ort files are rejected here with a pointer to the
+        ONNXRuntime path; known-foreign extensions (.h5, .tflite, .engine,
+        ...) are rejected with a conversion pointer.
     arch_hint : str or None
         Optional manual architecture name.
         - If it matches a spandrel-known arch id, currently unused for
@@ -380,8 +501,14 @@ def load_sr_model(model_path: str, arch_hint: str = None, device='cpu', use_extr
     # ONNX files are graph+weights for a different runtime, not a state_dict -
     # reject them here with an actionable message rather than letting spandrel
     # fail on them with a cryptic pickle error first.
-    if detect_checkpoint_format(model_path) == 'onnx':
+    if detect_checkpoint_format(model_path) in ('onnx', 'ort'):
         raise UniversalLoadError(_onnx_unsupported_message(model_path))
+
+    lower_path = model_path.lower()
+    if not lower_path.endswith(('.pth.tar', '.pt.tar')):
+        final_ext = os.path.splitext(model_path)[1].lower()
+        if final_ext in UNRECOGNIZED_EXTENSION_HINTS:
+            raise UniversalLoadError(unsupported_extension_message(model_path))
 
     # --- Try spandrel first ---
     try:

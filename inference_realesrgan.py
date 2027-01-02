@@ -648,7 +648,8 @@ def main():
 
     Three ways to pick a model:
       -n / --model_name   : one of the 6 official checkpoints (auto-downloaded)
-      --model_path         : ANY local .pth/.ckpt/.pt/.safetensors file, from
+      --model_path         : ANY local .pth/.ckpt/.pt/.bin/.pkl/.safetensors/.npz
+                              file (or a .onnx/.ort graph), from
                               OpenModelDB, HuggingFace, or your own training.
                               Architecture is auto-detected (spandrel, then
                               the archs2/ fallback). Use --arch to hint/force
@@ -683,9 +684,10 @@ def main():
         '--model_path',
         type=str,
         default=None,
-        help=('Path to ANY local model checkpoint (.pth / .ckpt / .pt / .safetensors) - '
-              'e.g. a model downloaded from OpenModelDB or HuggingFace. Architecture is '
-              'auto-detected. Overrides --model_name if both are given.'))
+        help=('Path to ANY local model checkpoint (.pth / .ckpt / .pt / .bin / .pkl / '
+              '.safetensors / .npz, or a .onnx / .ort graph) - e.g. a model downloaded from '
+              'OpenModelDB or HuggingFace. Architecture is auto-detected. Overrides --model_name '
+              'if both are given.'))
     parser.add_argument(
         '--model_url',
         '--dfl',
@@ -1105,7 +1107,7 @@ def main():
             from realesrgan.model_url import resolve_model_url
 
             source = resolve_model_url(source, os.path.dirname(os.path.abspath(__file__)))
-        if detect_checkpoint_format(source) == 'onnx':
+        if detect_checkpoint_format(source) in ('onnx', 'ort'):
             # .onnx files are not torch state_dicts - report the ONNXRuntime
             # view instead of failing the torch loader with a pickle error.
             from realesrgan.universal_loader import load_onnx_model
@@ -1226,7 +1228,7 @@ def main():
     # This is the "AOT compile once, run many times" pattern.
     if args.exec and not args.video and not args.diffusion \
             and model_path and isinstance(model_path, str) \
-            and model_path.endswith(('.pth', '.pt', '.ckpt')):
+            and model_path.endswith(('.pth', '.pt', '.ckpt', '.bin', '.pkl', '.safetensors', '.npz')):
         from realesrgan.universal_loader import detect_checkpoint_format
         if detect_checkpoint_format(model_path) != 'onnx':
             exec_cache = os.path.join(os.path.dirname(os.path.abspath(model_path)), 'exec_cache')

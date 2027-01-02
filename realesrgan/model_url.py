@@ -240,7 +240,13 @@ def _sniff_checkpoint_extension(path: str) -> str:
     """
     from .universal_loader import detect_checkpoint_format  # local import: avoids pulling torch in at module load
 
-    return {'onnx': '.onnx', 'safetensors': '.safetensors', 'torch': '.pth'}[detect_checkpoint_format(path)]
+    return {
+        'onnx': '.onnx',
+        'ort': '.ort',
+        'safetensors': '.safetensors',
+        'npz': '.npz',
+        'torch': '.pth'
+    }[detect_checkpoint_format(path)]
 
 
 def resolve_model_url(url: str, root_dir: str, cache: bool = True) -> str:
