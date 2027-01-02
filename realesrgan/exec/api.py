@@ -22,6 +22,7 @@ from .pipeline import run_cooperative
 from .policy import AdaptiveExecutionPolicy, PressureMonitor, RuntimeState, resolve_tile_size
 from .precision import (FP16_DRIFT_TOLERANCE, INT8_DRIFT_TOLERANCE, SUPPORTED_AOT_DTYPE_KEYS, PrecisionPlan,
                         convert_aot_fp16, convert_aot_int8, resolve_execution_precision, resolve_for_checkpoint)
+from .regions import REGION_MODES, partition_regions, region_summary
 
 EXEC_API_VERSION = 1
 
@@ -50,6 +51,7 @@ __all__ = [
     'PythonTaskQueue',
     'RegionSpec',
     'SUPPORTED_AOT_DTYPE_KEYS',
+    'REGION_MODES',
     'RuntimeState',
     'RustBridge',
     'ShapeDynamism',
@@ -71,7 +73,9 @@ __all__ = [
     'prepare_aot_region',
     'prepare_jit_region',
     'probe_devices',
+    'partition_regions',
     'report_artifact_cache',
+    'region_summary',
     'resolve_execution_precision',
     'resolve_for_checkpoint',
     'sha256_of_file',

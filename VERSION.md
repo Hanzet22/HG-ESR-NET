@@ -9,6 +9,38 @@ attribution specifics.
 
 ---
 
+## V1.6.6
+
+Mixed-region execution (V1.6.6, Phase C of the JIT/AOT maturing plan,
+ROADMAP 18.6 + 18.11 gate 5): tile-level mixed dispatch is elevated to
+**first-class regions**. The new `realesrgan/exec/regions.py` partitions a
+run's tiles into regions that receive ONE path decision, ONE classified
+fallback, and ONE set of per-region metrics - the gate-5 unit ("JIT and AOT
+regions participate in one inference graph"). Two partition modes:
+`'tile'` (default - one region per tile, the exact pre-V1.6.6 behavior,
+zero silent change) and `'shape'` (tiles grouped by exact shape signature,
+first-seen order: interior tiles share one JIT-friendly region, edge tiles
+group into their own dynamic-AOT regions). With `region_mode='shape'` the
+dispatcher pins each region's path at its first tile - JIT only for an
+ALREADY-warm artifact (a pinned region never triggers a mid-run compile),
+else the AOT session, else native eager - and a classified failure of a
+pinned path routes ONLY that region to native eager with one explicit
+FALLBACK decision; sibling regions keep their paths. Telemetry gains
+`region_mode`, per-region `regions` entries (pinned `path` AND
+`effective_path`, so fallback evidence stays explicit), and
+`mixed_region_used`. **Honest measurement**: on the mixed-shape reference
+workload (300x224, tile 128 - 6 tiles, 4 distinct shapes) shape-mode output
+is bit-identical to tile-mode (cross-mode drift 0.000e+00) and wall-clock
+times are equal within noise - this phase is a contract/telemetry/fallback
+structure win, not a claimed speed win. New suite
+`ESR Test/test_exec_regions.py` (9 tests, wired into CI) covering
+partitioning, region dispatch, scoped region fallback with evidence, and
+the gate-5 run where a prewarmed JIT region and AOT regions share one
+inference. Also fixed here: the frozen public-API symbol set
+(`test_exec_api.py`) was missing the two V1.6.4 additions
+(`INT8_DRIFT_TOLERANCE`, `convert_aot_int8`) - the API policy allows adding
+symbols between minor versions, so the frozen set now lists them.
+
 ## V1.6.5
 
 Dynamic-shape AOT maturity (V1.6.5, Phase B of the JIT/AOT maturing plan,
