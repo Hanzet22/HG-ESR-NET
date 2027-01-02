@@ -9,6 +9,26 @@ attribution specifics.
 
 ---
 
+## V1.5.8
+
+Phase 9 continuation and the round-3 survey. Device-tile sampled parity
+closes the Phase 9 parity gap: every ``parity_sample``-th tile assigned to
+an accelerator is verified against the CPU eager shadow forward with the
+cross-device drift recorded, a drift beyond tolerance keeps the native
+output, and an unverified device failure still falls back to CPU eager -
+the multi-device path now proves parity instead of asserting it. The tile
+policy gains a device-aware rule (more than one eligible device -> larger
+tiles to amortize per-tile handoff; recorded with its pending-hardware
+evidence status). A public one-call entry, ``run_cooperative(model,
+image)``, assembles registry + executor + SPM checkpoint-driven precision
+so the engine is reachable without hand-assembly - while the survey
+(docs/BOTTLENECK-ANALYSIS.md section 11) records honestly that the real
+``RealESRGANer.tile_process`` pipeline is NOT yet wired to the engine and
+names that as the next arc. 8 new tests (146 exec tests total);
+EXEC_API_VERSION stays 1, additive-only (1 new symbol).
+
+---
+
 ## V1.5.7
 
 Event-driven dispatch and the zero-copy buffer contract at the Rust

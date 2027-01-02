@@ -38,6 +38,7 @@ from .coordinator import CooperativeExecutor, PythonTaskQueue, RustBridge, build
 from .devices import DeviceAssignment, DeviceOrchestrator, probe_devices
 from .jit_path import JIT_COMPILER_NAME, prepare_jit_region, warm_jit_async
 from .onnx_path import invoke_stats, reset_invoke_stats, reset_session_cache, session_cache_stats
+from .pipeline import run_cooperative
 from .policy import AdaptiveExecutionPolicy, PressureMonitor, RuntimeState, resolve_tile_size
 from .precision import (FP16_DRIFT_TOLERANCE, SUPPORTED_AOT_DTYPE_KEYS, PrecisionPlan, convert_aot_fp16,
                         resolve_execution_precision, resolve_for_checkpoint)
@@ -85,5 +86,6 @@ __all__ = [
     'invoke_stats',
     'reset_invoke_stats',
     'resolve_tile_size',
+    'run_cooperative',
     'warm_jit_async',
 ]
