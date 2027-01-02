@@ -9,6 +9,31 @@ attribution specifics.
 
 ---
 
+## V1.5.10
+
+**Added**:
+- V4 temporal stabilization prototype: `temporal_stabilize()` in
+  `realesrgan/video_metrics.py` - blends each enhanced frame with a
+  flow-warped previous frame (V4 approach (a) from the research note);
+  scene cuts reset the blend chain; strength=0 bit-identical; honest
+  limitations documented (ghosting, flow on enhanced sequence, no
+  occlusion reasoning, no quality claim - the TWE benchmark must
+  measure before trusting). The V4 measurement gate (TWE +
+  segmented MAD from V1.5.9) is the tool that validates or falsifies
+  this prototype.
+- `--resize_filter smart`: the section 8.1.4 resolver is now wired
+  into the CLI - when "smart" is given instead of a named filter,
+  `filter_resolver.resolve_and_resize()` auto-selects from the scale
+  direction with an auditable R1-R10 rule trail (previously
+  library-only).
+
+**Changed**: none (the stabilization is opt-in via a function call,
+  not wired into the CLI video path - the 15.9 benchmark must measure
+  first; --resize_filter smart changes behavior only when explicitly
+  requested).
+
+---
+
 ## V1.5.9
 
 The first feature cycle on the merged tree, plus the first individual
