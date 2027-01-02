@@ -1206,6 +1206,51 @@ def main():
         # (model=None), so we don't need to hand-construct RRDBNet/SRVGGNetCompact here.
         model = None
 
+    # exec AOT → image path (ROADMAP 18, finding B1: AOT is 1.44x faster
+    # than eager): when --exec is set on an IMAGE input with a .pth model,
+    # export to ONNX once and route all images through the cached ORT path.
+    # This is the "AOT compile once, run many times" pattern.
+    if args.exec and not args.video and not args.diffusion \
+            and model_path and isinstance(model_path, str) \
+            and model_path.endswith(('.pth', '.pt', '.ckpt')):
+        from realesrgan.universal_loader import detect_checkpoint_format
+        if detect_checkpoint_format(model_path) != 'onnx':
+            exec_cache = os.path.join(os.path.dirname(os.path.abspath(model_path)),
+                                      'exec_cache')
+            os.makedirs(exec_cache, exist_ok=True)
+            import hashlib
+            model_hash = hashlib.sha256(open(model_path, 'rb').read()).hexdigest()[:16]
+            onnx_cache_path = os.path.join(exec_cache, f'{model_hash}_exec.onnx')
+            if os.path.isfile(onnx_cache_path):
+                logger.info(f'[exec AOT] cached ONNX artifact: {onnx_cache_path}')
+                model_path = onnx_cache_path
+            else:
+                logger.info(f'[exec AOT] exporting {os.path.basename(model_path)} to ONNX '
+                            f'(B1: AOT 1.44x faster than eager warm) ...')
+                import torch as _exec_torch
+                from realesrgan.universal_loader import load_sr_model as _exec_load
+                _model, _meta = _exec_load(model_path, device='cpu')
+                _model.eval()
+                _sample = _exec_torch.rand(1, 3, 64, 64)
+                try:
+                    _exec_torch.onnx.export(
+                        _model, _sample, onnx_cache_path,
+                        input_names=['input'], output_names=['output'],
+                        dynamic_axes={'input': {0: 'batch', 2: 'height', 3: 'width'},
+                                      'output': {0: 'batch', 2: 'height', 3: 'width'}},
+                        opset_version=17, dynamo=False)
+                except TypeError:
+                    _exec_torch.onnx.export(
+                        _model, _sample, onnx_cache_path,
+                        input_names=['input'], output_names=['output'],
+                        dynamic_axes={'input': {0: 'batch', 2: 'height', 3: 'width'},
+                                      'output': {0: 'batch', 2: 'height', 3: 'width'}},
+                        opset_version=17)
+                logger.info(f'[exec AOT] ONNX artifact cached: {onnx_cache_path} '
+                            f'({os.path.getsize(onnx_cache_path) / 1e6:.1f} MB)')
+                model_path = onnx_cache_path
+            netscale = args.scale  # ONNX scale may need explicit --scale
+
     if args.spm_audit and args.model_path and not args.diffusion:
         # ROADMAP 3.3: inspect what the checkpoint actually stores
         import torch as _audit_torch
