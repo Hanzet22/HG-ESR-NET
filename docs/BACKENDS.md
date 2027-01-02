@@ -20,6 +20,7 @@ proven by this repo's own suites, *landed* = merged (as of 2027-01-01).
 | TensorFlow / Keras | `.h5` whole-model files, SavedModel directories | `tf_backend.load_tf_sr_model` + `TFSRModelAdapter` | REQUIRED - never inferred | optional: `pip install .[tf]` (or manual `tensorflow-cpu` / `tensorflow`) | landed (`tf_backend.py`, `test_tf_backend.py`; TF-dependent checks skip without TF) |
 | JAX / Flax | `.msgpack` / `.flax` parameter trees **plus the model's Python code** | `jax_backend.load_flax_sr_model` + `FlaxSRModelAdapter` | REQUIRED - a parameter tree encodes no sizes | optional: `pip install .[jax]` (or manual `pip install jax flax`) | landed (`jax_backend.py`, commit 814e70b) |
 | Diffusion | `StableDiffusionUpscalePipeline` checkpoints (e.g. `stabilityai/stable-diffusion-x4-upscaler`) | CLI `--diffusion`; `diffusion.DiffusionUpsampler(...).enhance(img, outscale=4)` | fixed x4 (64x64 latents -> 512x512), then `outscale` resize | optional: `pip install .[diffusion]` | landed; CLI-wired (`inference_realesrgan.py` `--diffusion`) |
+| CooperativeExecutor (ROADMAP 18) | torch models with state_dict (artifact-keyed AOT/JIT) or native eager fallback | `realesrgan/exec/` (frozen API v1) + `--exec --video` CLI | per-tile (tile flag) | core (no new deps; Rust coordinator optional via `scripts/build_coordinator.sh`) | V1.4.1–V1.5.7 |
 
 **archs2 / ONNX-convertibility.** spandrel 42 + archs2 22 names overlap in 2
 places (RealCUGAN, ESRGAN/RRDBNet) -> 62 distinct registry names and, per
@@ -109,6 +110,9 @@ still raises an actionable install hint when the package is missing.
   CPU**; ~2.5 GB fp16 weights, no tiling; output always uint8 BGR (16-bit
   sources do not carry through); alpha dropped, grayscale replicated; detail
   is *regenerated*, not reconstructed - no fidelity claims are made.
+- **CooperativeExecutor (exec).** The exec engine's AOT path requires a torch
+  state_dict (for artifact hashing) - ONNX-session models execute native eager
+  with per-tile parity recorded.
 - **Precision (cross-backend).** Torch-CPU fp16 -> fp32 via the SPM resolver
   (below); ONNX/TF/Flax pin `half=False` - each runtime owns precision.
 
