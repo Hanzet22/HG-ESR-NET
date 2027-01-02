@@ -101,3 +101,27 @@ Honest readings:
   cost of extra synchronous compile time in the cold run.
 
 Reproduce with `python scripts/benchmark_exec.py --fp16`.
+
+## Real-model cross-Python matrix: 2x-GameUpV2-TSCUNet-Small (V1.5.4 analysis)
+
+Measured with a standalone harness (one real game screenshot from `inputs/`,
+center-cropped to a recorded 1024x576 region; official Kim2091 torch `.pth`
+and ONNX op17 fp32/fp16 artifacts; direct-paste tiling; the video model's
+5-frame input fed one replicated frame). Full tables, drift measurements,
+and honesty readings live in `docs/BOTTLENECK-ANALYSIS.md` section 10.
+
+Headline numbers (warm median seconds, Python 3.12, torch 2.16 / ORT 1.32):
+
+| Config | warm (cold) | Reading |
+| --- | --- | --- |
+| native eager fp32 t256 | 45.0 (46.1) | official torch arch |
+| AOT fp32 t256 | 48.6 (49.2) | ~8% SLOWER than eager on this Swin-based model (B9) |
+| AOT fp16 (converted) t256 | 68.9 (70.5) | ~40% slower than fp32; drift max 0.0026 (0.67 LSB) |
+| AOT fp32 t128 | 57.0 (58.6) | tile 256 wins 15-20%; t128 peak RSS 0.9GB vs 1.4GB |
+| AOT fp16 (converted) t128 | 84.5 (83.1) | worst config; same drift behavior |
+
+Cross-Python 3.10-3.14 varied within about +/-10% for every config, and the
+3.10 outlier tracks its older torch wheel, not the interpreter (B11).
+This matrix is analysis input for V1.5.4; it is not part of the
+`scripts/benchmark_exec.py` harness (which stays on the self-contained
+RRDBNet mini workload).
