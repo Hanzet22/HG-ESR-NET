@@ -16,9 +16,9 @@ from .contracts import (POLICY_VERSION, DependencyEdge, ExecutionDecision, Execu
 from .coordinator import CooperativeExecutor, PythonTaskQueue, RustBridge, build_coordinator
 from .devices import DeviceAssignment, DeviceOrchestrator, probe_devices
 from .jit_path import JIT_COMPILER_NAME, prepare_jit_region, warm_jit_async
-from .onnx_path import (DEFAULT_DRIFT_TOLERANCE, ONNX_OPSET, execute_aot_region, export_dynamic_onnx, open_session,
-                        prepare_aot_region, reset_session_cache, session_cache_stats)
-from .policy import AdaptiveExecutionPolicy, PressureMonitor, RuntimeState
+from .onnx_path import (DEFAULT_DRIFT_TOLERANCE, ONNX_OPSET, execute_aot_region, export_dynamic_onnx, invoke_stats,
+                        open_session, prepare_aot_region, reset_invoke_stats, reset_session_cache, session_cache_stats)
+from .policy import AdaptiveExecutionPolicy, PressureMonitor, RuntimeState, resolve_tile_size
 from .precision import (FP16_DRIFT_TOLERANCE, SUPPORTED_AOT_DTYPE_KEYS, PrecisionPlan, convert_aot_fp16,
                         resolve_execution_precision, resolve_for_checkpoint)
 
@@ -61,6 +61,9 @@ __all__ = [
     'open_session',
     'session_cache_stats',
     'reset_session_cache',
+    'invoke_stats',
+    'reset_invoke_stats',
+    'resolve_tile_size',
     'prepare_aot_region',
     'prepare_jit_region',
     'probe_devices',

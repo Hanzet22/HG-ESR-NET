@@ -24,6 +24,7 @@ MAX_CACHED_SESSIONS = 4
 
 _session_cache = OrderedDict()
 _session_stats = {'hits': 0, 'misses': 0, 'evictions': 0}
+_invoke_stats = {'zero_copy_runs': 0, 'bound_after_copy_runs': 0, 'copied_runs': 0}
 
 
 def weights_hash(model):
@@ -110,21 +111,74 @@ def reset_session_cache():
     _session_stats.update(hits=0, misses=0, evictions=0)
 
 
-def invoke(session, input_tensor):
+def _invoke_zero_copy(session, input_name, input_tensor):
+    """Bind one fp32 CPU tensor straight into the session and run it (B10, V1.5.6).
+
+    The input is bound at the tensor's own data pointer and the output is
+    read back as a zero-copy view of the ORT-allocated buffer (measured:
+    ``OrtValue.numpy()`` shares memory with the underlying PyCapsule-owned
+    buffer, and the view stays valid after the binding is collected). A
+    strided tile crop is made contiguous first and that materialized copy is
+    counted separately - honesty applies to copies too. Returns ``None``
+    when the tensor is ineligible (non-CPU or non-fp32), leaving the choice
+    of the recorded fallback to ``invoke``.
+    """
+    tensor = input_tensor.detach()
+    if tensor.device.type != 'cpu' or tensor.dtype is not torch.float32:
+        return None
+    contiguous = tensor.is_contiguous()
+    if not contiguous:
+        tensor = tensor.contiguous()
+    binding = session.io_binding()
+    binding.bind_input(input_name, 'cpu', 0, np.float32, list(tensor.shape), tensor.data_ptr())
+    output_name = session.get_outputs()[0].name
+    binding.bind_output(output_name, 'cpu')
+    session.run_with_iobinding(binding)
+    output = torch.from_numpy(binding.get_outputs()[0].numpy()).float()
+    if contiguous:
+        _invoke_stats['zero_copy_runs'] += 1
+    else:
+        _invoke_stats['bound_after_copy_runs'] += 1
+    return output
+
+
+def invoke(session, input_tensor, zero_copy=True):
     """Run one input through an ORT session, returning a torch tensor.
 
-    The feed is cast to the session's declared input type (fp32 for
-    'tensor(float)', fp16 for 'tensor(float16)') and the output is returned
+    Default is the IOBinding feed (finding B10's zero-copy target): a
+    contiguous fp32 CPU tensor is bound at its own data pointer - no numpy
+    conversion, no hidden internal copy - and the output comes back as a
+    measured zero-copy view of the ORT-allocated buffer. Inputs that need a
+    cast (fp16 session input, non-fp32 tensor, non-CPU tensor) fall back to
+    the copied numpy feed, and every run is counted in ``invoke_stats`` so
+    which feed actually happened is never guessed. The output is returned
     as a float32 torch tensor so stitching and drift math stay in fp32
     accumulation regardless of the artifact's storage precision.
     """
-    input_name = session.get_inputs()[0].name
-    input_type = getattr(session.get_inputs()[0], 'type', None) or 'tensor(float)'
+    input_meta = session.get_inputs()[0]
+    input_name = input_meta.name
+    input_type = getattr(input_meta, 'type', None) or 'tensor(float)'
+    binder = getattr(session, 'io_binding', None)
+    if zero_copy and binder is not None and input_type != 'tensor(float16)':
+        bound = _invoke_zero_copy(session, input_name, input_tensor)
+        if bound is not None:
+            return bound
+    _invoke_stats['copied_runs'] += 1
     feed = input_tensor.detach().cpu().numpy()
     if input_type == 'tensor(float16)':
         feed = feed.astype(np.float16)
     results = session.run(None, {input_name: feed})
     return torch.from_numpy(np.asarray(results[0])).float()
+
+
+def invoke_stats():
+    """Zero-copy / copy feed counters of the IOBinding invoke path (18.10)."""
+    return dict(_invoke_stats)
+
+
+def reset_invoke_stats():
+    """Zero the invoke feed counters (tests, policy resets)."""
+    _invoke_stats.update(zero_copy_runs=0, bound_after_copy_runs=0, copied_runs=0)
 
 
 def max_abs_drift(native_output, aot_output):

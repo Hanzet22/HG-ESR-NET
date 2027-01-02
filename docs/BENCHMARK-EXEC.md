@@ -173,3 +173,42 @@ session-open per executor instantiation and now pays it once. The dispatch
 change is about liveness and the 18.7 Rust-boundary contract (event-driven
 signaling replaces busy-wait), verified by tests rather than claimed as a
 speedup on this workload.
+
+## V1.5.6 measurements: zero-copy IOBinding invoke feed + auto tile policy (B8/B10)
+
+Finding B10's feed half: `invoke` now binds a contiguous fp32 CPU tensor
+straight into the ORT session at its own data pointer (no numpy conversion,
+no hidden internal copy) and reads the output back as a measured zero-copy
+view of the ORT-allocated buffer - `OrtValue.numpy()` was verified to share
+memory with the PyCapsule-owned buffer, and the view survives binding
+collection. Every run is counted (`invoke_stats()`: `zero_copy_runs`,
+`bound_after_copy_runs`, `copied_runs`); a strided tile crop needs one
+explicit contiguity copy and that copy is counted, never hidden. Sessions
+without an IOBinding interface (test doubles, older runtimes) fall back to
+the recorded copied feed.
+
+Isolated measurement (81MB TSCUNet fp32 ONNX, tile 128 crop, interleaved
+24 reps, 4 ORT threads): current strided numpy feed median 1228ms
+(p25 1160 / p75 1272, min 1068) vs IOBinding feed median 1261ms
+(p25 1193 / p75 1292, min 1159) - within run-to-run noise. Honest reading:
+on compute-bound tiles the host-side feed is secondary (as B10 already
+classified it); the feed change buys explicit contiguity, a measured
+zero-copy output view, and per-run counters - the foundation for the Rust
+core's zero-copy contract (18.7) - not a wall-clock speedup here. On the
+RRDBNet mini workload config 4 warm measured 0.507s vs 0.544s before
+(within noise) and config 11 warm 0.373s vs 0.314s (within noise), with
+drift unchanged (3.2e-08) - the IOBinding feed is numerically identical to
+the numpy feed (bitwise 0.0 on the isolated probe).
+
+Finding B8's policy half: `CooperativeExecutor(tile_policy='auto')` owns
+the tile time/memory tradeoff as a deterministic function of observable
+state (OOM or errors at the limit -> floor 64; bounded memory or clean
+state -> 128, the B8 reference optimum; backpressure above the limit ->
+256, fewer larger tiles cut dispatch overhead). The default stays
+`tile_policy='fixed'`: an explicit caller tile is never silently replaced,
+and the resolved decision (`requested_tile`, `resolved_tile`, reason) is
+recorded in `telemetry['tile_policy']`. Benchmark config
+`12_cooperative_auto_tile_policy` (new, default): requested tile 100 was
+resolved to 128 with the reason recorded, warm 0.285s on this workload.
+Reproduce with `python scripts/benchmark_exec.py` (configs 11 and 12 run
+by default).

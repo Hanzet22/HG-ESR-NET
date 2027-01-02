@@ -234,7 +234,12 @@ faster; per-architecture measurement decides (18.10, 18.12).
 coordinator's worker threads poll with 0.5-1.0ms sleeps (0.53s cumulative).
 Both are optimization targets for the Rust coordination core (18.7):
 event-driven signaling and IOBinding-style zero-copy feeds, in that order
-of measured impact.
+of measured impact. Status: the Python half is done - V1.5.5 replaced
+sleep-polling with condition waits and V1.5.6 landed the IOBinding
+zero-copy feed with per-run copy counters; the isolated measurement
+(`docs/BENCHMARK-EXEC.md` section V1.5.6) confirms the host-side feed is
+within noise on compute-bound tiles, so the remaining B10 upside lives at
+the Rust boundary.
 
 **Finding B11 (interpreter version is not a bottleneck):** across Python
 3.10-3.14 with the same model, image, and tile size, warm times vary within

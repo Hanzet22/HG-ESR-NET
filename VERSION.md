@@ -9,6 +9,26 @@ attribution specifics.
 
 ---
 
+## V1.5.6
+
+Zero-copy IOBinding invoke feed (finding B10) and the auto tile policy
+(finding B8). `invoke` binds a contiguous fp32 CPU tensor straight into the
+ORT session at its own data pointer and returns a measured zero-copy view
+of the ORT-allocated output buffer; every run is counted
+(`invoke_stats` / `reset_invoke_stats` - zero-copy, bound-after-contiguity-
+copy, or copied feed, never guessed). Isolated measurement on the 81MB
+TSCUNet fp32 ONNX: within noise on compute-bound tiles - recorded honestly;
+the win is explicit contiguity, the verified zero-copy output view, and the
+Rust-boundary foundation. `CooperativeExecutor(tile_policy='auto')` owns the
+B8 tile time/memory tradeoff deterministically (OOM/errors -> 64, bounded
+memory or clean -> 128, backpressure -> 256) with the decision recorded in
+telemetry; the default `fixed` never overrides an explicit caller tile.
+Benchmark config 12 (auto tile policy) runs by default. 10 new tests
+(133 exec tests total); EXEC_API_VERSION stays 1, additive-only
+(3 new symbols).
+
+---
+
 ## V1.5.5
 
 **Event-driven dispatch + bounded ORT session cache (ROADMAP 18.4.2, 18.6, 18.7; finding B10)**

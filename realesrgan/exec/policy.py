@@ -19,6 +19,8 @@ from .contracts import ExecutionDecision, ExecutionPath
 DEFAULT_PRESSURE_LIMIT = 0.5
 DEFAULT_ERROR_LIMIT = 2
 OBSERVATION_WINDOW = 8
+TILE_LADDER = (256, 128, 64)
+AUTO_TILE_DEFAULT = 128
 
 
 @dataclass
@@ -31,6 +33,46 @@ class RuntimeState:
     backpressure_ratio: float
     recent_error_kinds: list = field(default_factory=list)
     device_class: str = 'cpu'
+
+
+def resolve_tile_size(requested, policy='fixed', bounded_memory=False, backpressure_ratio=0.0, recent_error_kinds=None):
+    """Resolve the run's tile size from the recorded policy (B8, V1.5.6).
+
+    Finding B8 measured that tile size is a model- and workload-dependent
+    time/memory tradeoff a runtime policy should own: the reference RRDBNet
+    workload peaks at tile 128, the TSCUNet matrix trades 15-20% warm time
+    at tile 256 against ~0.5GB more RSS. The rule is a deterministic
+    function of observable state only:
+
+    1. ``fixed`` (default) - the requested tile is honored untouched; an
+       explicit caller tile is never silently replaced.
+    2. ``auto`` with OOM or errors at the limit in the window - floor to the
+       smallest rung (64): smallest peak memory, safest under pressure.
+    3. ``auto`` bounded memory - tile 128, the B8 measured optimum of the
+       reference workload under bounded memory.
+    4. ``auto`` with backpressure above the limit - step up to 256: fewer,
+       larger tiles cut per-tile dispatch overhead when the queue thrashes.
+    5. ``auto`` otherwise - tile 128, the B8 reference optimum.
+
+    Returns ``(tile, reason)``; the caller records both in telemetry.
+    """
+    requested = int(requested)
+    if policy != 'auto':
+        return requested, f'fixed: requested tile {requested} honored (policy=fixed)'
+    errors = list(recent_error_kinds or [])
+    if 'oom' in errors:
+        return TILE_LADDER[-1], (f'auto: OOM observed in the recent window - tile floored to '
+                                 f'{TILE_LADDER[-1]} for the smallest peak memory (B8)')
+    if len(errors) >= DEFAULT_ERROR_LIMIT:
+        return TILE_LADDER[-1], (f'auto: {len(errors)} recent classified errors reached the limit '
+                                 f'{DEFAULT_ERROR_LIMIT} - tile floored to {TILE_LADDER[-1]} (B8)')
+    if bounded_memory:
+        return AUTO_TILE_DEFAULT, (f'auto: bounded memory - tile {AUTO_TILE_DEFAULT}, '
+                                   'the B8 measured optimum under bounded memory')
+    if backpressure_ratio > DEFAULT_PRESSURE_LIMIT:
+        return TILE_LADDER[0], (f'auto: backpressure {backpressure_ratio:.3f} exceeds {DEFAULT_PRESSURE_LIMIT:.3f} - '
+                                f'tile {TILE_LADDER[0]} cuts per-tile dispatch overhead (B8)')
+    return AUTO_TILE_DEFAULT, f'auto: no pressure signals - tile {AUTO_TILE_DEFAULT} (B8 reference optimum)'
 
 
 class PressureMonitor:

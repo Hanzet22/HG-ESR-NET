@@ -21,7 +21,7 @@ from realesrgan.archs2.rrdbnet_arch import RRDBNet
 from realesrgan.exec.artifacts import ArtifactRegistry
 from realesrgan.exec.coordinator import CooperativeExecutor
 from realesrgan.exec.jit_path import prepare_jit_region
-from realesrgan.exec.onnx_path import invoke, max_abs_drift, prepare_aot_region
+from realesrgan.exec.onnx_path import invoke, invoke_stats, max_abs_drift, prepare_aot_region
 
 
 def _median_wall(fn, repeats):
@@ -177,6 +177,28 @@ def main():
     results['11_cooperative_sampled_parity']['parity_sample'] = telemetry.get('parity_sample')
     results['11_cooperative_sampled_parity']['parity_verified_tiles'] = telemetry.get('parity_verified_tiles')
     results['11_cooperative_sampled_parity']['parity_skipped_tiles'] = telemetry.get('parity_skipped_tiles')
+    results['11_cooperative_sampled_parity']['invoke_feed'] = invoke_stats()
+
+    def _coop_auto_tile():
+        executor = CooperativeExecutor(
+            model,
+            registry,
+            shared_cache_dir,
+            graph_id='bench-auto-tile',
+            arch_name='rrdbnet',
+            tile=args.tile,
+            max_workers=2,
+            mixed_jit=False,
+            parity_sample=4,
+            tile_policy='auto')
+        _, telemetry = executor.run(image)
+        return telemetry
+
+    cold = time.perf_counter()
+    telemetry = _coop_auto_tile()
+    _record('12_cooperative_auto_tile_policy',
+            time.perf_counter() - cold, _median_wall(_coop_auto_tile, args.repeats), telemetry)
+    results['12_cooperative_auto_tile_policy']['tile_policy'] = telemetry.get('tile_policy')
 
     if args.fp16:
 

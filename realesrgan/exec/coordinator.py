@@ -28,7 +28,7 @@ from .contracts import ExecutionDecision, ExecutionErrorKind, ExecutionPath
 from .devices import DeviceOrchestrator
 from .jit_path import prepare_jit_region, warm_jit_async
 from .onnx_path import DEFAULT_DRIFT_TOLERANCE, execute_aot_region, max_abs_drift, prepare_aot_region
-from .policy import PressureMonitor, RuntimeState
+from .policy import PressureMonitor, RuntimeState, resolve_tile_size
 
 COORDINATOR_LIB_ENV = 'HG_COORDINATOR_LIB'
 DEFAULT_COORDINATOR_LIB = (
@@ -267,13 +267,15 @@ class CooperativeExecutor:
                  precision_request=None,
                  max_jit_shapes=4,
                  prewarm_shapes=None,
-                 parity_sample=1):
+                 parity_sample=1,
+                 tile_policy='fixed'):
         self.model = model
         self.registry = registry
         self.cache_dir = cache_dir
         self.graph_id = graph_id
         self.arch_name = arch_name or model.__class__.__name__
         self.tile = tile
+        self.tile_policy = tile_policy
         self.max_workers = max(1, max_workers)
         self.parity = parity
         self.drift_tolerance = drift_tolerance
@@ -337,12 +339,18 @@ class CooperativeExecutor:
             if compiled is not None:
                 self._jit_cache_put(shape_signature, compiled, telemetry)
 
-    def _crops(self, tensor):
-        """Yield ``(top, left, crop)`` for every exact tile of the image."""
+    def _crops(self, tensor, tile=None):
+        """Yield ``(top, left, crop)`` for every exact tile of the image.
+
+        ``tile`` defaults to the executor's fixed tile; the auto policy (B8)
+        passes its resolved tile so one run's crops always come from one
+        recorded decision.
+        """
+        tile = self.tile if tile is None else tile
         _, _, height, width = tensor.shape
-        for top in _tile_bounds(height, self.tile):
-            for left in _tile_bounds(width, self.tile):
-                yield top, left, tensor[..., top:top + self.tile, left:left + self.tile]
+        for top in _tile_bounds(height, tile):
+            for left in _tile_bounds(width, tile):
+                yield top, left, tensor[..., top:top + tile, left:left + tile]
 
     def _eager(self, crop):
         """Native eager reference output for one crop."""
@@ -457,7 +465,23 @@ class CooperativeExecutor:
         """
         if tensor.dim() == 3:
             tensor = tensor.unsqueeze(0)
-        crops = list(self._crops(tensor))
+        run_tile = self.tile
+        tile_policy_decision = None
+        if self.tile_policy == 'auto':
+            resolved, reason = resolve_tile_size(
+                self.tile,
+                policy='auto',
+                bounded_memory=self.bounded_memory,
+                backpressure_ratio=self.monitor.backpressure_ratio,
+                recent_error_kinds=self.monitor.recent_error_kinds)
+            run_tile = resolved
+            tile_policy_decision = {
+                'policy': 'auto',
+                'requested_tile': int(self.tile),
+                'resolved_tile': int(run_tile),
+                'reason': reason,
+            }
+        crops = list(self._crops(tensor, run_tile))
         precision_plan = None
         if dtype_key is None:
             dtype_key = 'fp32'
@@ -491,7 +515,10 @@ class CooperativeExecutor:
                 scale = max(1, probe.shape[-1] // max(1, crops[0][2].shape[-1]))
                 stitch = torch.zeros((1, probe.shape[1], tensor.shape[-2] * scale, tensor.shape[-1] * scale),
                                      dtype=probe.dtype)
-                return self._run_native_fallback(tensor, crops, stitch, policy_decision)
+                output, fallback_telemetry = self._run_native_fallback(tensor, crops, stitch, policy_decision)
+                if tile_policy_decision is not None:
+                    fallback_telemetry['tile_policy'] = tile_policy_decision
+                return output, fallback_telemetry
         probe = self._eager(crops[0][2])
         scale = max(1, probe.shape[-1] // max(1, crops[0][2].shape[-1]))
         stitch = torch.zeros((1, probe.shape[1], tensor.shape[-2] * scale, tensor.shape[-1] * scale), dtype=probe.dtype)
@@ -508,6 +535,8 @@ class CooperativeExecutor:
         finally:
             coordinator.free()
         telemetry.update(self.orchestrator.telemetry())
+        if tile_policy_decision is not None:
+            telemetry['tile_policy'] = tile_policy_decision
         if precision_plan is not None:
             plan_dict = precision_plan.to_dict()
             if self.precision_request == 'auto':
