@@ -1,0 +1,12 @@
+[RUNNER] Started UTC: 2027-01-02T07:59:20.093220+00:00
+[RUNNER] Expected inputs: 45
+[RUNNER] Tile size: 256
+/content/HG-ESR-NET/realesrgan/__init__.py:15: UserWarning: realesrgan.archs.discriminator_arch could not be imported (No module named 'basicsr') - likely because it is a training-time module that needs basicsr (pip install .[train]). Skipping; this does not affect inference via realesrgan.universal_loader.
+  from .archs import *
+/content/HG-ESR-NET/realesrgan/__init__.py:15: UserWarning: realesrgan.archs.srvgg_arch could not be imported (No module named 'basicsr') - likely because it is a training-time module that needs basicsr (pip install .[train]). Skipping; this does not affect inference via realesrgan.universal_loader.
+  from .archs import *
+/content/HG-ESR-NET/inference_realesrgan.py:13: UserWarning: realesrgan.data / realesrgan.models (training-time, basicsr-dependent) could not be imported: No module named 'basicsr'. This is fine for inference/upscaling. Install the training extras with: pip install .[train]
+  from realesrgan import RealESRGANer
+07:59:21 [INFO] realesrgan.cli: Resolving --model_url: https://github.com/Kim2091/Kim2091-Models/releases/download/4x-PBRify_UpscalerV4/4x-PBRify-UpscalerV4.pth
+07:59:21 [INFO] realesrgan.model_url: [model_url] Downloading model from https://github.com/Kim2091/Kim2091-Models/releases/download/4x-PBRify_UpscalerV4/4x-PBRify-UpscalerV4.pth ...
+07:59:22 [ERROR] realesrgan.cli: --model_url error: Download failed: HTTP 404 Not Found for https://github.com/Kim2091/Kim2091-Models/releases/download/4x-PBRify_UpscalerV4/4x-PBRify-UpscalerV4.pth. Check the exact tag and asset name on https://github.com/Kim2091/Kim2091-Models/releases/tag/4x-PBRify_UpscalerV4 - the asset may have been renamed (e.g. hyphens vs underscores) or the tag changed.
