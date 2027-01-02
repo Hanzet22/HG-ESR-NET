@@ -37,6 +37,23 @@ never as a claimed speed win, so 'auto' stays opt-in. New suite
 `ESR Test/test_exec_static_shape.py` (12 tests, wired into CI); full exec
 battery 87/87 PASS.
 
+Follow-up in the same release (log-driven, from the real 21-model Colab
+batch log): **machine-readable model classification for by-design
+rejections**. Frame-stacked video ONNX exports (TSCUNet's 15-channel input,
+5-D frame sequences) previously failed batch runs as plain ValueErrors -
+counted FAILED with return code 1 and no way to distinguish them from real
+bugs. The loader now raises `OnnxRejectionError` (a ValueError subclass, so
+every existing handler keeps working) with a stable `classification`
+attribute (`VIDEO_STACK_MODEL = 'video_stack'`) from all four video
+rejection sites; the CLI catches it at RealESRGANer construction, prints
+`MODEL_CLASSIFICATION=video_stack` on stdout and exits with the dedicated
+code `EXIT_VIDEO_STACK = 3` - a batch runner greps the marker (or watches
+the exit code) and auto-skips the model instead of counting it FAILED.
+New suite `ESR Test/test_video_stack_classification.py` (9 tests,
+wired into CI) covering both video rejection classes, the ValueError
+backward-compat guarantee, non-video rejections staying plain, and an
+end-to-end CLI subprocess run asserting rc=3 + marker.
+
 ## V1.6.4
 
 INT8 AOT execution (V1.6.4, Phase A of the JIT/AOT maturing plan): the exec

@@ -10,9 +10,12 @@ try:
 except ImportError:
     np = None
 
+import sys
+
 from realesrgan import RealESRGANer
 from realesrgan.io_safe import save_image_atomic, write_json_atomic
 from realesrgan.telemetry import StageTimer, log_preflight, log_summary
+from realesrgan.universal_loader import VIDEO_STACK_MODEL
 from realesrgan.utils import normalize_to_unit_float, safe_resize
 from realesrgan.version import __version__
 
@@ -34,6 +37,11 @@ _OFFICIAL_MODELS = {
         'https://github.com/xinntao/Real-ESRGAN/releases/download/v0.2.5.0/realesr-general-x4v3.pth',
     ]),
 }
+
+# Distinct exit code for a by-design model-class rejection (video_stack): a
+# batch runner sees MODEL_CLASSIFICATION=<class> on stdout plus this code and
+# can auto-skip the model instead of counting it as a plain FAILED run.
+EXIT_VIDEO_STACK = 3
 
 
 def resolve_precision(requested=None, fp32_flag=False, capability=None):
@@ -1322,23 +1330,34 @@ def main():
         run_started = time.strftime('%Y-%m-%dT%H:%M:%S')
         timer = StageTimer(logger)
         with timer.stage('load'):
-            upsampler = RealESRGANer(
-                scale=netscale,
-                model_path=model_path,
-                dni_weight=dni_weight,
-                model=model,
-                arch=args.arch,
-                tile=args.tile,
-                tile_pad=args.tile_pad,
-                pre_pad=args.pre_pad,
-                half=half,
-                gpu_id=args.gpu_id,
-                show_tile_progress=(args.log_level != 'debug' and not args.verbose),
-                use_extra_arches=False if args.no_extra_arches else None,
-                onnx_providers=args.onnx_providers,
-                onnx_threads=args.onnx_threads,
-                onnx_graph_opt=args.onnx_graph_opt,
-                resize_filter=args.resize_filter)
+            try:
+                upsampler = RealESRGANer(
+                    scale=netscale,
+                    model_path=model_path,
+                    dni_weight=dni_weight,
+                    model=model,
+                    arch=args.arch,
+                    tile=args.tile,
+                    tile_pad=args.tile_pad,
+                    pre_pad=args.pre_pad,
+                    half=half,
+                    gpu_id=args.gpu_id,
+                    show_tile_progress=(args.log_level != 'debug' and not args.verbose),
+                    use_extra_arches=False if args.no_extra_arches else None,
+                    onnx_providers=args.onnx_providers,
+                    onnx_threads=args.onnx_threads,
+                    onnx_graph_opt=args.onnx_graph_opt,
+                    resize_filter=args.resize_filter)
+            except ValueError as err:
+                classification = getattr(err, 'classification', None)
+                if classification != VIDEO_STACK_MODEL:
+                    raise
+                logger.error(
+                    'Model rejected by design: frame-stacked video ONNX model '
+                    '(classification=%s). This image pipeline cannot run it - use the '
+                    "model's dedicated video tool or a single-frame export.", classification)
+                print(f'MODEL_CLASSIFICATION={classification}')
+                sys.exit(EXIT_VIDEO_STACK)
 
         if hasattr(upsampler, '_load_meta'):
             m = upsampler._load_meta
