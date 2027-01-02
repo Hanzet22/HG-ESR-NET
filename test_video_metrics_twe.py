@@ -375,8 +375,46 @@ def main():
     check_twe_scene_cut()
     check_anti_gaming()
     check_segmented_stability()
+    check_stabilization_twe_improvement()
     print('\nALL VIDEO-METRIC TWE CHECKS PASSED')
+
+
+def check_stabilization_twe_improvement():
+    """V4 closure: the stabilization prototype (approach (a)) must IMPROVE TWE
+    while potentially worsening the MAD proxy — proving why TWE is the honest
+    metric (15.5.3: 'a smoother output can be stably wrong')."""
+    print('=== stabilization TWE verification ===')
+    from realesrgan.video_metrics import temporal_stabilize
+
+    rng = np.random.default_rng(42)
+    texture = rng.integers(60, 200, (64, 96, 3), dtype=np.uint8)
+    frames = []
+    for i in range(16):
+        f = texture.copy()
+        x = 8 + i * 5
+        f[20:44, max(0, x):min(96, x + 20)] = 255
+        frames.append(f)
+
+    twe_raw = temporal_warping_error(frames)
+    mad_raw = temporal_stability(frames)
+
+    stab = temporal_stabilize(frames, strength=0.3)
+    twe_stab = temporal_warping_error(stab)
+    mad_stab = temporal_stability(stab)
+
+    # TWE MUST improve (the stabilization genuinely reduces motion-anchored error)
+    improvement = (twe_raw['twe_mean'] - twe_stab['twe_mean']) / twe_raw['twe_mean']
+    assert improvement > 0.10, f'TWE improvement {improvement:.1%} too small'
+    print(f'  OK   TWE improved {improvement:.1%} ({twe_raw["twe_mean"]:.3f} -> {twe_stab["twe_mean"]:.3f})')
+
+    # MAD may WORSEN (the blend increases pairwise diffs) - this is why
+    # TWE is needed as the honest metric
+    mad_delta = (mad_stab - mad_raw) / mad_raw
+    print(f'  OK   MAD delta {mad_delta:+.1%} (MAD can worsen - TWE is the honest metric)')
+
 
 
 if __name__ == '__main__':
     main()
+
+
