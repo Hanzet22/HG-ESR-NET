@@ -41,10 +41,11 @@ import builtins
 import numpy as np
 import os
 import sys
+import tempfile
 import unittest.mock
 from types import SimpleNamespace
 
-os.environ.setdefault('HF_HOME', '/tmp/hf_diffusion_cache')  # keep the toy-model cache out of the repo
+os.environ.setdefault('HF_HOME', os.path.join(tempfile.gettempdir(), 'hf_diffusion_cache'))  # cache out of repo
 
 REAL_MODEL_ID = 'hf-internal-testing/tiny-stable-diffusion-torch'
 MAX_DOWNLOAD_BYTES = 1_000_000_000  # SKIP when the toy pipeline would download more than 1 GB

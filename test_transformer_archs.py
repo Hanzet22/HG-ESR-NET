@@ -51,10 +51,11 @@ Usage
 import numpy as np
 import os
 import sys
+import tempfile
 import urllib.error
 import urllib.request
 
-CKPT_DIR = os.environ.get('TRANSFORMER_CKPT_DIR', '/tmp/transformer_ckpts')
+CKPT_DIR = os.environ.get('TRANSFORMER_CKPT_DIR', os.path.join(tempfile.gettempdir(), 'transformer_ckpts'))
 MAX_BYTES = 100 * 1024 * 1024  # CI size guard: skip anything larger
 HEAD_TIMEOUT = 60  # seconds, per network operation
 
@@ -93,7 +94,7 @@ def head_size(url):
     """
     try:
         req = urllib.request.Request(url, method='HEAD')
-        with urllib.request.urlopen(req, timeout=HEAD_TIMEOUT) as resp:
+        with urllib.request.urlopen(req, timeout=HEAD_TIMEOUT) as resp:  # nosec B310 - https from the model manifest
             length = resp.headers.get('Content-Length')
             return 'ok', int(length) if length is not None else None
     except urllib.error.HTTPError as e:
@@ -127,7 +128,7 @@ def ensure_downloaded(spec):
 
     req = urllib.request.Request(url)
     try:
-        with urllib.request.urlopen(req, timeout=HEAD_TIMEOUT) as resp, open(local, 'wb') as f:
+        with urllib.request.urlopen(req, timeout=HEAD_TIMEOUT) as resp, open(local, 'wb') as f:  # nosec B310
             n = 0
             while True:
                 chunk = resp.read(1024 * 1024)

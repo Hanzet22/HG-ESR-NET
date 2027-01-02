@@ -74,7 +74,7 @@ from realesrgan.utils import RealESRGANer, _finalize_tensor_to_numpy, normalize_
 
 logging.getLogger('realesrgan').setLevel(logging.ERROR)
 
-TMP_DIR = tempfile.mkdtemp(prefix='exec_cross_backend_test_', dir='/tmp')
+TMP_DIR = tempfile.mkdtemp(prefix='exec_cross_backend_test_')
 CACHE_DIR = os.path.join(TMP_DIR, 'aot_cache')
 
 ROWS = {}  # label -> {'output': np.ndarray, 'backend': str, 'ups': RealESRGANer}
@@ -198,7 +198,7 @@ def check_api_surface():
     print('=== 1. frozen exec API surface: `from realesrgan.exec.api import *` ===')
     import realesrgan.exec.api as api_module
     star_ns = {}
-    exec('from realesrgan.exec.api import *', star_ns)  # noqa: S102 - a static import, not user data
+    exec('from realesrgan.exec.api import *', star_ns)  # nosec B102 - a static import, not user data
     exported = sorted(name for name in star_ns if not name.startswith('_'))
 
     try:
@@ -688,7 +688,7 @@ def main():
 
     kept = None
     if args.keep_tmp:
-        kept = tempfile.mkdtemp(prefix='exec_cross_backend_test_kept_', dir='/tmp')
+        kept = tempfile.mkdtemp(prefix='exec_cross_backend_test_kept_')
         for p in (pth_path, onnx_path, h5_path, flax_path):
             if p and os.path.isfile(p):
                 shutil.copy2(p, kept)

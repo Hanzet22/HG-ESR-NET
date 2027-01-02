@@ -170,7 +170,7 @@ def check_no_flag_identity(tmp, onnx_path, img):
 
 def main():
     print('=== 0. fixtures: tiny ONNX + tiny RRDBNet .pth + input ===')
-    with tempfile.TemporaryDirectory(dir='/tmp') as tmp:
+    with tempfile.TemporaryDirectory() as tmp:
         onnx_path, pth_path, img = _export_tiny(tmp)
         ok('fixtures ready')
         check_spm_report()

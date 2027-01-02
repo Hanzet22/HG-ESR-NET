@@ -163,7 +163,7 @@ def show_environment():
     if HAVE_JAX:
         try:
             print(f'  jax devices: {list(jax.devices())}')
-        except Exception:
+        except Exception:  # nosec B110 - device listing is informational only
             pass
     else:
         print(f'  SKIP: jax not importable ({_JAX_SKIP}) - the jax column is '

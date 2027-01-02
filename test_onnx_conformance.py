@@ -336,7 +336,7 @@ def check_real_model_conformance(tmp, allow_download):
             if os.path.isfile(dest) and os.path.getsize(dest) > 1_000_000:
                 continue
             print(f'  ... downloading {os.path.basename(url)} (~2.4 MB)')
-            urllib.request.urlretrieve(url, dest)
+            urllib.request.urlretrieve(url, dest)  # nosec B310 - https URL from the repo's own manifest
     except Exception as e:
         print(f'  SKIP network failure ({type(e).__name__}: {e}) - re-run online for this check')
         return

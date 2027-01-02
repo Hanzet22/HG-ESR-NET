@@ -58,12 +58,12 @@ def _com_x(frame):
 def _acquire_model(path):
     if path and os.path.isfile(path):
         return path, 'provided'
-    cached = '/tmp/rife_v417_lite.onnx'
+    cached = os.path.join(tempfile.gettempdir(), 'rife_v417_lite.onnx')
     if os.path.isfile(cached) and os.path.getsize(cached) > 1_000_000:
         return cached, 'cached'
     try:
         print('  ... downloading RIFE v4.17-lite ONNX (~10 MB, MIT) from HuggingFace')
-        urllib.request.urlretrieve(RIFE_URL, cached)
+        urllib.request.urlretrieve(RIFE_URL, cached)  # nosec B310 - pinned HuggingFace id
         return cached, 'downloaded'
     except Exception as e:
         print(f'  SKIP network failure ({type(e).__name__}: {e}) - the neural checks '
@@ -241,7 +241,7 @@ def main():
     parser.add_argument('--model', type=str, default=None, help='local RIFE ONNX export (skips the download)')
     args = parser.parse_args()
 
-    with tempfile.TemporaryDirectory(dir='/tmp') as tmp:
+    with tempfile.TemporaryDirectory() as tmp:
         check_signature_contract(tmp)
         model_path, how = _acquire_model(args.model)
         if model_path is None:

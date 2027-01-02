@@ -62,13 +62,13 @@ def _com_x(frame):
 def _acquire_model(path):
     if path and os.path.isfile(path):
         return path, 'provided'
-    cached = '/tmp/film_net_ailia.onnx'
+    cached = os.path.join(tempfile.gettempdir(), 'film_net_ailia.onnx')
     if os.path.isfile(cached) and os.path.getsize(cached) > 100_000_000:
         return cached, 'cached'
     try:
         print('  ... downloading FILM ONNX (~139 MB, TF-style NHWC) from the '
               'ailia-models bucket')
-        urllib.request.urlretrieve(FILM_URL, cached)
+        urllib.request.urlretrieve(FILM_URL, cached)  # nosec B310 - pinned ailia-models bucket
         return cached, 'downloaded'
     except Exception as e:
         print(f'  SKIP network failure ({type(e).__name__}: {e}) - the neural checks '
@@ -263,7 +263,7 @@ def main():
     parser.add_argument('--model', type=str, default=None, help='local FILM ONNX export (skips the download)')
     args = parser.parse_args()
 
-    with tempfile.TemporaryDirectory(dir='/tmp') as tmp:
+    with tempfile.TemporaryDirectory() as tmp:
         check_signature_contract(tmp)
         model_path, how = _acquire_model(args.model)
         if model_path is None:
