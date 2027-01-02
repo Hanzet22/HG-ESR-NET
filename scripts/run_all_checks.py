@@ -74,7 +74,14 @@ SUITES = [
     ('test_video_benchmark_vfi', ('test_video_benchmark_vfi.py',), True, False, 600),  # RIFE A/B selftest
     ('test_video_stress',       ('test_video_stress.py',),       False, False, 600),
     # multi-backend cycle (SPM / TF / Flax / Diffusion / coverage / cross-framework)
-    ('test_spm',                ('test_spm.py',),                False, False, 300),
+    ('test_spm_capability',     ('test_spm_capability.py',),     False, False, 300),
+    ('test_spm_formats',        ('test_spm_formats.py',),        False, False, 300),
+    ('test_spm_methods',        ('test_spm_methods.py',),        False, False, 300),
+    ('test_spm_resolver',       ('test_spm_resolver.py',),       False, False, 300),
+    ('test_spm_validation',     ('test_spm_validation.py',),     False, False, 300),
+    ('test_cli_precision',      ('test_cli_precision.py',),      False, False, 300),
+    ('test_spm_efficiency',     ('test_spm_efficiency.py',),     False, False, 300),
+    ('test_spm_hardware',       ('test_spm_hardware.py',),       False, False, 300),
     ('test_spm_cli',            ('test_spm_cli.py',),            False, False, 300),
     ('test_tf_backend',         ('test_tf_backend.py',),         False, False, 300),
     ('test_flax_backend',       ('test_flax_backend.py',),       False, False, 300),
