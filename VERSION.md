@@ -9,6 +9,35 @@ attribution specifics.
 
 ---
 
+## V1.6.0
+
+The cooperative execution engine is wired into the real inference pipeline
+and measured on a real checkpoint - closing the two actionable gaps the
+round-3 survey recorded (S1 wiring, S3 real-model JIT matrix). **Gap S1:**
+``RealESRGANer`` gains an explicit ``cooperative=True`` opt-in (CLI
+``--cooperative`` + ``--cooperative_parity_sample N``): the pipeline keeps
+every semantic it owns (tile_pad, OOM retry at reduced sub-tile size, canvas
+pasting, alpha handling) and swaps only the per-tile model call for the new
+``CooperativeExecutor.execute_tile`` single-tile seam - JIT when the compiled
+artifact is warm and the shape signature matches, else AOT (session prepared
+lazily once, reused while its registry record stays valid), else eager, with
+sampled parity and classified fallbacks recorded in ``cooperative_telemetry``
+and the CLI summary line. Default stays eager; fp16 and .onnx checkpoints are
+refused up front with the reason. **Gap S3:** ``scripts/benchmark_jit_real.py``
+measures eager / AOT / JIT on the sha256-verified 8x-BoyMeBob-Redux deep
+generator - AOT warm beats eager by ~31-33% per tile at both tile sizes, JIT
+(torch.compile) warm is ~62% slower than eager at tile 64 plus ~36s compile
+per shape, and the B3 shape gate held (edge shapes dispatch AOT, never a
+silent recompile). Two hardening fixes found by the OOM killer: AOT export
+now runs under ``torch.no_grad()`` (grad-mode tracing retained the autograd
+graph and OOM-killed a 4 GB cgroup), and a broken ``spandrel_extra_arches``
+install degrades to the spandrel main registry with the reason logged instead
+of making every checkpoint unloadable. 17 new tests (9 wiring + 3 loader
+hardening + harness); the full readings are recorded in
+``docs/BENCHMARK-EXEC.md`` and ``docs/BOTTLENECK-ANALYSIS.md`` section 12.
+
+---
+
 ## V1.5.8
 
 Phase 9 continuation and the round-3 survey. Device-tile sampled parity

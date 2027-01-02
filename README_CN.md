@@ -13,7 +13,7 @@
 
 [![License](https://img.shields.io/github/license/Hanzet22/HG-ESR-NET.svg)](LICENSE)
 [![Python](https://img.shields.io/badge/python-3.10%20%7C%203.11%20%7C%203.12%20%7C%203.13%20%7C%203.14-blue.svg)](#-依赖与安装)
-[![Version](https://img.shields.io/badge/version-1.5.8-orange.svg)](VERSION.md)
+[![Version](https://img.shields.io/badge/version-1.6.0-orange.svg)](VERSION.md)
 [![Open issue](https://img.shields.io/github/issues/Hanzet22/HG-ESR-NET)](https://github.com/Hanzet22/HG-ESR-NET/issues)
 [![Closed issue](https://img.shields.io/github/issues-closed/Hanzet22/HG-ESR-NET)](https://github.com/Hanzet22/HG-ESR-NET/issues)
 
@@ -192,6 +192,13 @@ python inference_realesrgan.py -n RealESRGAN_x4plus -i inputs --face_enhance
   --ext                图片扩展名。选项: auto | jpg | png。默认: auto
   --log_level          日志级别: debug | info | warning | error。默认: info。
   --verbose            --log_level debug 的快捷方式。
+  --cooperative        可选开启：每个分块通过协作 JIT/AOT 引擎执行（仅限 torch
+                       检查点、fp32）。已预热且形状匹配时走 JIT，否则 AOT，再否则
+                       eager，带抽样一致性校验；填充、分块与 OOM 重试不变，所有
+                       决策均予上报。默认：eager。
+  --cooperative_parity_sample N
+                       配合 --cooperative：每 N 个分块对照 eager 影子前向验证一次
+                       （1 = 每个分块）。默认：1
 ```
 
 </details>

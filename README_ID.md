@@ -13,7 +13,7 @@
 
 [![License](https://img.shields.io/github/license/Hanzet22/HG-ESR-NET.svg)](LICENSE)
 [![Python](https://img.shields.io/badge/python-3.10%20%7C%203.11%20%7C%203.12%20%7C%203.13%20%7C%203.14-blue.svg)](#-dependensi-dan-instalasi)
-[![Version](https://img.shields.io/badge/version-1.5.8-orange.svg)](VERSION.md)
+[![Version](https://img.shields.io/badge/version-1.6.0-orange.svg)](VERSION.md)
 [![Open issue](https://img.shields.io/github/issues/Hanzet22/HG-ESR-NET)](https://github.com/Hanzet22/HG-ESR-NET/issues)
 [![Closed issue](https://img.shields.io/github/issues-closed/Hanzet22/HG-ESR-NET)](https://github.com/Hanzet22/HG-ESR-NET/issues)
 
@@ -198,6 +198,14 @@ Cara pakai: python inference_realesrgan.py -n NAMA_MODEL -i infile -o outfile [o
   --ext                Ekstensi gambar. Opsi: auto | jpg | png. Default: auto
   --log_level          Level detail log: debug | info | warning | error. Default: info.
   --verbose            Shortcut untuk --log_level debug.
+  --cooperative        OPT-IN: setiap tile dieksekusi lewat mesin kooperatif JIT/AOT
+                       (checkpoint torch, hanya fp32). Tile jalan JIT saat artefak warm
+                       dan shape cocok, selain itu AOT, selain itu eager, dengan paritas
+                       bersampel; padding, tiling, dan OOM retry tak berubah, semua keputusan
+                       dilaporkan. Default: eager.
+  --cooperative_parity_sample N
+                       Dengan --cooperative: verifikasi setiap tile ke-N terhadap eager
+                       shadow forward (1 = setiap tile). Default: 1
 ```
 
 </details>

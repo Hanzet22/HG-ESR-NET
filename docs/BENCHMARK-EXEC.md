@@ -241,3 +241,61 @@ config 4 warm measured 0.529s (vs 0.507s before, within noise), config 11
 while every tile is now budgeted at its real byte size (`buffer_registered_
 tasks`: 9 and 4) and the drained workers sleep in the core instead of
 polling.
+
+## V1.5.9 measurements: real-model JIT matrix + tile_process wiring (Gaps S3/S1)
+
+The round-3 survey named two unmeasured gaps: a real-model JIT matrix (S3 -
+everything JIT was proven on the mini workload only) and the engine-to-
+pipeline wiring (S1 - the cooperative paths were reachable only through
+realesrgan.exec, never from the CLI inference users actually run). Both are
+closed this increment; `scripts/benchmark_jit_real.py` reproduces every
+number below on the fetched checkpoint.
+
+Setup: 8x-BoyMeBob-Redux (ESRGAN / 23-block RRDBNet family, CC-BY-NC-SA-4.0,
+sha256-verified download), one recorded crop of inputs/GT4_Screenshot.jpg,
+torch 2.16.0+cpu, ORT 1.32.0, fp32. Tile numbers are per padded tile (tile +
+2x tile_pad); warm = median of 2; the sandbox CPU is shared, so cross-process
+noise is on the order of the measurements themselves - only same-process
+medians are compared.
+
+Per-tile isolated phases (same process, interleaved):
+
+| Tile | eager warm | AOT cold | AOT warm | JIT compile | JIT warm | drift |
+| --- | --- | --- | --- | --- | --- | --- |
+| 128 (pad 148) | 3.11s | 7.62s | 2.14s | skipped (memory) | - | 0.0 |
+| 64 (pad 84) | 1.09s | 4.16s | 0.73s | 36.1s | 1.77s | 8.6e-07 |
+
+Findings, honestly:
+
+- **AOT warm beats eager by ~31-33% at both tile sizes** on this real deep
+  generator - the opposite direction of the TSCUNet/Swin reading (B9, where
+  the official ONNX artifact was ~8% slower), so the AOT-vs-eager sign is
+  architecture-dependent and must be measured per model, never assumed.
+- **JIT (torch.compile) is slower than eager at these tile sizes on CPU**
+  (1.77s vs 1.09s warm at tile 64) and costs ~36s of one-time compile per
+  shape. The B3 shape gate held exactly: a second shape (76x76 edge) was
+  dispatched AOT with no silent recompile, and the compiled artifact joined
+  the bounded LRU cache via the single-tile harvest path.
+- **JIT compile memory is real**: compiling the 148-pad shape exceeded the
+  4 GB sandbox cgroup (OOM-killed); tile 64 compiled fine. Record, not
+  claim: JIT on CPU is for workloads whose tiles are big enough to amortize
+  both the compile time and the guard overhead - none measured here.
+
+End-to-end pipeline wiring (RealESRGANer(cooperative=True), one tile per
+enhance): steady cooperative wall ~3.7-4.3s vs eager ~2.2-2.8s at tile 128.
+The overhead is almost exactly the parity shadow forward: with
+parity_sample=1 every tile is ALSO run through the eager model for
+verification, so verify-every-tile costs roughly one extra eager pass per
+tile. Parity verified every tile, drift at most 1 LSB on the uint8 output.
+No end-to-end speedup is claimed: on this sandbox the run-to-run noise is
+the same order as the difference, and the honest reading is that
+cooperative mode buys verified-parity mixed execution and recorded
+decisions, while its speed depends on the per-model AOT-vs-eager sign above
+and the parity budget the caller accepts.
+
+Also measured while chasing an OOM in the AOT cold path: exporting the
+23-block model with grad mode left on retained the full autograd graph
+(over 4 GB peak, OOM-killed in the 4 GB cgroup); under torch.no_grad() the
+same export peaks around 1.65 GB. `export_dynamic_onnx` now always runs
+under no_grad (V1.5.9) - export is pure inference tracing and never needed
+the graph.

@@ -681,6 +681,22 @@ def main():
               'default (all). Useful for debugging suspected misoptimizations - '
               '--onnx_graph_opt disable runs the raw graph. ONNX models only.'))
     parser.add_argument(
+        '--cooperative',
+        action='store_true',
+        help=('OPT-IN: dispatch every tile through the cooperative JIT/AOT execution engine '
+              '(torch checkpoints only, fp32 only). Each tile runs JIT when the compiled '
+              'artifact is warm and its shape matches, else AOT, else eager, with sampled '
+              'parity verification; the pipeline (padding, OOM retry, tiling) is unchanged '
+              'and every decision is reported in the summary telemetry. Default: eager.'))
+    parser.add_argument(
+        '--cooperative_parity_sample',
+        type=int,
+        default=1,
+        metavar='N',
+        help=('When --cooperative is on: verify every N-th tile against the eager shadow '
+              'forward (1 = every tile, the default). Higher values trade verification '
+              'cost for speed on trusted artifacts.'))
+    parser.add_argument(
         '--list_archs',
         action='store_true',
         help='List architecture names known to the archs2/ fallback registry and exit.')
@@ -999,7 +1015,9 @@ def main():
             use_extra_arches=False if args.no_extra_arches else None,
             onnx_providers=args.onnx_providers,
             onnx_threads=args.onnx_threads,
-            onnx_graph_opt=args.onnx_graph_opt)
+            onnx_graph_opt=args.onnx_graph_opt,
+            cooperative=args.cooperative,
+            cooperative_parity_sample=args.cooperative_parity_sample)
 
     if hasattr(upsampler, '_load_meta'):
         m = upsampler._load_meta
@@ -1153,6 +1171,17 @@ def main():
             videos_summary += f', {video_counts["validated-with-errors"]} validated-with-errors'
         logger.info(videos_summary)
     log_summary(logger, timer.summary(), n_ok)
+
+    coop = getattr(upsampler, 'cooperative_telemetry', None)
+    if coop is not None:
+        latencies = [v for v in coop.get('tile_latencies', []) if v is not None]
+        median_latency = sorted(latencies)[len(latencies) // 2] if latencies else 0.0
+        logger.info(f'Cooperative engine: {len(coop["tile_paths"])} tiles dispatched '
+                    f'(jit={coop["jit_tiles"]}, aot={coop["aot_tiles"]}, eager={coop["eager_tiles"]}), '
+                    f'parity verified/skipped {coop["parity_verified_tiles"]}/{coop["parity_skipped_tiles"]}, '
+                    f'drift max {coop["drift_max"]:.6f}, median tile {median_latency * 1000:.1f}ms, '
+                    f'decisions recorded {coop["decisions"]}' +
+                    (f', errors: {coop["error_kinds"]}' if coop['error_kinds'] else ''))
 
     if args.run_manifest:
         # run manifest (ROADMAP 16.5): reconcile every discovered input;

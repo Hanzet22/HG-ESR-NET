@@ -317,3 +317,58 @@ Measured this round (V1.5.8): no new wall-clock claims. The increment adds
 the device-aware tile rule (recorded, pending hardware), the device-tile
 sampled parity gate (unit-tested), and the public one-call entry
 (`run_cooperative`, additive 1 symbol); benchmark configs are unchanged.
+
+---
+
+## 12. Round-4 closure: real-model JIT matrix (S3) and the pipeline wiring (S1) (V1.5.9)
+
+Both actionable gaps from the round-3 survey are closed this increment; gap
+S2 (accelerator numbers) remains honestly pending real hardware.
+
+**S3 closed - real-model JIT matrix.** The JIT path is now measured on a
+real deep generator (8x-BoyMeBob-Redux, 23-block RRDBNet family) exactly the
+way section 10 measured the AOT paths. The full table and readings live in
+docs/BENCHMARK-EXEC.md (V1.5.9 section); the short version: AOT warm beats
+eager by ~31-33% per tile at both measured tile sizes on this model, while
+JIT (torch.compile) warm is ~62% slower than eager at tile 64 and costs ~36s
+of one-time compile per shape - and compiling the larger (148-pad) shape
+exceeded a 4 GB memory cgroup. The B3 shape gate held on the real model: a
+non-compiled edge shape dispatched AOT, never a silent recompile. The
+architecture-dependence of the AOT-vs-eager sign (B9 said ~8% slower for the
+Swin-based TSCUNet, this RRDBNet says ~31% faster) is now recorded as a
+measured-per-model property, not an assumption.
+
+**S1 closed - the engine is wired into the real pipeline.**
+`RealESRGANer` accepts an explicit `cooperative=True` opt-in (CLI:
+`--cooperative`, with `--cooperative_parity_sample N`). The pipeline keeps
+every semantic it owns - per-tile padding (tile_pad), OOM retry at reduced
+sub-tile size, direct numpy canvas pasting, background tiling, alpha
+handling - and swaps ONLY the per-tile model call for
+`CooperativeExecutor.execute_tile` (new single-tile seam): JIT when the
+compiled artifact is warm and the shape signature matches, else AOT (session
+prepared lazily once and reused while its registry record stays valid), else
+eager, with sampled parity and classified fallbacks. The default stays eager;
+`cooperative=True` refuses fp16 (the validated JIT dispatch is fp32-only and
+converted-fp16 AOT is labeled, not claimed) and refuses .onnx checkpoints
+(those already execute on ONNXRuntime directly). Every decision lands in
+`cooperative_telemetry` / the CLI summary line - never hidden. An engine
+error that escapes the executor's own classification contract is recorded as
+an explicit eager fallback and answered with the eager forward, so a tile is
+never lost.
+
+Two hardening fixes fell out of the measurements (both found by the OOM
+killer, both behavior-preserving on healthy hosts):
+
+- `export_dynamic_onnx` now runs under `torch.no_grad()` - exporting a deep
+  generator with grad mode on retained the autograd graph and OOM-killed a
+  4 GB cgroup (over 4 GB peak vs ~1.65 GB with the guard).
+- A broken `spandrel_extra_arches` install (non-ImportError at import time,
+  e.g. an arch file calling a torch API removed in a newer torch) used to
+  abort the whole spandrel branch and leave even MAIN-REGISTRY models
+  unloadable through the archs2/ fallback. The loader now degrades to the
+  main registry with the reason logged - an optional dependency can never
+  poison every load.
+
+Measured this round (V1.5.9): the tables in docs/BENCHMARK-EXEC.md. Still
+open: S2 (accelerator evidence pending hardware), and JIT-on-CPU remains a
+recorded non-win at these tile sizes.

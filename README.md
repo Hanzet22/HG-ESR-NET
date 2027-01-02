@@ -13,7 +13,7 @@
 
 [![License](https://img.shields.io/github/license/Hanzet22/HG-ESR-NET.svg)](LICENSE)
 [![Python](https://img.shields.io/badge/python-3.10%20%7C%203.11%20%7C%203.12%20%7C%203.13%20%7C%203.14-blue.svg)](#-dependencies-and-installation)
-[![Version](https://img.shields.io/badge/version-1.5.8-orange.svg)](VERSION.md)
+[![Version](https://img.shields.io/badge/version-1.6.0-orange.svg)](VERSION.md)
 [![Open issue](https://img.shields.io/github/issues/Hanzet22/HG-ESR-NET)](https://github.com/Hanzet22/HG-ESR-NET/issues)
 [![Closed issue](https://img.shields.io/github/issues-closed/Hanzet22/HG-ESR-NET)](https://github.com/Hanzet22/HG-ESR-NET/issues)
 
@@ -224,6 +224,14 @@ Usage: python inference_realesrgan.py -n MODEL_NAME -i infile -o outfile [option
   --ext                Image extension. Options: auto | jpg | png. Default: auto
   --log_level          Logging verbosity: debug | info | warning | error. Default: info.
   --verbose            Shortcut for --log_level debug.
+  --cooperative        OPT-IN: dispatch every tile through the cooperative JIT/AOT engine
+                       (torch checkpoints, fp32 only). Each tile runs JIT when warm and
+                       shape-matched, else AOT, else eager, with sampled parity; padding,
+                       tiling and OOM retry are unchanged and every decision is reported.
+                       Default: eager.
+  --cooperative_parity_sample N
+                       With --cooperative: verify every N-th tile against the eager
+                       shadow forward (1 = every tile). Default: 1
 ```
 
 </details>

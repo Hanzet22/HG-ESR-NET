@@ -403,6 +403,8 @@ class CooperativeExecutor:
         self._aot_session = None
         self._aot_key = None
         self._jit_models = OrderedDict()
+        self._jit_context = None
+        self._jit_warm_thread = None
 
     def _jit_cache_put(self, shape_signature, compiled, telemetry):
         """Insert into the in-process JIT cache with LRU eviction (V1.5.2).
@@ -763,6 +765,174 @@ class CooperativeExecutor:
             holder=jit_context)
         return jit_context, warm_thread
 
+    def _ensure_aot_session(self, crop, dtype_key, device_class, telemetry):
+        """Return a warm AOT session for ``crop``, preparing it once (V1.5.9).
+
+        Shared by ``run`` (whole-image) and ``execute_tile`` (single-tile,
+        RealESRGANer wiring): a warm in-process session is reused while its
+        registry record stays valid; otherwise the region is exported and
+        registered once. Any preparation failure is classified
+        BACKEND_FAILURE and returns ``None`` with the decision recorded -
+        never raised past the caller, never silently substituted.
+        """
+        if self._aot_session is not None and self._aot_key is not None:
+            if self.registry.lookup(self._aot_key) is not None:
+                telemetry['decisions'].append(
+                    ExecutionDecision(
+                        region_id=self.graph_id,
+                        path=ExecutionPath.AOT,
+                        reason='warm in-process session reused, registry record still valid'))
+                return self._aot_session
+            self._aot_session = None
+            self._aot_key = None
+        try:
+            session, record, decision = prepare_aot_region(
+                self.model,
+                crop,
+                self.graph_id,
+                self.arch_name,
+                self.registry,
+                self.cache_dir,
+                dtype_key=dtype_key,
+                device_class=device_class,
+                intra_op_threads=self.intra_op_threads)
+            telemetry['decisions'].append(decision)
+            if record is not None:
+                self._aot_session = session
+                self._aot_key = record.key
+            return session
+        except Exception as error:
+            telemetry['decisions'].append(
+                ExecutionDecision(
+                    region_id=self.graph_id,
+                    path=ExecutionPath.FALLBACK,
+                    reason=f'{ExecutionErrorKind.BACKEND_FAILURE.value}: AOT preparation raised: {error}'))
+            return None
+
+    def _jit_for_shape(self, crop, dtype_key, device_class, telemetry):
+        """Return a compiled JIT model for ``crop``'s exact shape, or None (V1.5.9).
+
+        Single-tile entry point for the mixed JIT dispatch (18.5): on the
+        first call the compile warm-up starts asynchronously (B3 - never on
+        the caller's critical path) while the tile itself runs AOT or eager;
+        once the warm-up event is set, only an EXACT shape-signature match
+        returns the compiled model - a mismatched shape would trigger a
+        silent recompile, so it goes to AOT instead and the reason is
+        recorded. fp32-only by the validated JIT contract.
+        """
+        if not self.mixed_jit or dtype_key != 'fp32':
+            return None
+        shape_key = tuple(crop.shape)
+        if shape_key in self._jit_models:
+            return self._jit_models[shape_key]
+        if self._jit_context is None:
+            self._jit_context = {'model': None, 'shape': None, 'event': threading.Event()}
+            self._jit_warm_thread = warm_jit_async(
+                self.model,
+                crop,
+                telemetry,
+                self.graph_id,
+                self.arch_name,
+                self.registry,
+                dtype_key=dtype_key,
+                device_class=device_class,
+                ready_event=self._jit_context['event'],
+                holder=self._jit_context)
+            return None
+        if not self._jit_context['event'].is_set():
+            return None
+        if self._jit_warm_thread is not None and not self._jit_warm_thread.is_alive():
+            # The warm thread finished: harvest the compiled model into the
+            # bounded LRU. The compile record may live in this tile's
+            # telemetry or only in the context holder (the thread fills both;
+            # a tile that never saw the warm-up start has neither), so take
+            # whichever exists - a cache entry of None would poison lookups.
+            self._jit_warm_thread.join(timeout=0.0)
+            compiled = (telemetry.get('jit_warmup') or {}).get('compiled') or \
+                self._jit_context.get('model')
+            self._jit_warm_thread = None
+            if compiled is not None:
+                self._jit_cache_put(shape_key, compiled, telemetry)
+        if shape_key == self._jit_context.get('shape') and self._jit_context.get('model') is not None:
+            return self._jit_context['model']
+        return self._jit_models.get(shape_key)
+
+    def execute_tile(self, crop, dtype_key='fp32', device_class='cpu', tile_index=0):
+        """Execute ONE already-cropped tile through the mixed engine (V1.5.9, Gap S1).
+
+        This is the single-tile seam the real ``RealESRGANer.tile_process``
+        pipeline wires into: the pipeline keeps its own padding, OOM retry,
+        and canvas semantics and hands each padded crop here. The tile runs
+        on the JIT path when the compiled artifact is warm and its exact
+        shape signature matches, else the AOT path (prepared lazily once),
+        else the native eager path - every fallback classified and recorded,
+        sampled parity exactly as in ``run`` (``parity_sample``). Returns
+        ``(output, tile_telemetry)`` where the telemetry reports the tile
+        path, latency, drift, and the decisions taken - never hidden.
+        """
+        if crop.dim() == 3:
+            crop = crop.unsqueeze(0)
+        tile_telemetry = {
+            'decisions': [],
+            'tile_paths': [],
+            'error_kinds': [],
+            'drift_max': 0.0,
+            'parity_verified_tiles': 0,
+            'parity_skipped_tiles': 0,
+            'jit_tiles': 0,
+            'aot_tiles': 0,
+            'eager_tiles': 0,
+        }
+        started = time.perf_counter()
+        session = self._ensure_aot_session(crop, dtype_key, device_class, tile_telemetry)
+        jit_model = self._jit_for_shape(crop, dtype_key, device_class, tile_telemetry)
+        if jit_model is not None:
+            output, error_kind, drift, latency, decision = self._run_jit_tile(jit_model, crop, tile_index)
+            tile_telemetry['decisions'].append(decision)
+            path = 'jit' if error_kind is None else 'eager'
+            if path == 'jit':
+                tile_telemetry['jit_tiles'] += 1
+        elif session is not None:
+            output, error_kind, drift, latency = self._run_tile(session, crop, tile_index)
+            path = 'aot' if error_kind is None else 'eager'
+            if path == 'aot':
+                tile_telemetry['aot_tiles'] += 1
+        else:
+            output = self._eager(crop)
+            error_kind = None
+            drift = None
+            latency = time.perf_counter() - started
+            path = 'eager'
+            tile_telemetry['eager_tiles'] += 1
+        tile_telemetry['tile_paths'].append(path)
+        tile_telemetry['tile_latency'] = latency
+        tile_telemetry['tile_path'] = path
+        if drift is not None:
+            tile_telemetry['drift_max'] = drift
+            tile_telemetry['parity_verified_tiles'] += 1
+        elif self.parity:
+            tile_telemetry['parity_skipped_tiles'] += 1
+        if error_kind is not None:
+            tile_telemetry['error_kinds'].append(error_kind.value)
+        return output, tile_telemetry
+
+    def close(self, jit_wait_timeout=120.0):
+        """Join the async JIT warm-up before interpreter teardown (V1.5.9).
+
+        A warm-up thread that is still inside a torch.compile compile when
+        the interpreter finalizes segfaults the process (measured on the
+        real 23-block generator: exit 139 with the thread alive, exit 0 with
+        it joined) - daemon threads cannot be killed, so the only safe
+        shutdown is a bounded join. Idempotent and a no-op when the warm-up
+        already finished; callers that never call this still work, they just
+        risk the teardown race.
+        """
+        thread = self._jit_warm_thread
+        if thread is not None:
+            if thread.is_alive():
+                thread.join(timeout=max(0.0, jit_wait_timeout))
+            self._jit_warm_thread = None
+
     def _run_with_coordinator(self, coordinator, tensor, crops, stitch, dtype_key, device_class, device_plan=None):
         telemetry = {
             'coordinator_backend': coordinator.backend,
@@ -780,39 +950,7 @@ class CooperativeExecutor:
         }
         run_started = time.perf_counter()
         first_crop = crops[0][2]
-        session = None
-        if self._aot_session is not None and self._aot_key is not None:
-            if self.registry.lookup(self._aot_key) is not None:
-                session = self._aot_session
-                decision = ExecutionDecision(
-                    region_id=self.graph_id,
-                    path=ExecutionPath.AOT,
-                    reason='warm in-process session reused, registry record still valid')
-            else:
-                self._aot_session = None
-                self._aot_key = None
-        if session is None:
-            try:
-                session, record, decision = prepare_aot_region(
-                    self.model,
-                    first_crop,
-                    self.graph_id,
-                    self.arch_name,
-                    self.registry,
-                    self.cache_dir,
-                    dtype_key=dtype_key,
-                    device_class=device_class,
-                    intra_op_threads=self.intra_op_threads)
-                if record is not None:
-                    self._aot_session = session
-                    self._aot_key = record.key
-            except Exception as error:
-                session = None
-                decision = ExecutionDecision(
-                    region_id=self.graph_id,
-                    path=ExecutionPath.FALLBACK,
-                    reason=f'{ExecutionErrorKind.BACKEND_FAILURE.value}: AOT preparation raised: {error}')
-        telemetry['decisions'].append(decision)
+        session = self._ensure_aot_session(first_crop, dtype_key, device_class, telemetry)
         telemetry['tile_paths'] = []
         telemetry['jit_tiles'] = 0
         telemetry['aot_tiles'] = 0
