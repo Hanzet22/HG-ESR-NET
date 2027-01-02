@@ -172,7 +172,8 @@ class RealESRGANer():
         model_path (str): The path to the pretrained model. It can be urls (will first download it automatically).
         model (nn.Module): The defined network. Default: None.
             If None, model_path is loaded through realesrgan.universal_loader
-            (spandrel primary, archs2/ fallback, supports .pth/.ckpt/.pt/.safetensors)
+            (spandrel primary, archs2/ fallback, supports .pth/.ckpt/.pt/.bin/.pkl/
+            .safetensors/.npz)
             instead of requiring the caller to pre-construct the right nn.Module.
             Pass a constructed nn.Module here to keep the old explicit-arch behavior.
         arch (str): Optional architecture hint forwarded to universal_loader's
@@ -339,11 +340,11 @@ class RealESRGANer():
                     self._init_tf_model(model_path, scale, gpu_id)
                     return
                 from .universal_loader import detect_checkpoint_format
-                if detect_checkpoint_format(model_path) == 'onnx':
+                if detect_checkpoint_format(model_path) in ('onnx', 'ort'):
                     if self.cooperative:
                         raise ValueError('cooperative=True requires a torch checkpoint: the cooperative JIT/AOT '
-                                         'engine compiles torch graphs, while a .onnx model is already executed '
-                                         'by ONNXRuntime directly. Drop --cooperative for ONNX models.')
+                                         'engine compiles torch graphs, while a .onnx/.ort model is already '
+                                         'executed by ONNXRuntime directly. Drop --cooperative for ONNX models.')
                     # ONNX is a different runtime (graph + weights, not a torch
                     # state_dict) - keep this whole class's pipeline (padding,
                     # tiling, OOM retry, alpha handling, finalize) and swap only
