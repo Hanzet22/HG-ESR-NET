@@ -1,0 +1,192 @@
+{
+  "created_utc": "2027-01-02T08:08:53.727757+00:00",
+  "repository": "https://github.com/Hanzet22/HG-ESR-NET.git",
+  "input_dir": "/content/drive/MyDrive/HG-ESR-NET/Model-Inference/inputs",
+  "input_count": 45,
+  "tile": 256,
+  "precision": "FP32",
+  "outscale": 4,
+  "resume_detection": true,
+  "output_matching": "input_stem_with_optional_out_suffix",
+  "output_monitoring": {
+    "enabled": true,
+    "interval_seconds": 10,
+    "heartbeat_seconds": 30,
+    "stable_file_scans_required": 2
+  },
+  "models": [
+    {
+      "model": "1x-Archiver-AntiLines",
+      "status": "skipped_complete",
+      "reason": "All input outputs already detected in Drive.",
+      "output_count": 45,
+      "completed_inputs": 45,
+      "output_dir": "/content/drive/MyDrive/HG-ESR-NET/Model-Inference/results/1x-Archiver-AntiLines"
+    },
+    {
+      "model": "1x-Archiver-Rough",
+      "status": "skipped_complete",
+      "reason": "All input outputs already detected in Drive.",
+      "output_count": 45,
+      "completed_inputs": 45,
+      "output_dir": "/content/drive/MyDrive/HG-ESR-NET/Model-Inference/results/1x-Archiver-Rough"
+    },
+    {
+      "model": "1x-WhereOnEarthDeintFixL",
+      "status": "skipped_complete",
+      "reason": "All input outputs already detected in Drive.",
+      "output_count": 45,
+      "completed_inputs": 45,
+      "output_dir": "/content/drive/MyDrive/HG-ESR-NET/Model-Inference/results/1x-WhereOnEarthDeintFixL"
+    },
+    {
+      "model": "4x-UltraSharpV2",
+      "status": "skipped_complete",
+      "reason": "All input outputs already detected in Drive.",
+      "output_count": 45,
+      "completed_inputs": 45,
+      "output_dir": "/content/drive/MyDrive/HG-ESR-NET/Model-Inference/results/4x-UltraSharpV2"
+    },
+    {
+      "model": "2x-LiveActionV1-SPAN",
+      "status": "skipped_complete",
+      "reason": "All input outputs already detected in Drive.",
+      "output_count": 45,
+      "completed_inputs": 45,
+      "output_dir": "/content/drive/MyDrive/HG-ESR-NET/Model-Inference/results/2x-LiveActionV1-SPAN"
+    },
+    {
+      "model": "2x-Ani4VK-v2-Compact",
+      "status": "skipped_complete",
+      "reason": "All input outputs already detected in Drive.",
+      "output_count": 45,
+      "completed_inputs": 45,
+      "output_dir": "/content/drive/MyDrive/HG-ESR-NET/Model-Inference/results/2x-Ani4VK-v2-Compact"
+    },
+    {
+      "model": "2x-VHS2HD",
+      "status": "skipped_complete",
+      "reason": "All input outputs already detected in Drive.",
+      "output_count": 45,
+      "completed_inputs": 45,
+      "output_dir": "/content/drive/MyDrive/HG-ESR-NET/Model-Inference/results/2x-VHS2HD"
+    },
+    {
+      "model": "2x-GameUpV2-TSCUNet-Small",
+      "status": "failed",
+      "returncode": 1,
+      "seconds": 9.33,
+      "output_count": 0,
+      "matched_output_count": 0,
+      "expected_input_count": 45,
+      "output_dir": "/content/drive/MyDrive/HG-ESR-NET/Model-Inference/results/2x-GameUpV2-TSCUNet-Small",
+      "log": "/content/drive/MyDrive/HG-ESR-NET/Model-Inference/results/2x-GameUpV2-TSCUNet-Small/inference.log"
+    },
+    {
+      "model": "1x-NMKD-h264Texturize",
+      "status": "skipped",
+      "reason": "Manual checkpoint not found.",
+      "expected_checkpoint": "/content/drive/MyDrive/HG-ESR-NET/Model-Inference/models/1x-NMKD-h264Texturize.pth"
+    },
+    {
+      "model": "4x-NMKD-Superscale",
+      "status": "skipped",
+      "reason": "Manual checkpoint not found.",
+      "expected_checkpoint": "/content/drive/MyDrive/HG-ESR-NET/Model-Inference/models/4x-NMKD-Superscale.pth"
+    },
+    {
+      "model": "1x-SuperScale-RPLKSR-S",
+      "status": "skipped_complete",
+      "reason": "All input outputs already detected in Drive.",
+      "output_count": 45,
+      "completed_inputs": 45,
+      "output_dir": "/content/drive/MyDrive/HG-ESR-NET/Model-Inference/results/1x-SuperScale-RPLKSR-S"
+    },
+    {
+      "model": "4x-pix-span-pretrain",
+      "status": "skipped_complete",
+      "reason": "All input outputs already detected in Drive.",
+      "output_count": 45,
+      "completed_inputs": 45,
+      "output_dir": "/content/drive/MyDrive/HG-ESR-NET/Model-Inference/results/4x-pix-span-pretrain"
+    },
+    {
+      "model": "4x-Nomos2-realplksr-dysample",
+      "status": "skipped_complete",
+      "reason": "All input outputs already detected in Drive.",
+      "output_count": 45,
+      "completed_inputs": 45,
+      "output_dir": "/content/drive/MyDrive/HG-ESR-NET/Model-Inference/results/4x-Nomos2-realplksr-dysample"
+    },
+    {
+      "model": "4x-Nomos2-hq-mosr",
+      "status": "skipped_complete",
+      "reason": "All input outputs already detected in Drive.",
+      "output_count": 45,
+      "completed_inputs": 45,
+      "output_dir": "/content/drive/MyDrive/HG-ESR-NET/Model-Inference/results/4x-Nomos2-hq-mosr"
+    },
+    {
+      "model": "4x-PBRify-UpscalerV4",
+      "status": "failed",
+      "returncode": 1,
+      "seconds": 3.59,
+      "output_count": 0,
+      "matched_output_count": 0,
+      "expected_input_count": 45,
+      "output_dir": "/content/drive/MyDrive/HG-ESR-NET/Model-Inference/results/4x-PBRify-UpscalerV4",
+      "log": "/content/drive/MyDrive/HG-ESR-NET/Model-Inference/results/4x-PBRify-UpscalerV4/inference.log"
+    },
+    {
+      "model": "8x-TGHQFace",
+      "status": "skipped_complete",
+      "reason": "All input outputs already detected in Drive.",
+      "output_count": 45,
+      "completed_inputs": 45,
+      "output_dir": "/content/drive/MyDrive/HG-ESR-NET/Model-Inference/results/8x-TGHQFace"
+    },
+    {
+      "model": "8x-classicalSR-DF2K-s64w8-SwinIR-M",
+      "status": "skipped_complete",
+      "reason": "All input outputs already detected in Drive.",
+      "output_count": 45,
+      "completed_inputs": 45,
+      "output_dir": "/content/drive/MyDrive/HG-ESR-NET/Model-Inference/results/8x-classicalSR-DF2K-s64w8-SwinIR-M"
+    },
+    {
+      "model": "8x-BoyMeBob-Redux",
+      "status": "skipped_complete",
+      "reason": "All input outputs already detected in Drive.",
+      "output_count": 45,
+      "completed_inputs": 45,
+      "output_dir": "/content/drive/MyDrive/HG-ESR-NET/Model-Inference/results/8x-BoyMeBob-Redux"
+    },
+    {
+      "model": "EDSR-PyTorch",
+      "status": "success",
+      "returncode": 0,
+      "seconds": 342.16,
+      "output_count": 45,
+      "matched_output_count": 45,
+      "expected_input_count": 45,
+      "output_dir": "/content/drive/MyDrive/HG-ESR-NET/Model-Inference/results/EDSR-PyTorch",
+      "log": "/content/drive/MyDrive/HG-ESR-NET/Model-Inference/results/EDSR-PyTorch/inference.log"
+    },
+    {
+      "model": "thermal-super-resolution",
+      "status": "skipped",
+      "reason": "Single-channel thermal model. Requires specialized thermal inference."
+    },
+    {
+      "model": "IMDN",
+      "status": "success",
+      "returncode": 0,
+      "seconds": 226.09,
+      "output_count": 45,
+      "matched_output_count": 45,
+      "expected_input_count": 45,
+      "output_dir": "/content/drive/MyDrive/HG-ESR-NET/Model-Inference/results/IMDN",
+      "log": "/content/drive/MyDrive/HG-ESR-NET/Model-Inference/results/IMDN/inference.log"
+    }
+  ]
+}
