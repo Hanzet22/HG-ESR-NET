@@ -23,6 +23,7 @@ Usage
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -90,12 +91,13 @@ def _export_tiny(path):
 
 def _clip_cfr_audio(path):
     import subprocess as sp
-    args = [
-        'ffmpeg', '-y', '-loglevel', 'error', '-f', 'lavfi', '-i', 'testsrc=duration=1:size=64x48:rate=24', '-f',
-        'lavfi', '-i', 'sine=frequency=440:duration=1', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac',
-        '-shortest', path
-    ]
-    sp.run(args, check=True)
+    ffmpeg = shutil.which('ffmpeg') or 'ffmpeg'
+    sp.run([
+        ffmpeg, '-y', '-loglevel', 'error', '-f', 'lavfi', '-i', 'testsrc=duration=1:size=64x48:rate=24', '-f', 'lavfi',
+        '-i', 'sine=frequency=440:duration=1', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-shortest',
+        path
+    ],
+           check=True)
 
 
 def _clip_vfr(path):
@@ -103,11 +105,12 @@ def _clip_vfr(path):
 
     # rate=48 so every PTS lands on an integer tick (fractional ticks at
     # rate=24 make ffmpeg silently DROP frames - see test_video_integration)
-    args = [
-        'ffmpeg', '-y', '-loglevel', 'error', '-f', 'lavfi', '-i', 'testsrc=duration=1:size=64x48:rate=48', '-vf',
+    ffmpeg = shutil.which('ffmpeg') or 'ffmpeg'
+    sp.run([
+        ffmpeg, '-y', '-loglevel', 'error', '-f', 'lavfi', '-i', 'testsrc=duration=1:size=64x48:rate=48', '-vf',
         "setpts='if(lt(N,8),N,3*N-16)/48/TB'", '-vsync', 'vfr', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', path
-    ]
-    sp.run(args, check=True)
+    ],
+           check=True)
 
 
 def _av_streams(path):
@@ -252,7 +255,7 @@ def check_run_vfr(tmp, onnx_path, src, vfr_src):
 
 def main():
     print('=== 0. Assets: tiny ONNX + h264/AAC + VFR clips ===')
-    with tempfile.TemporaryDirectory(dir=tempfile.gettempdir()) as tmp:
+    with tempfile.TemporaryDirectory() as tmp:
         onnx_path = os.path.join(tmp, 'tiny.onnx')
         _export_tiny(onnx_path)
         src = os.path.join(tmp, 'src.mp4')

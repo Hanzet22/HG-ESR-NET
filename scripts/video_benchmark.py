@@ -23,6 +23,20 @@ Two modes:
         (b) vfi-then-sr                - LinearBlendVFI factor=2, then framewise SR
         (c) sr-then-vfi                - framewise SR, then LinearBlendVFI factor=2
 
+     --vfi_engine rife --vfi_model PATH_OR_URL adds TWO more rows that run
+     the SAME two VFI/SR orderings with the neural RifeOnnxVFI adapter
+     (ROADMAP 15.9: the RIFE adapter's quality was deferred to this
+     measurement):
+
+        (d) vfi-rife-then-sr           - RIFE factor-fold interpolation, then framewise SR
+        (e) sr-then-vfi-rife           - framewise SR, then RIFE factor-fold interpolation
+
+     The LinearBlendVFI rows STAY in the table whenever the RIFE rows are
+     active - the point is the A/B against the deterministic baseline on
+     the same decoded pixels. RIFE synthesis quality is the model's own:
+     the harness MEASURES pipeline behavior on THIS clip and makes no
+     general quality claim.
+
      Per section 15.2 / section 15.12 rule 7 the rows are DIFFERENT
      pipelines, not equivalent orderings of one pipeline: sequential
      VFI + ImageSR chains are two independent stages, not joint
@@ -74,17 +88,19 @@ SCOPE_NOTES = [
 ]
 
 SELFTEST_NOTES = [
-    'Rows (a)/(b)/(c) are DIFFERENT pipelines, not equivalent: sequential VFI + ImageSR '
-    'chains are two independent stages, NOT joint space-time reconstruction '
-    '(section 15.12 rule 7). Do not read the table as one pipeline measured three ways.',
+    'Every table row is a DIFFERENT pipeline, not an equivalent re-ordering of one '
+    'pipeline: sequential VFI + ImageSR chains are two independent stages, NOT joint '
+    'space-time reconstruction (section 15.12 rule 7). Do not read the table as one '
+    'pipeline measured several ways.',
     'PSNR/SSIM are omitted: they require a ground-truth source this mode does not have - '
     'no fabricated quality numbers (section 15.9: do not compare scores across '
     'incompatible protocols).',
     'Row (a) wall time includes decode + SR + encode (measured by process_video); rows '
     '(b)/(c) run SR + VFI + encode on pre-decoded frames - throughput is NOT directly '
     'comparable across rows.',
-    'VFI engine is LinearBlendVFI, a deterministic cross-fade baseline: ghosting on real '
-    'motion is expected and no neural-VFI quality claim is made (realesrgan/video_vfi.py).',
+    'The VFI engine in rows (b)/(c) is LinearBlendVFI, a deterministic cross-fade '
+    'baseline: ghosting on real motion is expected and no neural-VFI quality claim is '
+    'made (realesrgan/video_vfi.py).',
 ]
 
 
@@ -380,10 +396,27 @@ def _export_tiny_onnx(path):
         )
 
 
+def _resolve_vfi_model(path_or_url):
+    """--vfi_model accepts a local path or a URL: URLs resolve+cache through
+    realesrgan.model_url.resolve_model_url exactly like --model_url (the
+    RIFE adapter itself validates the export signature once the path is
+    local)."""
+    if path_or_url.startswith(('http://', 'https://')):
+        from realesrgan.model_url import ModelURLError, resolve_model_url
+        from realesrgan.utils import ROOT_DIR
+
+        try:
+            return resolve_model_url(path_or_url, ROOT_DIR)
+        except ModelURLError as e:
+            _fail(f'--vfi_model: {e}')
+    return path_or_url
+
+
 def run_selftest(args):
     """--selftest mode: three DIFFERENT pipelines over the same decoded
-    input frames, compared on frame count, wall time, throughput, and
-    the temporal-stability proxy pair. No PSNR/SSIM - no GT here."""
+    input frames (five when --vfi_engine rife adds the neural RIFE rows),
+    compared on frame count, wall time, throughput, and the
+    temporal-stability proxy pair. No PSNR/SSIM - no GT here."""
     from realesrgan.utils import RealESRGANer
     from realesrgan.video_engine import process_video
     from realesrgan.video_vfi import LinearBlendVFI, interpolate_stream
@@ -391,9 +424,11 @@ def run_selftest(args):
     src = args.selftest
     if not os.path.isfile(src):
         _fail(f'--selftest: file not found: {src}')
+    if args.vfi_engine != 'rife' and args.vfi_model:
+        print('note: --vfi_model is only used with --vfi_engine rife; ignoring it.')
     src_meta = _video_meta(src)
     outscale = 2
-    factor = 2
+    factor = int(args.vfi_factor)
     fps_eff = src_meta['fps'] if src_meta['fps'] > 0 else 24.0
     if src_meta['fps'] <= 0:
         print(f"note: source reports fps {src_meta['fps']:g}; using {fps_eff:g} fps for "
@@ -450,7 +485,7 @@ def run_selftest(args):
     count_b, wall_b = _consume_to_file(sr_b, out_b, fps=fps_eff * factor)
     frames_b, _ = _decode_list(out_b, args.max_frames * factor)
     rows.append({
-        'config': '(b) vfi-then-sr (LinearBlendVFI factor=2 -> framewise SR)',
+        'config': f'(b) vfi-then-sr (LinearBlendVFI factor={factor} -> framewise SR)',
         'frames_out': count_b,
         'wall_s': wall_b,
         'throughput_fps': count_b / wall_b if wall_b > 0 else 0.0,
@@ -467,7 +502,7 @@ def run_selftest(args):
     count_c, wall_c = _consume_to_file((f for f, _ in vfi_c), out_c, fps=fps_eff * factor)
     frames_c, _ = _decode_list(out_c, args.max_frames * factor)
     rows.append({
-        'config': '(c) sr-then-vfi (framewise SR -> LinearBlendVFI factor=2)',
+        'config': f'(c) sr-then-vfi (framewise SR -> LinearBlendVFI factor={factor})',
         'frames_out': count_c,
         'wall_s': wall_c,
         'throughput_fps': count_c / wall_c if wall_c > 0 else 0.0,
@@ -476,10 +511,85 @@ def run_selftest(args):
         'output_path': out_c,
     })
 
-    print(f'## Selftest: three DIFFERENT pipelines over the same decoded input '
-          f'({src})')
+    # (d)/(e) - the neural RIFE rows, added ONLY when --vfi_engine rife
+    # --vfi_model is given. The blend rows above STAY in the table on
+    # purpose: the point is the A/B against the deterministic baseline on
+    # the same decoded pixels. The stream semantics are IDENTICAL to rows
+    # (b)/(c) - interpolate_stream enforces the (N-1)*factor+1 frame
+    # contract for any engine - only the interpolate() implementation
+    # changes (network synthesis instead of a fixed cross-fade).
+    rife = None
+    rife_model_path = None
+    extra_notes = []
+    if args.vfi_engine == 'rife':
+        from realesrgan.video_vfi import RifeOnnxVFI
+
+        rife_model_path = _resolve_vfi_model(args.vfi_model)
+        if rife_model_path != args.vfi_model:
+            print(f'note: --vfi_model URL resolved to {rife_model_path} '
+                  '(cached like --model_url)')
+        try:
+            # a local path is validated eagerly: wrong export signature fails
+            # here, not at the first synthesized frame
+            rife = RifeOnnxVFI(rife_model_path)
+        except (FileNotFoundError, ValueError) as e:
+            _fail(f'--vfi_model: {e}')
+
+        # (d) vfi-rife-then-sr: the neural engine interpolates the source
+        # frames factor-fold BEFORE SR (SR runs on (N-1)*factor+1 frames) -
+        # the exact mirror of row (b) with RifeOnnxVFI.
+        vfi_d = interpolate_stream(rife, ((f, None) for f in iter(input_frames)), factor=factor)
+        sr_d = _framewise_sr((f for f, _ in vfi_d), upsampler, outscale)
+        out_d = os.path.join(work_dir, 'config_d_vfi_rife_then_sr.mp4')
+        count_d, wall_d = _consume_to_file(sr_d, out_d, fps=fps_eff * factor)
+        frames_d, _ = _decode_list(out_d, args.max_frames * factor)  # bounded decode-verify
+        rows.append({
+            'config': f'(d) vfi-rife-then-sr (RifeOnnxVFI factor={factor} -> framewise SR)',
+            'frames_out': count_d,
+            'wall_s': wall_d,
+            'throughput_fps': count_d / wall_d if wall_d > 0 else 0.0,
+            'temporal_stability': temporal_stability(frames_d),
+            'motion_intensity': input_motion,
+            'output_path': out_d,
+        })
+
+        # (e) sr-then-vfi-rife: framewise SR on the source frames first (SR
+        # runs on N frames), then the neural engine factor-folds the SR
+        # stream - the exact mirror of row (c) with RifeOnnxVFI.
+        sr_e = _framewise_sr(iter(input_frames), upsampler, outscale)
+        vfi_e = interpolate_stream(rife, ((f, None) for f in sr_e), factor=factor)
+        out_e = os.path.join(work_dir, 'config_e_sr_then_vfi_rife.mp4')
+        count_e, wall_e = _consume_to_file((f for f, _ in vfi_e), out_e, fps=fps_eff * factor)
+        frames_e, _ = _decode_list(out_e, args.max_frames * factor)  # bounded decode-verify
+        rows.append({
+            'config': f'(e) sr-then-vfi-rife (framewise SR -> RifeOnnxVFI factor={factor})',
+            'frames_out': count_e,
+            'wall_s': wall_e,
+            'throughput_fps': count_e / wall_e if wall_e > 0 else 0.0,
+            'temporal_stability': temporal_stability(frames_e),
+            'motion_intensity': input_motion,
+            'output_path': out_e,
+        })
+        # honest scope for the neural rows: MEASURED behavior on this clip,
+        # the quality itself is the model's own (ROADMAP 15.9 / 15.4.2)
+        extra_notes.append(f'Rows (d)/(e) use the neural RifeOnnxVFI engine ({rife_model_path}): the '
+                           "synthesis QUALITY is the model's own - this table MEASURES pipeline behavior "
+                           '(frame counts, wall time, throughput, the temporal_stability/motion_intensity '
+                           'MAD pair) on THIS synthetic clip and makes NO general quality claim '
+                           "(ROADMAP 15.9: measuring RIFE quality is this benchmark's job, not a claim).")
+        extra_notes.append('Rows (b)/(c) (LinearBlendVFI) are kept alongside (d)/(e) deliberately - same '
+                           'decoded pixels, same factor, only the VFI engine differs; that is the A/B. '
+                           'RIFE wall time includes per-frame network inference (inputs padded to /32 '
+                           'internally), so throughput stays NOT directly comparable across rows.')
+
+    engine_desc = f'LinearBlendVFI factor={factor}'
+    if rife is not None:
+        engine_desc = (f'LinearBlendVFI (rows b/c) + RifeOnnxVFI [{rife_model_path}] '
+                       f'(rows d/e), factor={factor}')
+    print(f'## Selftest: {"three" if rife is None else "five"} DIFFERENT pipelines over '
+          f'the same decoded input ({src})')
     print(f'model: tiny 2x ONNX (nearest-2x + identity conv, opset 17), outscale={outscale}, '
-          f'VFI engine: LinearBlendVFI factor={factor}')
+          f'VFI engine: {engine_desc}')
     print(f'input: {len(input_frames)} decoded frames from a bounded trim of the source '
           f'(bound --max-frames {args.max_frames}); work dir {work_dir}')
     print()
@@ -492,7 +602,7 @@ def run_selftest(args):
                      f"{r['temporal_stability']:.4f}",
                      f"{r['motion_intensity']:.4f}",
                  ] for r in rows])
-    _print_notes(SCOPE_NOTES + SELFTEST_NOTES)
+    _print_notes(SCOPE_NOTES + list(SELFTEST_NOTES) + extra_notes)
 
     return {
         'mode': 'selftest',
@@ -501,7 +611,11 @@ def run_selftest(args):
         'input_frames': len(input_frames),
         'work_dir': work_dir,
         'input_motion_intensity': input_motion,
+        'vfi_engine': args.vfi_engine,
+        'vfi_factor': factor,
+        'vfi_model': rife_model_path,
         'configs': rows,
+        'extra_notes': extra_notes,
     }
 
 
@@ -514,7 +628,9 @@ def main(argv=None):
         epilog='examples:\n'
         '  python3 scripts/video_benchmark.py --ref gt.mp4 --test out.mp4 '
         '--max-frames 240 --json bench.json\n'
-        '  python3 scripts/video_benchmark.py --selftest clip.mp4 --max-frames 48\n')
+        '  python3 scripts/video_benchmark.py --selftest clip.mp4 --max-frames 48\n'
+        '  python3 scripts/video_benchmark.py --selftest clip.mp4 --max-frames 48 '
+        '--vfi_engine rife --vfi_model /path/rife-v4.17-lite.onnx\n')
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument(
         '--selftest',
@@ -542,6 +658,26 @@ def main(argv=None):
         action='store_true',
         help='resize reference frames to the test geometry when they '
         'differ (recorded in the output; refused otherwise)')
+    parser.add_argument(
+        '--vfi_engine',
+        choices=['linear-blend', 'rife'],
+        default='linear-blend',
+        help='VFI engine for the --selftest interpolation rows '
+        '(default: linear-blend). rife adds rows (d)/(e) with the '
+        'neural RifeOnnxVFI adapter next to the blend rows and '
+        'requires --vfi_model')
+    parser.add_argument(
+        '--vfi_model',
+        metavar='PATH_OR_URL',
+        default=None,
+        help='RIFE ONNX export for --vfi_engine rife (local path, or a '
+        'URL resolved+cached like --model_url); --selftest only')
+    parser.add_argument(
+        '--vfi_factor',
+        type=int,
+        default=2,
+        help='interpolation factor used by the --selftest VFI rows '
+        '(default 2: N source frames -> (N-1)*FACTOR+1 outputs)')
     args = parser.parse_args(argv)
 
     if args.selftest is None and (args.ref is None or args.test is None):
@@ -549,6 +685,12 @@ def main(argv=None):
     if args.max_frames < 2:
         parser.error('--max-frames must be >= 2 (a benchmark needs at least one '
                      'consecutive-frame pair).')
+    if args.vfi_factor < 1:
+        parser.error('--vfi_factor must be >= 1 (N source frames become '
+                     '(N-1)*FACTOR+1 outputs).')
+    if args.selftest is not None and args.vfi_engine == 'rife' and not args.vfi_model:
+        parser.error('--selftest --vfi_engine rife requires --vfi_model PATH_OR_URL '
+                     '(a RIFE ONNX export).')
 
     if args.selftest is not None:
         result = run_selftest(args)
@@ -556,6 +698,10 @@ def main(argv=None):
         result = run_compare(args)
 
     result['scope_notes'] = SCOPE_NOTES + (SELFTEST_NOTES if args.selftest else [])
+    if args.selftest:
+        # keep the JSON scope notes in sync with what was actually printed
+        # (the RIFE rows carry engine-specific honest-scope notes)
+        result['scope_notes'] = result['scope_notes'] + result.get('extra_notes', [])
     if args.json:
         with open(args.json, 'w') as fh:
             json.dump(result, fh, indent=2)

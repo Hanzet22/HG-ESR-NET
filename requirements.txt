@@ -46,3 +46,12 @@ wheel>=0.43
 # facexlib   -> only needed for the face-enhance (GFPGAN) demo path, not
 #               core upscaling. Re-add manually if you use --face_enhance.
 # gfpgan     -> same as above.
+
+# --- OPTIONAL backends (deliberately NOT hard deps - comment only) ---
+# Each one pulls a second (or third) in-process neural runtime alongside
+# torch; see the backend module docstrings (tf_backend.py, jax_backend.py,
+# diffusion.py) and the README "Diffusion SR" section for the memory notes.
+#   pip install .[tf]            -> tensorflow-cpu (Keras .h5 / SavedModel via --model_path; --scale required)
+#   pip install .[jax]           -> jax + jaxlib + flax (Flax checkpoints need the model's own code - trust boundary)
+#   pip install .[diffusion]     -> diffusers + transformers + accelerate (--diffusion CLI backend)
+#   pip install .[all-backends]  -> all three of the above

@@ -380,7 +380,7 @@ def check_end_to_end(tmp):
 
 
 def main():
-    with tempfile.TemporaryDirectory(prefix='video_vfi_test_', dir=tempfile.gettempdir()) as tmp:
+    with tempfile.TemporaryDirectory(prefix='video_vfi_test_') as tmp:
         check_linear_blend()
         check_scene_cut_detector()
         check_interpolate_stream()

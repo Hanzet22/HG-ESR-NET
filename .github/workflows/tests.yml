@@ -100,6 +100,31 @@ jobs:
           pip install av
           python test_video_integration.py
 
+      - name: Exec engine conformance (ROADMAP 18)
+        run: |
+          pip install pytest
+          python -m pytest test_exec_contracts.py -q -o addopts=
+
+      - name: Exec coordinator + policy
+        run: python -m pytest test_exec_coordinator.py -q -o addopts=
+
+      - name: RIFE neural VFI adapter conformance
+        run: python test_video_vfi_rife.py
+
+      - name: JAX Math filter registry conformance
+        run: |
+          pip install jax jaxlib
+          python test_jax_math.py
+
+      - name: ONNXRuntime conformance suite (real-model parity)
+        run: python test_onnx_conformance.py
+
+      - name: Benchmark VFI engine A/B
+        run: python test_video_benchmark_vfi.py
+
+      - name: Filter resolver rules
+        run: python test_filter_resolver.py
+
       - name: End-to-end inference smoke test (with EXIF orientation)
         run: |
           mkdir -p ci-smoke/inputs

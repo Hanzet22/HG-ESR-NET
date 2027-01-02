@@ -13,7 +13,7 @@
 
 [![License](https://img.shields.io/github/license/Hanzet22/HG-ESR-NET.svg)](LICENSE)
 [![Python](https://img.shields.io/badge/python-3.10%20%7C%203.11%20%7C%203.12%20%7C%203.13%20%7C%203.14-blue.svg)](#-dependencies-and-installation)
-[![Version](https://img.shields.io/badge/version-1.5.8-orange.svg)](VERSION.md)
+[![Version](https://img.shields.io/badge/version-1.5.7-orange.svg)](VERSION.md)
 [![Open issue](https://img.shields.io/github/issues/Hanzet22/HG-ESR-NET)](https://github.com/Hanzet22/HG-ESR-NET/issues)
 [![Closed issue](https://img.shields.io/github/issues-closed/Hanzet22/HG-ESR-NET)](https://github.com/Hanzet22/HG-ESR-NET/issues)
 
@@ -257,7 +257,9 @@ in-memory frames → cv2 encode) instead of the image loop:
 ```bash
 python inference_realesrgan.py -i clip.mp4 --model_path weights/model.pth -o results/ --video
 python inference_realesrgan.py -i clip.mp4 --model_path weights/model.pth -o results/ --video --vfi 2           # frame-rate doubling: (N-1)*2+1 output frames
+python inference_realesrgan.py -i clip.mp4 --model_path weights/model.pth -o results/ --video --vfi 2 --vfi_engine rife --vfi_model /path/rife.onnx   # neural interpolation (RIFE ONNX export; weights not shipped)
 python inference_realesrgan.py -i clip.mp4 --model_path weights/model.pth -o results/ --video --check-output   # validate the output; report, never destroy
+python inference_realesrgan.py -i inputs/ --model_path weights/model.pth -o results/ --resize_filter lanczos3   # section 8.1.1 reconstruction filters (jax_math registry)
 ```
 
 Honest limitation: the CLI path is a constant-frame-rate baseline via cv2 -
@@ -267,6 +269,22 @@ detail). To preserve PTS/VFR timing, stream-copy audio, and carry rotation
 instead, add `--av_transport av` (requires `pip install av`; see
 [docs/VIDEO-ENGINE.md](docs/VIDEO-ENGINE.md) for the full honest-gap list,
 validation checks, and benchmarks).
+
+### Diffusion SR (--diffusion, optional)
+
+```bash
+pip install .[diffusion]    # other backends: .[tf] / .[jax] / .[all-backends]
+python inference_realesrgan.py -i inputs/ --diffusion --diffusion_prompt "sharp photo" -o results/
+```
+
+Routes images through diffusers' `StableDiffusionUpscalePipeline`; weights come from
+`--diffusion_model` (default `stabilityai/stable-diffusion-x4-upscaler`, ~5+ GB, downloaded
+on first use). Honest limits: a 64x64 low-res contract - anything larger is resized down
+to 64x64 first; minutes per image on CPU; detail is regenerated, not reconstructed (no
+quality claims); alpha channels are dropped; `--fp32/--tile/--face_enhance` are ignored;
+incompatible with `--video`/`--model_name`. Other backends: Keras `.h5`/SavedModel via
+`--model_path` (`--scale` required, `pip install .[tf]`); Flax checkpoints need the model's
+own code - the trust boundary (`pip install .[jax]`; `.[all-backends]` installs all three).
 
 ---
 
@@ -377,7 +395,3 @@ architectures, authors, papers, and license terms.
 - [BasicSR](https://github.com/XPixelGroup/BasicSR) - open-source image/video restoration toolbox
 - [Spandrel](https://github.com/chaiNNer-org/spandrel) - universal PyTorch SR/restoration model loading
 - [OpenModelDB](https://openmodeldb.info) - community model database
-
-## Cloudflare Active Analyzer
-
-A repository-focused Cloudflare Worker analyzer is maintained in [`cloudflare/analyzer`](cloudflare/analyzer/README.md). It uses Clef decision models and Mistral analysis through Workers AI to inspect the public repository snapshot. See its README for endpoints, bindings, tests, deployment steps, and the availability note for the deprecated Mistral 7B v0.1 model.
